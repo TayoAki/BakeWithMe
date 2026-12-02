@@ -1,0 +1,386 @@
+import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
+import cookie from '@fastify/cookie';
+import multipart from '@fastify/multipart';
+import fastifyStatic from '@fastify/static';
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import pg from 'pg';
+import { z } from 'zod';
+import { config, ROOT } from './config.js';
+import { appPool, audit, emit, many, one, ownerPool, withWorkspace, type Db } from './db.js';
+import { encryptToken, hashPassword, randomToken, sha256, sign, verifyPassword, verifySig } from './lib/crypto.js';
+import { HttpError } from './lib/http.js';
+import { storage, verifyLocalMediaUrl } from './lib/storage.js';
+import { isZone, toLocal } from './lib/time.js';
+import { approveBatch, cancelDelivery, markPublished, releaseHeld, retryDelivery } from './modules/delivery.js';
+import { editPost } from './modules/campaign.js';
+import { handleMessage } from './modules/chat.js';
+import { addPhoto, createManual, getListing, importFromUrl, updateFacts, verifyListing } from './modules/listings.js';
+import { cancelRun, createLaunchRun, pauseRun, retryRun, runDetail, runSummaries } from './modules/runs.js';
+import { adapterFor, toProviderConnection } from './providers/index.js';
+import { authorizeUrl, exchangeCode } from './providers/instagram.js';
+
+declare module 'fastify' { interface FastifyRequest { userId: string; ws: string; role: string } }
+
+export async function buildServer() {
+  const app = Fastify({ logger: process.env.NODE_ENV === 'test' ? false : { level: 'info' }, bodyLimit: 1024 * 1024 });
+  // An empty JSON body is treated as {} so bodyless POSTs work from fetch.
+  app.addContentTypeParser('application/json', { parseAs: 'string' }, (_req, body, done) => {
+    try { done(null, body ? JSON.parse(body as string) : {}); } catch { done(new HttpError(400, 'The request body is not valid JSON.')); }
+  });
+  await app.register(cookie);
+  await app.register(multipart, { limits: { fileSize: 15 * 1024 * 1024, files: 10 } });
+
+  app.setErrorHandler((err: any, _req, reply) => {
+    if (err instanceof HttpError) return reply.code(err.status).send({ error: err.message, ...err.extra });
+    if (err instanceof z.ZodError) return reply.code(400).send({ error: 'Some fields are missing or invalid.', fields: err.flatten().fieldErrors });
+    if (err.statusCode && err.statusCode < 500) return reply.code(err.statusCode).send({ error: err.message });
+    app.log.error(err);
+    return reply.code(500).send({ error: 'Something went wrong on our side. Try again.' });
+  });
+
+  // ---------- auth ----------
+  const setSession = async (reply: FastifyReply, userId: string) => {
+    const token = randomToken();
+    await appPool.query(`insert into sessions(token_hash, user_id, expires_at) values ($1,$2, now() + interval '30 days')`, [sha256(token), userId]);
+    reply.setCookie('sid', token, { path: '/', httpOnly: true, sameSite: 'lax', secure: config.isProd, maxAge: 30 * 86400 });
+  };
+  const authed = async (req: FastifyRequest) => {
+    const token = req.cookies.sid;
+    const s = token && (await one(appPool, 'select user_id from sessions where token_hash = $1 and expires_at > now()', [sha256(token)]));
+    if (!s) throw new HttpError(401, 'Sign in to continue.');
+    req.userId = s.user_id;
+  };
+  /** Membership is checked on every request, stream and command. */
+  const inWorkspace = async (req: FastifyRequest) => {
+    await authed(req);
+    const ws = (req.headers['x-workspace-id'] as string) ?? (req.query as any)?.ws;
+    if (!ws || !/^[0-9a-f-]{36}$/.test(ws)) throw new HttpError(400, 'Choose a workspace.');
+    const role = (await one(appPool, 'select is_member($1,$2) as role', [req.userId, ws]))?.role;
+    if (!role) throw new HttpError(404, 'Workspace not found.');
+    req.ws = ws; req.role = role;
+  };
+  const W = { preHandler: inWorkspace };
+  const tx = <T>(req: FastifyRequest, fn: (db: Db) => Promise<T>) => withWorkspace(req.ws, fn);
+  const id = (req: FastifyRequest, k = 'id') => z.string().uuid().parse((req.params as any)[k]);
+
+  app.post('/api/auth/signup', async (req, reply) => {
+    const b = z.object({ email: z.string().email().max(200), password: z.string().min(8).max(200), name: z.string().min(1).max(100) }).parse(req.body);
+    const exists = await one(appPool, 'select 1 from users where email = lower($1)', [b.email]);
+    if (exists) throw new HttpError(409, 'An account with this email already exists. Sign in instead.');
+    const u = await one(appPool, 'insert into users(email, name, password_hash) values (lower($1),$2,$3) returning id', [b.email, b.name, hashPassword(b.password)]);
+    await setSession(reply, u.id);
+    return { ok: true };
+  });
+  app.post('/api/auth/login', async (req, reply) => {
+    const b = z.object({ email: z.string().email(), password: z.string() }).parse(req.body);
+    const u = await one(appPool, 'select id, password_hash from users where email = lower($1)', [b.email]);
+    if (!u || !verifyPassword(b.password, u.password_hash)) throw new HttpError(401, 'Email or password is incorrect.');
+    await setSession(reply, u.id);
+    return { ok: true };
+  });
+  app.post('/api/auth/logout', async (req, reply) => {
+    if (req.cookies.sid) await appPool.query('delete from sessions where token_hash = $1', [sha256(req.cookies.sid)]);
+    reply.clearCookie('sid', { path: '/' });
+    return { ok: true };
+  });
+  app.get('/api/me', { preHandler: authed }, async (req) => {
+    const user = await one(appPool, 'select id, email, name from users where id = $1', [req.userId]);
+    const workspaces = await many(appPool, 'select * from user_workspaces($1)', [req.userId]);
+    return { user, workspaces, providerMode: config.providerMode };
+  });
+
+  // ---------- workspace and settings ----------
+  const brandSchema = z.object({ displayName: z.string().max(80).optional(), color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(), tagline: z.string().max(120).optional() });
+  app.post('/api/workspaces', { preHandler: authed }, async (req) => {
+    const b = z.object({ name: z.string().min(1).max(80), region: z.string().max(40).default('US'), timezone: z.string().refine(isZone, 'Unknown time zone'), brand: brandSchema.default({}) }).parse(req.body);
+    const r = await one(appPool, 'select create_workspace($1,$2,$3,$4,$5) as id', [req.userId, b.name, b.region, b.timezone, b.brand]);
+    return { id: r.id };
+  });
+  app.get('/api/workspace', W, (req) => tx(req, async (db) => {
+    const w = await one(db, 'select id, name, region, timezone, brand, kill_switch from workspaces where id = $1', [req.ws]);
+    const policy = await one(db, `select mode, paused, version from workflow_policies where workflow = 'listing_launch'`);
+    const member = await one(db, 'select role, digest_opt_in, digest_hour, quiet_start, quiet_end from members where user_id = $1', [req.userId]);
+    return { workspace: w, policy, member };
+  }));
+  app.patch('/api/workspace', W, async (req) => {
+    const b = z.object({ name: z.string().min(1).max(80).optional(), timezone: z.string().refine(isZone, 'Unknown time zone').optional(), brand: brandSchema.optional() }).parse(req.body);
+    return tx(req, async (db) => {
+      const before = await one(db, 'select timezone from workspaces where id = $1', [req.ws]);
+      await db.query('update workspaces set name = coalesce($2,name), timezone = coalesce($3,timezone), brand = coalesce($4,brand) where id = $1', [req.ws, b.name ?? null, b.timezone ?? null, b.brand ?? null]);
+      const pending = b.timezone && b.timezone !== before.timezone ? (await one(db, `select count(*)::int as n from deliveries where status = 'scheduled'`)).n : 0;
+      await audit(db, req.ws, { type: 'user', id: req.userId }, 'workspace.updated', req.ws, b);
+      // Scheduled posts keep the exact moment that was approved; the agent is told so they can reconfirm.
+      return { ok: true, scheduledPostsKeepApprovedTime: pending };
+    });
+  });
+  app.patch('/api/workspace/policy', W, async (req) => {
+    const b = z.object({ paused: z.boolean().optional(), mode: z.enum(['off', 'draft', 'approve']).optional() }).parse(req.body);
+    return tx(req, async (db) => {
+      const p = await one(db, `update workflow_policies set paused = coalesce($1,paused), mode = coalesce($2,mode), version = version + 1, updated_at = now() where workflow = 'listing_launch' returning mode, paused, version`, [b.paused ?? null, b.mode ?? null]);
+      await audit(db, req.ws, { type: 'user', id: req.userId }, 'policy.updated', 'listing_launch', p);
+      if (!p.paused && p.mode === 'approve') await releaseHeld(db, req.ws);
+      return p;
+    });
+  });
+  app.patch('/api/workspace/notifications', W, async (req) => {
+    const b = z.object({ digestOptIn: z.boolean(), digestHour: z.number().int().min(0).max(23), quietStart: z.number().int().min(0).max(23), quietEnd: z.number().int().min(0).max(23) }).parse(req.body);
+    await tx(req, (db) => db.query('update members set digest_opt_in = $2, digest_hour = $3, quiet_start = $4, quiet_end = $5 where user_id = $1', [req.userId, b.digestOptIn, b.digestHour, b.quietStart, b.quietEnd]));
+    return { ok: true };
+  });
+
+  // ---------- connections ----------
+  const connView = (c: any) => ({ id: c.id, provider: c.provider, handle: c.handle, state: c.state, canRead: c.can_read, canPublish: c.can_publish, scopes: c.scopes, expiresAt: c.expires_at, lastVerifiedAt: c.last_verified_at });
+  const upsertConnection = async (db: Db, ws: string, userId: string, c: { provider: string; accountId: string; handle: string; token: string | null; expiresAt: Date | null }) => {
+    const row = await one(db, `insert into connections(workspace_id, provider, account_id, handle, token_enc, expires_at, created_by)
+      values ($1,$2,$3,$4,$5,$6,$7) on conflict (workspace_id, provider, account_id)
+      do update set handle = excluded.handle, token_enc = excluded.token_enc, expires_at = excluded.expires_at, state = 'active' returning *`,
+      [ws, c.provider, c.accountId, c.handle, c.token ? encryptToken(c.token) : null, c.expiresAt, userId]);
+    const v = await adapterFor(row.provider).verify(toProviderConnection(row));
+    const out = await one(db, 'update connections set handle = $2, can_read = $3, can_publish = $4, scopes = $5, last_verified_at = now() where id = $1 returning *', [row.id, v.handle, v.canRead, v.canPublish, v.scopes]);
+    await audit(db, ws, { type: 'user', id: userId }, 'connection.connected', row.id, { handle: v.handle, scopes: v.scopes });
+    return out;
+  };
+  app.get('/api/connections', W, (req) => tx(req, async (db) => (await many(db, `select * from connections where state <> 'revoked' order by created_at`)).map(connView)));
+  app.post('/api/connections/sandbox', W, async (req) => {
+    if (config.providerMode !== 'sandbox') throw new HttpError(404, 'Not available.');
+    const b = z.object({ handle: z.string().min(1).max(30).regex(/^[a-zA-Z0-9._]+$/, 'Letters, numbers, dots and underscores only') }).parse(req.body);
+    return tx(req, async (db) => connView(await upsertConnection(db, req.ws, req.userId, { provider: 'sandbox', accountId: `sbx_${b.handle.toLowerCase()}`, handle: b.handle, token: null, expiresAt: null })));
+  });
+  app.get('/api/connections/instagram/start', W, async (req) => {
+    if (!config.instagramAppId) throw new HttpError(503, 'Instagram is not configured on this server yet.');
+    const state = `${req.ws}.${req.userId}.${Date.now() + 600_000}`;
+    return { url: authorizeUrl(`${state}.${sign(state)}`) };
+  });
+  app.get('/api/connections/instagram/callback', async (req, reply) => {
+    const q = req.query as Record<string, string>;
+    const parts = (q.state ?? '').split('.');
+    const sig = parts.pop() ?? '', state = parts.join('.');
+    const [ws, userId, exp] = parts;
+    const fail = (m: string) => reply.redirect(`${config.webOrigin}/settings?connect_error=${encodeURIComponent(m)}`);
+    if (!verifySig(state, sig) || Number(exp) < Date.now()) return fail('The connection request expired. Try again.');
+    if (q.error || !q.code) return fail('Instagram access was not granted.');
+    if (!(await one(appPool, 'select is_member($1,$2) as role', [userId, ws]))?.role) return fail('Workspace not found.');
+    try {
+      const t = await exchangeCode(q.code);
+      await withWorkspace(ws, (db) => upsertConnection(db, ws, userId, { provider: 'instagram', accountId: t.accountId, handle: t.accountId, token: t.token, expiresAt: t.expiresAt }));
+    } catch (e: any) { return fail(e?.message ?? 'Could not connect Instagram.'); }
+    return reply.redirect(`${config.webOrigin}/settings?connected=1`);
+  });
+  app.post('/api/connections/:id/verify', W, (req) => tx(req, async (db) => {
+    const c = await one(db, 'select * from connections where id = $1', [id(req)]);
+    if (!c) throw new HttpError(404, 'Connection not found.');
+    try {
+      const v = await adapterFor(c.provider).verify(toProviderConnection(c));
+      return connView(await one(db, `update connections set handle = $2, can_read = $3, can_publish = $4, scopes = $5, state = 'active', last_verified_at = now() where id = $1 returning *`, [c.id, v.handle, v.canRead, v.canPublish, v.scopes]));
+    } catch {
+      return connView(await one(db, `update connections set state = 'needs_reconnect', can_publish = false where id = $1 returning *`, [c.id]));
+    }
+  }));
+  app.delete('/api/connections/:id', W, (req) => tx(req, async (db) => {
+    const c = await one(db, `update connections set state = 'revoked', token_enc = null, can_publish = false, can_read = false where id = $1 returning id`, [id(req)]);
+    if (!c) throw new HttpError(404, 'Connection not found.');
+    await audit(db, req.ws, { type: 'user', id: req.userId }, 'connection.revoked', c.id);
+    return { ok: true };
+  }));
+
+  // ---------- chat ----------
+  app.get('/api/threads', W, (req) => tx(req, (db) => many(db, 'select id, title, updated_at from threads order by updated_at desc limit 100')));
+  app.post('/api/threads', W, (req) => tx(req, (db) => one(db, 'insert into threads(workspace_id, created_by) values ($1,$2) returning id, title, updated_at', [req.ws, req.userId])));
+  app.get('/api/threads/:id', W, (req) => tx(req, async (db) => {
+    const thread = await one(db, 'select id, title from threads where id = $1', [id(req)]);
+    if (!thread) throw new HttpError(404, 'Chat not found.');
+    return { thread, messages: await many(db, 'select id, role, content, card, created_at from messages where thread_id = $1 order by created_at', [thread.id]) };
+  }));
+  app.post('/api/threads/:id/messages', W, async (req) => {
+    const b = z.object({ text: z.string().min(1).max(4000) }).parse(req.body);
+    return handleMessage(req.ws, req.userId, id(req), b.text);
+  });
+
+  // ---------- listings ----------
+  app.get('/api/listings', W, (req) => tx(req, (db) => many(db, `select l.id, l.title, l.status, l.updated_at, r.facts,
+    (select count(*)::int from assets a where a.listing_id = l.id and a.kind = 'photo') as photos
+    from listings l join listing_revisions r on r.id = l.current_revision_id where l.status <> 'archived' order by l.updated_at desc`)));
+  app.post('/api/listings', W, async (req) => {
+    const b = req.body as Record<string, unknown>;
+    if (typeof b?.url === 'string' && b.url) return tx(req, (db) => importFromUrl(db, req.ws, req.userId, b.url as string));
+    return tx(req, (db) => createManual(db, req.ws, req.userId, b ?? {}));
+  });
+  app.get('/api/listings/:id', W, (req) => tx(req, (db) => getListing(db, id(req))));
+  app.patch('/api/listings/:id', W, async (req) => {
+    const b = z.object({ expectedVersion: z.number().int(), facts: z.record(z.unknown()) }).parse(req.body);
+    return tx(req, (db) => updateFacts(db, req.ws, req.userId, id(req), b.facts, b.expectedVersion));
+  });
+  app.post('/api/listings/:id/photos', W, async (req) => {
+    const listingId = id(req);
+    const added: string[] = [];
+    for await (const part of req.files()) {
+      const buf = await part.toBuffer();
+      try { added.push(await tx(req, (db) => addPhoto(db, req.ws, listingId, buf))); }
+      catch (e: any) { throw new HttpError(422, `${part.filename}: ${e.message}`); }
+    }
+    if (!added.length) throw new HttpError(400, 'Choose at least one photo.');
+    await tx(req, (db) => emit(db, req.ws, 'listing.updated', { listingId }));
+    return { added: added.length };
+  });
+  app.post('/api/listings/:id/verify', W, async (req) => {
+    const b = z.object({ rightsConfirmed: z.boolean() }).parse(req.body);
+    await tx(req, (db) => verifyListing(db, req.ws, req.userId, id(req), b.rightsConfirmed));
+    return { ok: true };
+  });
+
+  // ---------- runs ----------
+  app.get('/api/runs', W, (req) => tx(req, (db) => runSummaries(db)));
+  app.post('/api/runs', W, async (req) => {
+    const b = z.object({ listingId: z.string().uuid() }).parse(req.body);
+    return tx(req, (db) => createLaunchRun(db, req.ws, req.userId, b.listingId, null));
+  });
+  app.get('/api/runs/:id', W, (req) => tx(req, (db) => runDetail(db, req.ws, id(req))));
+  app.post('/api/runs/:id/:action', W, async (req) => {
+    const action = z.enum(['pause', 'resume', 'cancel', 'retry']).parse((req.params as any).action);
+    await tx(req, (db) => action === 'cancel' ? cancelRun(db, req.ws, req.userId, id(req)) : action === 'retry' ? retryRun(db, req.ws, req.userId, id(req)) : pauseRun(db, req.ws, req.userId, id(req), action === 'pause'));
+    return { ok: true };
+  });
+  app.patch('/api/posts/:id', W, async (req) => {
+    const b = z.object({ expectedVersion: z.number().int(), caption: z.string().max(2200).optional(), altText: z.string().max(400).optional(), headline: z.string().max(80).optional(), sub: z.string().max(90).optional() }).parse(req.body);
+    return editPost(req.ws, req.userId, id(req), b, b.expectedVersion);
+  });
+  app.post('/api/campaigns/:id/approve', W, async (req) => {
+    const b = z.object({ connectionId: z.string().uuid(), zone: z.string().refine(isZone, 'Unknown time zone'),
+      items: z.array(z.object({ postVersionId: z.string().uuid(), version: z.number().int(), scheduledLocal: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/) })).min(1).max(3) }).parse(req.body);
+    const key = req.headers['idempotency-key'];
+    return tx(req, async (db) => {
+      if (typeof key === 'string') { const seen = await one(db, 'select response from idempotency_keys where key = $1', [key]); if (seen) return seen.response; }
+      const out = { scheduled: await approveBatch(db, req.ws, req.userId, id(req), b) };
+      if (typeof key === 'string') await db.query('insert into idempotency_keys(workspace_id, key, response) values ($1,$2,$3)', [req.ws, key.slice(0, 100), JSON.stringify(out)]);
+      return out;
+    });
+  });
+  app.post('/api/deliveries/:id/:action', W, async (req) => {
+    const action = z.enum(['cancel', 'retry', 'mark-published']).parse((req.params as any).action);
+    await tx(req, (db) => action === 'cancel' ? cancelDelivery(db, req.ws, req.userId, id(req)) : action === 'retry' ? retryDelivery(db, req.ws, req.userId, id(req))
+      : markPublished(db, req.ws, req.userId, id(req), z.object({ permalink: z.string().url() }).parse(req.body).permalink));
+    return { ok: true };
+  });
+
+  // ---------- today, profile, notifications, usage, privacy ----------
+  app.get('/api/today', W, (req) => tx(req, async (db) => {
+    const runs = await runSummaries(db, `r.status <> 'cancelled' and (r.status <> 'completed' or r.updated_at > now() - interval '7 days')`);
+    const g = (s: string[]) => runs.filter((r) => s.includes(r.status));
+    return { needsYou: g(['needs_attention', 'needs_review', 'needs_input']), running: g(['running', 'scheduled']), done: g(['completed']) };
+  }));
+  app.get('/api/profile', W, (req) => tx(req, async (db) => {
+    const w = await one(db, 'select timezone from workspaces where id = $1', [req.ws]);
+    const conn = await one(db, `select * from connections where state = 'active' order by created_at limit 1`);
+    const mine = await many(db, `select d.id, d.status, d.due_at, d.permalink, d.provider_media_id, d.run_id, p.caption, p.kind, p.asset_ids
+      from deliveries d join post_versions p on p.id = d.post_version_id where d.status in ('scheduled','publishing','unknown','confirmed') order by d.due_at desc limit 60`);
+    const keys = await many(db, 'select id, object_key from assets where id = any($1)', [mine.map((m) => m.asset_ids[0]).filter(Boolean)]);
+    const img = async (assetId?: string) => { const k = keys.find((x) => x.id === assetId); return k ? storage.signedUrl(k.object_key, 3600) : null; };
+    const tiles = await Promise.all(mine.map(async (m) => ({ id: m.id, state: m.status === 'confirmed' ? 'published' : 'planned', at: m.due_at, atLocal: toLocal(m.due_at, w.timezone), image: await img(m.asset_ids[0]), caption: m.caption, kind: m.kind, permalink: m.permalink, runId: m.run_id })));
+    let synced = false;
+    if (conn?.can_read) {
+      try {
+        const known = new Set(mine.map((m) => m.provider_media_id).filter(Boolean));
+        for (const m of await adapterFor(conn.provider).recentMedia(toProviderConnection(conn), 24)) {
+          if (!known.has(m.id)) tiles.push({ id: m.id, state: 'published', at: m.timestamp as any, atLocal: toLocal(m.timestamp, w.timezone), image: m.imageUrl ?? null, caption: m.caption ?? '', kind: 'photo', permalink: m.permalink, runId: null as any });
+        }
+        synced = true;
+      } catch { /* show our own records and say the account could not be read */ }
+    }
+    tiles.sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
+    return { account: conn ? connView(conn) : null, synced, timezone: w.timezone, tiles };
+  }));
+  app.get('/api/notifications', W, (req) => tx(req, (db) => many(db, `select id, kind, title, body, link, state, created_at from notifications where state <> 'cleared' order by created_at desc limit 50`)));
+  app.post('/api/notifications/:id/read', W, async (req) => { await tx(req, (db) => db.query(`update notifications set state = 'read' where id = $1 and state = 'unread'`, [id(req)])); return { ok: true }; });
+  app.get('/api/usage', W, (req) => tx(req, async (db) => {
+    const byKind = await many(db, `select kind, sum(units)::float as units, sum(cost_usd)::float as cost from usage_entries where created_at >= date_trunc('month', now()) group by kind order by cost desc`);
+    const posts = await one(db, `select count(*)::int as n from deliveries where status = 'confirmed' and confirmed_at >= date_trunc('month', now())`);
+    return { month: new Date().toISOString().slice(0, 7), totalUsd: byKind.reduce((s, k) => s + k.cost, 0), postsPublished: posts.n, byKind };
+  }));
+  app.get('/api/privacy/requests', W, (req) => tx(req, (db) => many(db, 'select id, kind, status, created_at, completed_at from privacy_requests order by created_at desc')));
+  app.post('/api/privacy/requests', W, async (req) => {
+    const b = z.object({ kind: z.enum(['export', 'delete']) }).parse(req.body);
+    if (req.role !== 'owner') throw new HttpError(403, 'Only the workspace owner can request this.');
+    return tx(req, async (db) => {
+      const open = await one(db, `select id from privacy_requests where kind = $1 and status <> 'completed'`, [b.kind]);
+      if (open) throw new HttpError(409, 'A request of this kind is already open.');
+      const r = await one(db, 'insert into privacy_requests(workspace_id, kind, requested_by) values ($1,$2,$3) returning id, kind, status, created_at', [req.ws, b.kind, req.userId]);
+      await audit(db, req.ws, { type: 'user', id: req.userId }, `privacy.${b.kind}_requested`, r.id);
+      return r;
+    });
+  });
+
+  // ---------- event stream ----------
+  app.get('/api/events', W, async (req, reply) => {
+    let cursor = Number(req.headers['last-event-id'] ?? (req.query as any).cursor ?? 0) || 0;
+    reply.raw.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache, no-transform', connection: 'keep-alive', 'x-accel-buffering': 'no' });
+    if (!cursor) cursor = (await tx(req, (db) => one(db, 'select coalesce(max(id),0) as id from run_events')))!.id;
+    reply.raw.write(`retry: 2000\n: connected\n\n`);
+    let busy = false, again = false;
+    const flush = async () => {
+      if (busy) { again = true; return; }
+      busy = true;
+      try {
+        do {
+          again = false;
+          const rows = await withWorkspace(req.ws, (db) => many(db, 'select id, kind, run_id, thread_id, payload, created_at from run_events where id > $1 order by id limit 200', [cursor]));
+          for (const e of rows) { reply.raw.write(`id: ${e.id}\nevent: ${e.kind}\ndata: ${JSON.stringify({ runId: e.run_id, threadId: e.thread_id, ...e.payload, at: e.created_at })}\n\n`); cursor = e.id; }
+        } while (again);
+      } catch { /* the client reconnects with its last id */ } finally { busy = false; }
+    };
+    const unsubscribe = subscribe(req.ws, flush);
+    const ping = setInterval(() => reply.raw.write(': ping\n\n'), 25000);
+    req.raw.on('close', () => { clearInterval(ping); unsubscribe(); });
+    await flush();
+    return reply;
+  });
+
+  // ---------- media, sandbox, static ----------
+  app.get('/media/*', async (req, reply) => {
+    const key = (req.params as any)['*'] as string, q = req.query as Record<string, string>;
+    if (config.storageDriver !== 'local' || !verifyLocalMediaUrl(key, q.exp ?? '', q.sig ?? '')) return reply.code(403).send({ error: 'This link has expired.' });
+    try { return reply.header('content-type', 'image/jpeg').header('cache-control', 'private, max-age=300').send(await storage.get(key)); }
+    catch { return reply.code(404).send({ error: 'Not found.' }); }
+  });
+  app.get('/sandbox/p/:id', async (req, reply) => {
+    if (config.providerMode !== 'sandbox') return reply.code(404).send();
+    const m = await one(ownerPool, `select * from sandbox_media where id = $1 and status = 'PUBLISHED'`, [String((req.params as any).id).replace('media_', 'container_')]);
+    if (!m) return reply.code(404).send('Not found');
+    const esc = (s: string) => s.replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]!));
+    return reply.type('text/html').send(`<!doctype html><meta charset="utf-8"><title>Sandbox post</title><body style="font:16px system-ui;max-width:480px;margin:40px auto;padding:0 16px"><p><b>Simulated Instagram post</b> on ${esc(m.account_id)}<br><small>${new Date(m.published_at).toISOString()}</small></p><p style="white-space:pre-wrap">${esc(m.caption ?? '')}</p></body>`);
+  });
+  app.get('/health', async () => ({ ok: true }));
+  const dist = resolve(ROOT, 'apps/web/dist');
+  if (existsSync(dist)) {
+    await app.register(fastifyStatic, { root: dist });
+    app.setNotFoundHandler((req, reply) => (req.url.startsWith('/api/') ? reply.code(404).send({ error: 'Not found.' }) : reply.sendFile('index.html')));
+  }
+  return app;
+}
+
+// One LISTEN connection fans out to every open stream.
+const listeners = new Map<string, Set<() => void>>();
+let listenClient: pg.Client | null = null;
+function subscribe(ws: string, fn: () => void) {
+  if (!listeners.has(ws)) listeners.set(ws, new Set());
+  listeners.get(ws)!.add(fn);
+  return () => listeners.get(ws)?.delete(fn);
+}
+export async function startListener() {
+  const connect = async () => {
+    listenClient = new pg.Client({ connectionString: config.appUrl });
+    listenClient.on('notification', (n) => listeners.get(n.payload ?? '')?.forEach((fn) => fn()));
+    listenClient.on('error', () => setTimeout(connect, 1000));
+    await listenClient.connect();
+    await listenClient.query('listen ws_events');
+    for (const set of listeners.values()) set.forEach((fn) => fn());
+  };
+  await connect();
+}
+export async function stopListener() { await listenClient?.end().catch(() => {}); }
+
+if (process.argv[1]?.endsWith('server.ts')) {
+  const app = await buildServer();
+  await startListener();
+  await app.listen({ port: config.port, host: '0.0.0.0' });
+}

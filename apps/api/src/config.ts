@@ -1,0 +1,38 @@
+import { readFileSync, existsSync } from 'node:fs';
+import { resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
+const envFile = resolve(ROOT, process.env.ENV_FILE ?? '.env');
+if (existsSync(envFile)) {
+  for (const line of readFileSync(envFile, 'utf8').split('\n')) {
+    const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/);
+    if (m && process.env[m[1]] === undefined) process.env[m[1]] = m[2];
+  }
+}
+const env = (k: string, d = '') => process.env[k] ?? d;
+
+export const config = {
+  ownerUrl: env('DATABASE_OWNER_URL', 'postgres://realtoros_owner:owner@localhost:5432/realtoros'),
+  appUrl: env('DATABASE_APP_URL', 'postgres://realtoros_app:app@localhost:5432/realtoros'),
+  port: Number(env('PORT', '4000')),
+  publicBaseUrl: env('PUBLIC_BASE_URL', 'http://localhost:4000').replace(/\/$/, ''),
+  webOrigin: env('WEB_ORIGIN', 'http://localhost:5173'),
+  sessionSecret: env('SESSION_SECRET', 'dev-session-secret-change-me-please'),
+  tokenEncKey: env('TOKEN_ENC_KEY', '0'.repeat(64)),
+  providerMode: env('PROVIDER_MODE', 'sandbox') as 'sandbox' | 'instagram',
+  instagramAppId: env('INSTAGRAM_APP_ID'),
+  instagramAppSecret: env('INSTAGRAM_APP_SECRET'),
+  openrouterKey: env('OPENROUTER_API_KEY'),
+  fastModel: env('FAST_MODEL', 'google/gemini-2.5-flash-lite'),
+  escalationModel: env('ESCALATION_MODEL', 'google/gemini-2.5-flash'),
+  storageDriver: env('STORAGE_DRIVER', 'local') as 'local' | 's3',
+  s3: { endpoint: env('S3_ENDPOINT'), bucket: env('S3_BUCKET'), key: env('S3_ACCESS_KEY_ID'), secret: env('S3_SECRET_ACCESS_KEY') },
+  dataDir: resolve(ROOT, env('DATA_DIR', '.data')),
+  alertWebhook: env('ALERT_WEBHOOK_URL'),
+  resendKey: env('RESEND_API_KEY'),
+  digestFrom: env('DIGEST_FROM', 'RealtorOS <digest@example.com>'),
+  /** A delivery later than this is not published; the agent reschedules it instead. */
+  latePublishMaxMinutes: Number(env('LATE_PUBLISH_MAX_MINUTES', '120')),
+  isProd: env('NODE_ENV') === 'production',
+};
