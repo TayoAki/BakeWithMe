@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, ApiError, type Connection, type Post, type RunDetail } from '../api';
 import { useAction, useAnnounce, useQuery, useSession } from '../hooks';
@@ -6,44 +6,45 @@ import { Chip, ErrorNote, Field, Icon, PageHeader, PageState, fmtLocal, zoneLabe
 import { RUN_EVENTS } from './Run';
 
 const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
-
-function Preview({ post, caption, handle }: { post: Post; caption: string; handle: string }) {
-  const [i, setI] = useState(0);
-  const n = post.images.length;
-  const idx = Math.min(i, Math.max(n - 1, 0));
-  return (
-    <figure className="ig" aria-label={`Preview of post ${post.slot}`}>
-      <div className="ig-head"><span className="ig-avatar" aria-hidden="true">{handle.slice(0, 1).toUpperCase()}</span><span className="ig-handle">{handle}</span></div>
-      <div className="ig-media">
-        {n ? <img src={post.images[idx]} alt={post.altText} /> : <div className="thumb-placeholder">Rendering image</div>}
-        {n > 1 && (
-          <>
-            <button type="button" className="ig-arrow ig-prev" aria-label="Previous image" disabled={idx === 0} onClick={() => setI(idx - 1)}><Icon name="left" size={18} /></button>
-            <button type="button" className="ig-arrow ig-next" aria-label="Next image" disabled={idx === n - 1} onClick={() => setI(idx + 1)}><Icon name="right" size={18} /></button>
-          </>
-        )}
-      </div>
-      {n > 1 && <div className="ig-dots" role="status" aria-label={`Image ${idx + 1} of ${n}`}>{post.images.map((_, k) => <span key={k} className={k === idx ? 'is-on' : ''} />)}</div>}
-      <figcaption className="ig-caption"><strong>{handle}</strong> {caption}</figcaption>
-    </figure>
-  );
-}
+const ico = (d: ReactNode, size = 22) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{d}</svg>;
+const I = {
+  pencil: (s = 18) => ico(<><path d="m4.5 19.5 1-4L16 5a2.1 2.1 0 0 1 3 3L8.5 18.500z" /><path d="m14.5 6.500 3 3" /></>, s),
+  calendar: (s = 22) => ico(<><rect x="4" y="5.5" width="16" height="14.5" rx="2.5" /><path d="M4 10h16M8.5 3.500v4M15.500 3.500v4" /></>, s),
+  image: (s = 22) => ico(<><rect x="3.5" y="5" width="17" height="14" rx="2.5" /><circle cx="9" cy="10" r="1.6" /><path d="m5 17.500 4.500-4 3 2.500 3-3 4 4" /></>, s),
+  chevron: (s = 20) => ico(<path d="m6.500 9.500 5.500 5.500 5.500-5.500" />, s),
+  right: (s = 20) => ico(<path d="m9.500 6.500 5.500 5.500-5.500 5.500" />, s),
+  pin: (s = 20) => <svg width={s} height={s} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.500a7 7 0 0 0-7 7c0 5 7 12 7 12s7-7 7-12a7 7 0 0 0-7-7zm0 9.500a2.500 2.500 0 1 1 0-5 2.500 2.500 0 0 1 0 5z" /></svg>,
+  instagram: (s = 26) => ico(<><rect x="3.500" y="3.500" width="17" height="17" rx="5" /><circle cx="12" cy="12" r="4" /><circle cx="17.200" cy="6.800" r="0.600" fill="currentColor" /></>, s),
+  stack: (s = 16) => ico(<><rect x="8" y="8" width="12" height="12" rx="2.500" /><path d="M16 8V6.500A2.500 2.500 0 0 0 13.500 4h-7A2.500 2.500 0 0 0 4 6.500v7A2.500 2.500 0 0 0 6.500 16H8" /></>, s),
+};
+const POST_NAMES = ['Just listed', 'Inside the home', 'Home tour'];
+const kindLabel = (p: Post) => (p.kind === 'carousel' ? `Carousel${p.images.length ? `, ${p.images.length} images` : ''}` : 'Single photo');
+const zoneShort = (local: string, zone: string) => {
+  try { return new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'short' }).formatToParts(local ? new Date(local) : new Date()).find((p) => p.type === 'timeZoneName')?.value ?? ''; } catch { return ''; }
+};
+const timeText = (local: string) => fmtLocal(local).replace(/, (\d)/, ' · $1');
 
 interface EditorProps {
-  post: Post; handle: string; zone: string; time: string; setTime: (t: string) => void; error?: string;
-  onDirty: (slot: number, dirty: boolean) => void; onSaved: () => Promise<void>;
+  post: Post; total: number; handle: string; place: string; zone: string; time: string; setTime: (t: string) => void; error?: string;
+  onDirty: (slot: number, dirty: boolean) => void; onSaved: () => Promise<void>; hidden: boolean;
 }
 
-function PostEditor({ post, handle, zone, time, setTime, error, onDirty, onSaved }: EditorProps) {
+function PostEditor({ post, total, handle, place, zone, time, setTime, error, onDirty, onSaved, hidden }: EditorProps) {
   const announce = useAnnounce();
   const [caption, setCaption] = useState(post.caption);
   const [altText, setAltText] = useState(post.altText);
   const [headline, setHeadline] = useState(post.headline ?? '');
+  const [editing, setEditing] = useState(false);
+  const [more, setMore] = useState(false);
+  const [timing, setTiming] = useState(false);
+  const [i, setI] = useState(0);
   const act = useAction();
   const dirty = caption !== post.caption || altText !== post.altText || headline !== (post.headline ?? '');
   useEffect(() => { onDirty(post.slot, dirty); }, [dirty, post.slot, onDirty]);
+  useEffect(() => { if (error) setTiming(true); }, [error]);
   const live = post.delivery?.status === 'confirmed';
   const approved = post.delivery?.status === 'scheduled';
+  const n = post.images.length, idx = Math.min(i, Math.max(n - 1, 0));
   const save = () => void act.run('save', async () => {
     const body: Record<string, unknown> = { expectedVersion: post.version };
     if (caption !== post.caption) body.caption = caption;
@@ -51,45 +52,105 @@ function PostEditor({ post, handle, zone, time, setTime, error, onDirty, onSaved
     if (headline !== (post.headline ?? '')) body.headline = headline;
     await api(`/api/posts/${post.id}`, { method: 'PATCH', body });
     announce(`Post ${post.slot} saved.`);
+    setEditing(false);
     await onSaved();
   });
+  const discard = () => { setCaption(post.caption); setAltText(post.altText); setHeadline(post.headline ?? ''); setEditing(false); };
+
   return (
-    <article className="card review-post" aria-labelledby={`rp-${post.slot}`}>
-      <div className="review-preview"><Preview post={post} caption={caption} handle={handle} /></div>
-      <div className="review-fields stack">
-        <div className="post-head">
-          <h2 id={`rp-${post.slot}`}>Post {post.slot} <span className="muted h-sub">{post.kind === 'carousel' ? `Carousel, ${post.images.length || 'several'} images` : 'Single photo'}</span></h2>
-          {post.delivery && <Chip status={post.delivery.status} />}
+    <article className="card rv-post" aria-labelledby={`rp-${post.slot}`} hidden={hidden}>
+      <header className="rv-post-head">
+        <h2 id={`rp-${post.slot}`}>Post {post.slot} of {total}</h2>
+        <span className="rv-kind">{kindLabel(post)}</span>
+        {post.delivery && post.delivery.status !== 'cancelled' && <Chip status={post.delivery.status} />}
+      </header>
+
+      <div className="rv-body">
+        <div className="rv-media">
+          {n ? <img src={post.images[idx]} alt={post.altText} /> : <div className="thumb-placeholder">Rendering image</div>}
+          {n > 1 && (
+            <>
+              <button type="button" className="pp-arrow pp-prev" aria-label="Previous image" disabled={idx === 0} onClick={() => setI(idx - 1)}><Icon name="left" size={18} /></button>
+              <button type="button" className="pp-arrow pp-next" aria-label="Next image" disabled={idx === n - 1} onClick={() => setI(idx + 1)}><Icon name="right" size={18} /></button>
+              <div className="pp-dots" role="status" aria-label={`Image ${idx + 1} of ${n}`}>{post.images.map((_, k) => <span key={k} className={k === idx ? 'is-on' : ''} />)}</div>
+            </>
+          )}
         </div>
-        {post.warnings?.map((w) => <p key={w} className="note note-amber">{w}</p>)}
-        {live ? (
-          <p className="note"><span>This post is already live{post.delivery?.permalink ? <> at <a href={post.delivery.permalink} target="_blank" rel="noreferrer">its live link<span className="sr-only"> (opens in a new tab)</span></a></> : ''}. To change it, edit it in Instagram.</span></p>
-        ) : (
-          <>
-            <Field label="Caption" hint={`${caption.length} of 2,200 characters`}>
-              {(id, hint) => <textarea id={id} rows={6} maxLength={2200} aria-describedby={hint} value={caption} onChange={(e) => setCaption(e.target.value)} />}
+
+        <div className="rv-side">
+          <div className="rv-account">
+            <span className="pp-avatar" aria-hidden="true">{handle.slice(0, 1).toUpperCase()}</span>
+            <div><p className="rv-handle">{handle}</p>{place && <p className="muted">{place}</p>}</div>
+          </div>
+          <div className="rv-caption-head">
+            <h3>Caption</h3>
+            {!live && <button type="button" className="btn btn-quiet btn-small" aria-pressed={editing} onClick={() => setEditing((e) => !e)}>{I.pencil()}{editing ? 'Done' : 'Edit'}</button>}
+          </div>
+          {live ? (
+            <>
+              <p className="rv-caption">{post.caption}</p>
+              <p className="note"><span>This post is already live{post.delivery?.permalink ? <> at <a href={post.delivery.permalink} target="_blank" rel="noreferrer">its live link<span className="sr-only"> (opens in a new tab)</span></a></> : ''}. To change it, edit it in Instagram.</span></p>
+            </>
+          ) : editing ? (
+            <Field label="Caption text" hint={`${caption.length} of 2,200 characters`}>
+              {(id, hint) => <textarea id={id} rows={8} maxLength={2200} aria-describedby={hint} value={caption} autoFocus onChange={(e) => setCaption(e.target.value)} />}
             </Field>
-            <Field label="Alt text" hint="Read aloud by screen readers on Instagram.">
-              {(id, hint) => <textarea id={id} rows={2} maxLength={400} aria-describedby={hint} value={altText} onChange={(e) => setAltText(e.target.value)} />}
-            </Field>
-            <Field label="Image headline" hint={post.kind === 'carousel' ? 'Text on the first image. Saving re-renders it.' : 'Text on the image. Saving re-renders it.'}>
-              {(id, hint) => <input id={id} type="text" maxLength={80} aria-describedby={hint} value={headline} onChange={(e) => setHeadline(e.target.value)} />}
-            </Field>
-            {dirty && approved && <p className="note note-amber">This post is approved and scheduled. Saving withdraws its approval and cancels its scheduled time until you approve the batch again.</p>}
-            <ErrorNote error={act.error} onReload={() => void onSaved().then(() => act.setError(null))} />
-            {dirty && (
-              <div className="row wrap">
-                <button type="button" className="btn" disabled={!!act.busy} onClick={save}>{act.busy ? 'Saving…' : `Save post ${post.slot}`}</button>
-                <button type="button" className="btn btn-quiet" disabled={!!act.busy} onClick={() => { setCaption(post.caption); setAltText(post.altText); setHeadline(post.headline ?? ''); }}>Discard changes</button>
+          ) : (
+            <p className="rv-caption">{caption}</p>
+          )}
+          {post.warnings?.map((w) => <p key={w} className="note note-amber">{w}</p>)}
+          <div className="pp-actions rv-actions" aria-hidden="true">
+            {ico(<path d="M12 20s-7.500-4.600-7.500-10A4.300 4.300 0 0 1 12 7.400 4.300 4.300 0 0 1 19.500 10c0 5.400-7.500 10-7.500 10z" />, 26)}
+            {ico(<path d="M12 4a8 8 0 1 1-3.600 15.100L4.500 20l.900-3.700A8 8 0 0 1 12 4z" />, 26)}
+            {ico(<path d="M20.500 4 3.500 10.500l6.500 2.500m10.500-9-8 16-2.500-7m10.500-9-10.500 9" />, 26)}
+            <span className="pp-save">{ico(<path d="M6.500 4h11v16l-5.500-4-5.500 4z" />, 26)}</span>
+          </div>
+        </div>
+      </div>
+
+      {!live && (
+        <>
+          <div className={`rv-row ${more ? 'is-open' : ''}`}>
+            <button type="button" className="rv-row-head" aria-expanded={more} onClick={() => setMore((m) => !m)}>
+              {I.image()}<span className="rv-row-title">Image headline &amp; alt text</span><span className={`chev ${more ? 'is-open' : ''}`}>{I.chevron()}</span>
+            </button>
+            {more && (
+              <div className="rv-row-body">
+                <Field label="Image headline" hint={post.kind === 'carousel' ? 'Text on the first image. Saving re-renders it.' : 'Text on the image. Saving re-renders it.'}>
+                  {(id, hint) => <input id={id} type="text" maxLength={80} aria-describedby={hint} value={headline} onChange={(e) => setHeadline(e.target.value)} />}
+                </Field>
+                <Field label="Alt text" hint="Read aloud by screen readers on Instagram.">
+                  {(id, hint) => <textarea id={id} rows={2} maxLength={400} aria-describedby={hint} value={altText} onChange={(e) => setAltText(e.target.value)} />}
+                </Field>
               </div>
             )}
-            <Field label="Publish at" hint={`${fmtLocal(time) || 'Pick a date and time'} · ${zoneLabel(zone)}`}>
-              {(id, hint) => <input id={id} type="datetime-local" className="time-input" required aria-describedby={hint} aria-invalid={!!error} value={time} onChange={(e) => setTime(e.target.value)} />}
-            </Field>
-          </>
-        )}
-        {error && <p className="note note-red" role="alert">{error}</p>}
-      </div>
+          </div>
+
+          <div className={`rv-row ${timing ? 'is-open' : ''}`}>
+            <button type="button" className="rv-row-head" aria-expanded={timing} onClick={() => setTiming((t) => !t)}>
+              {I.calendar()}<span className="rv-row-title">Publish time</span>
+              <span className="rv-row-value">{time ? `${timeText(time)} ${zoneShort(time, zone)}` : 'Pick a time'}</span>{I.pencil(20)}
+            </button>
+            {timing && (
+              <div className="rv-row-body">
+                <Field label="Publish at" hint={`${fmtLocal(time) || 'Pick a date and time'} · ${zoneLabel(zone)}`}>
+                  {(id, hint) => <input id={id} type="datetime-local" className="time-input" required aria-describedby={hint} aria-invalid={!!error} value={time} onChange={(e) => setTime(e.target.value)} />}
+                </Field>
+              </div>
+            )}
+          </div>
+
+          {dirty && approved && <p className="note note-amber">This post is approved and scheduled. Saving withdraws its approval and cancels its scheduled time until you approve the batch again.</p>}
+          <ErrorNote error={act.error} onReload={() => void onSaved().then(() => act.setError(null))} />
+          {dirty && (
+            <div className="row wrap">
+              <button type="button" className="btn btn-primary" disabled={!!act.busy} onClick={save}>{act.busy ? 'Saving…' : `Save post ${post.slot}`}</button>
+              <button type="button" className="btn btn-quiet" disabled={!!act.busy} onClick={discard}>Discard changes</button>
+            </div>
+          )}
+        </>
+      )}
+      {error && <p className="note note-red" role="alert">{error}</p>}
     </article>
   );
 }
@@ -104,11 +165,14 @@ function Review({ d, connections, reload }: { d: RunDetail; connections: Connect
   useEffect(() => { if (!usable.some((c) => c.id === connectionId)) setConnectionId(usable[0]?.id ?? ''); }, [usable, connectionId]);
   const conn = usable.find((c) => c.id === connectionId);
   const handle = conn?.handle ?? posts.find((p) => p.delivery?.handle)?.delivery?.handle ?? 'your_account';
+  const place = [d.listing?.city, d.listing?.state].filter(Boolean).join(', ');
 
   const [times, setTimes] = useState<Record<number, string>>(() => Object.fromEntries(posts.map((p, i) => [p.slot, p.delivery && ['scheduled', 'needs_attention'].includes(p.delivery.status) && p.delivery.zone === zone && new Date(p.delivery.dueAt) > new Date() ? p.delivery.dueLocal : d.proposedSlots[i] ?? ''])));
   const [dirty, setDirty] = useState<Record<number, boolean>>({});
   const onDirty = useMemo(() => (slot: number, v: boolean) => setDirty((s) => (s[slot] === v ? s : { ...s, [slot]: v })), []);
   const [postErrors, setPostErrors] = useState<Record<string, string>>({});
+  const [selected, setSelected] = useState<number>(posts[0]?.slot ?? 1);
+  const [how, setHow] = useState(false);
   const idem = useRef(newKey());
   const act = useAction();
 
@@ -142,31 +206,36 @@ function Review({ d, connections, reload }: { d: RunDetail; connections: Connect
         body: { connectionId, zone, items: pending.map((p) => ({ postVersionId: p.id, version: p.version, scheduledLocal: times[p.slot] })) },
       });
     } catch (e) {
-      if (e instanceof ApiError && e.extra.errors && typeof e.extra.errors === 'object') setPostErrors(e.extra.errors as Record<string, string>);
+      if (e instanceof ApiError && e.extra.errors && typeof e.extra.errors === 'object') {
+        const errs = e.extra.errors as Record<string, string>;
+        setPostErrors(errs);
+        const first = posts.find((p) => errs[p.id]);
+        if (first) setSelected(first.slot);
+      }
       throw e;
     }
     idem.current = newKey();
     announce(`Approved. ${pending.length} ${pending.length === 1 ? 'post is' : 'posts are'} scheduled.`);
     navigate(`/runs/${run.id}`);
   });
-  const ordered = [...pending].sort((a, b) => (times[a.slot] ?? '').localeCompare(times[b.slot] ?? ''));
 
   return (
     <>
-      <PageHeader title="Review posts" back={{ to: `/runs/${run.id}`, label: 'Run' }} actions={<Chip status={run.status} />}>
-        <p className="muted meta-line">{run.listing_title} · Edits are made here. One approval covers the exact account, captions, images and times below.</p>
+      <PageHeader title="Review posts" back={{ to: `/runs/${run.id}`, label: 'Back to run' }} actions={<Chip status={run.status} />}>
+        <p className="rv-where"><span className="rv-pin">{I.pin()}</span>{[run.listing_title, place].filter(Boolean).join(' · ')}</p>
       </PageHeader>
-      <div className="review">
-        <div className="review-posts">
+      <div className="rv">
+        <div className="rv-posts">
           {posts.length === 0 && <p className="muted">Drafts appear here once Shebly has written them.</p>}
           {posts.map((p) => (
-            <PostEditor key={p.id} post={p} handle={handle} zone={zone} time={times[p.slot] ?? ''} setTime={(t) => { setTimes((s) => ({ ...s, [p.slot]: t })); setPostErrors((s) => { const { [p.id]: _gone, ...rest } = s; return rest; }); }}
+            <PostEditor key={p.id} post={p} total={posts.length} handle={handle} place={place} zone={zone} hidden={p.slot !== selected} time={times[p.slot] ?? ''}
+              setTime={(t) => { setTimes((s) => ({ ...s, [p.slot]: t })); setPostErrors((s) => { const { [p.id]: _gone, ...rest } = s; return rest; }); }}
               error={postErrors[p.id]} onDirty={onDirty} onSaved={reload} />
           ))}
         </div>
 
-        <aside className="card summary" aria-labelledby="summary-title">
-          <h2 id="summary-title">Exactly what approving does</h2>
+        <aside className="card rv-schedule" aria-labelledby="summary-title">
+          <h2 id="summary-title">Publishing schedule</h2>
           {usable.length === 0 ? (
             <div className="note note-red">
               <span>{connections.length ? 'No connected Instagram account can publish.' : 'No Instagram account is connected.'} Posts cannot be scheduled until one can.</span>
@@ -175,21 +244,41 @@ function Review({ d, connections, reload }: { d: RunDetail; connections: Connect
           ) : usable.length > 1 ? (
             <Field label="Publish to">{(id) => <select id={id} value={connectionId} onChange={(e) => setConnectionId(e.target.value)}>{usable.map((c) => <option key={c.id} value={c.id}>@{c.handle}{c.provider === 'sandbox' ? ' (simulated)' : ''}</option>)}</select>}</Field>
           ) : (
-            <dl className="kv"><dt>Publish to</dt><dd><strong>@{conn?.handle}</strong>{conn?.provider === 'sandbox' && <span className="muted"> · simulated account</span>}</dd></dl>
+            <p className="rv-publish-to">{I.instagram()}<strong>@{conn?.handle}</strong>{conn?.provider === 'sandbox' && <span className="muted small">simulated account</span>}</p>
           )}
-          <dl className="kv">
-            <dt>Time zone</dt><dd>{zoneLabel(zone)}</dd>
-          </dl>
-          <ol className="summary-times">
-            {ordered.map((p) => (
-              <li key={p.slot}><span>Post {p.slot} <span className="muted">· {p.kind === 'carousel' ? 'carousel' : 'photo'}</span></span><strong>{fmtLocal(times[p.slot]) || 'No time set'}</strong></li>
-            ))}
-          </ol>
-          <ul className="plain-list">
-            <li>Each post publishes by itself at its time, with the caption and image shown here.</li>
-            <li>Editing a post after approval withdraws that post's approval.</li>
-            <li>You can pause or cancel from the run until a post is published.</li>
+          <p className="muted rv-zone">{zoneLabel(zone)}</p>
+
+          <ul className="rv-list" aria-label="Posts in this batch">
+            {posts.map((p, i) => {
+              const settled = !pending.includes(p);
+              return (
+                <li key={p.slot}>
+                  <button type="button" className={`rv-item ${p.slot === selected ? 'is-selected' : ''} ${postErrors[p.id] ? 'has-error' : ''}`} aria-pressed={p.slot === selected} onClick={() => setSelected(p.slot)}>
+                    <span className="rv-item-thumb">{p.images[0] ? <img src={p.images[0]} alt="" /> : <span className="sk" />}{p.kind === 'carousel' && <span className="rv-item-badge">{I.stack()}</span>}</span>
+                    <span className="rv-item-text">
+                      <span className="rv-item-title">{POST_NAMES[i] ?? `Post ${p.slot}`}{dirty[p.slot] && <span className="rv-unsaved"> · unsaved</span>}</span>
+                      <span className="muted">{p.kind === 'carousel' ? 'Carousel' : 'Single photo'}</span>
+                      <span className="rv-item-time">{settled ? (p.delivery?.status === 'confirmed' ? 'Published' : 'Publishing now') : times[p.slot] ? timeText(times[p.slot]) : 'No time set'}</span>
+                    </span>
+                    {I.right()}
+                  </button>
+                </li>
+              );
+            })}
           </ul>
+
+          <div className="rv-how">
+            <button type="button" className="rv-how-head" aria-expanded={how} onClick={() => setHow((h) => !h)}><span>How approval works</span><span className={`chev ${how ? 'is-open' : ''}`}>{I.chevron()}</span></button>
+            {how && (
+              <ul className="plain-list">
+                <li>One approval covers the exact account, captions, images and times shown here.</li>
+                <li>Editing a post after approval withdraws that post's approval.</li>
+                <li>You can pause or cancel from the run until a post is published.</li>
+              </ul>
+            )}
+          </div>
+          <p className="muted">Each post will publish at its listed time.</p>
+
           {livePosts.length > 0 && pending.length > 0 && <p className="note">Post {livePosts.map((p) => p.slot).join(' and ')} {livePosts.length === 1 ? 'is' : 'are'} already live and will not be published again.</p>}
           {blocker && <p className={`note ${!conn ? 'note-red' : 'note-amber'}`} role="status">{blocker}</p>}
           <ErrorNote error={act.error} onReload={() => void reload().then(() => { act.setError(null); setPostErrors({}); })}>
