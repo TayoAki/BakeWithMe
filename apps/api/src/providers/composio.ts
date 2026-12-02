@@ -26,9 +26,10 @@ export async function instagramAuthConfigId(): Promise<string> {
   if (cachedAuthConfig) return cachedAuthConfig;
   const list = await http('GET', '/auth_configs?toolkit_slug=instagram');
   if (list.status === 401) throw new Error('Composio rejected the API key.');
-  const found = (list.json?.items ?? []).find((a: any) => !a.is_disabled && a.status !== 'DISABLED');
+  // Only a config that can publish is usable here; a read-only or inbox config is left alone.
+  const found = (list.json?.items ?? []).find((a: any) => a.status !== 'DISABLED' && (a.credentials?.scopes ?? []).includes('instagram_business_content_publish'));
   if (found?.id) return (cachedAuthConfig = found.id);
-  const made = await http('POST', '/auth_configs', { toolkit: { slug: 'instagram' }, auth_config: { type: 'use_composio_managed_auth', credentials: {} } });
+  const made = await http('POST', '/auth_configs', { toolkit: { slug: 'instagram' }, auth_config: { type: 'use_composio_managed_auth', name: 'RealtorOS publishing', credentials: { scopes: ['instagram_business_basic', 'instagram_business_content_publish'] } } });
   const id = made.json?.auth_config?.id;
   if (!id) throw new Error(`Could not set up Instagram in Composio: ${errText(made.json)}`);
   return (cachedAuthConfig = id);
