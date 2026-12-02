@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 // Buyer pages: a link-in-bio page, a page per listing, a buyer quiz and a guide. Each is public at /p/<slug> and
 // collects a lead. Only confirmed listings and their rights-confirmed photos are ever shown publicly.
 import { z } from 'zod';
@@ -122,12 +123,16 @@ export async function createPage(ws: string, userId: string, input: { kind: Kind
   }
   if (input.kind === 'guide') d.content = { ...d.content, guide: guideSchema.parse({ pages: pagesFromSections(d.title, d.content.intro, d.content.sections) }) };
   const slug = await freeSlug(input.kind === 'bio' ? agent || 'agent' : input.kind === 'listing' ? listing!.title : d.title);
-  return withWorkspace(ws, async (db) => {
+  const insert = (address: string) => withWorkspace(ws, async (db) => {
     const p = await one(db, `insert into pages(workspace_id, slug, kind, listing_id, title, content, created_by) values ($1,$2,$3,$4,$5,$6,$7) returning id`,
-      [ws, slug, input.kind, input.kind === 'listing' ? listing!.id : null, d.title, JSON.stringify(d.content), userId]);
+      [ws, address, input.kind, input.kind === 'listing' ? listing!.id : null, d.title, JSON.stringify(d.content), userId]);
     await audit(db, ws, { type: 'user', id: userId }, 'page.created', p.id, { kind: input.kind });
     return { id: p.id as string, created: true };
   });
+  for (let attempt = 0; ; attempt++) {
+    try { return await insert(attempt === 0 ? slug : `${slug.slice(0, 40)}-${randomBytes(3).toString('hex')}`); }
+    catch (e: any) { if (e?.code !== '23505' || attempt >= 4) throw e; }
+  }
 }
 
 async function writeGuide(ws: string, topic: string, agent: string) {

@@ -31,7 +31,7 @@ import { requirePerm } from './modules/team.js';
 declare module 'fastify' { interface FastifyRequest { userId: string; ws: string; role: string } }
 
 export async function buildServer() {
-  const app = Fastify({ logger: process.env.NODE_ENV === 'test' ? false : { level: 'info' }, bodyLimit: 1024 * 1024 });
+  const app = Fastify({ logger: process.env.NODE_ENV === 'test' ? false : { level: 'info' }, bodyLimit: 1024 * 1024, routerOptions: { maxParamLength: 512 } });
   // An empty JSON body is treated as {} so bodyless POSTs work from fetch.
   app.addContentTypeParser('application/json', { parseAs: 'string' }, (_req, body, done) => {
     try { done(null, body ? JSON.parse(body as string) : {}); } catch { done(new HttpError(400, 'The request body is not valid JSON.')); }
