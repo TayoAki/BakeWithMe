@@ -58,8 +58,11 @@ export async function approveBatch(db: Db, ws: string, userId: string, campaignI
   const current = (await many(db, 'select id, slot, version, asset_ids, alt_text from post_versions where campaign_id = $1 and is_current order by slot', [campaignId]))
     .filter((p) => !settled.some((s) => s.slot === p.slot));
   if (!current.length) throw new HttpError(409, 'Every post in this run is already published or publishing.');
-  if (input.items.length !== current.length || input.items.some((it) => !current.some((c) => c.id === it.postVersionId))) {
-    throw new HttpError(settled.length ? 409 : 422, settled.length ? 'Some posts are already live. Reload and approve only the remaining ones.' : 'Approve all three posts together.');
+  // Everything not yet scheduled is approved together; a post that already has a time may be left as it is.
+  const waiting = await many(db, `select distinct p.slot from deliveries d join post_versions p on p.id = d.post_version_id where d.run_id = $1 and d.status = 'scheduled' and p.is_current`, [camp.run_id]);
+  const missing = current.filter((c) => !waiting.some((s) => s.slot === c.slot) && !input.items.some((it) => it.postVersionId === c.id));
+  if (missing.length || new Set(input.items.map((it) => it.postVersionId)).size !== input.items.length || input.items.some((it) => !current.some((c) => c.id === it.postVersionId))) {
+    throw new HttpError(settled.length ? 409 : 422, settled.length ? 'Some posts are already live. Reload and approve only the remaining ones.' : 'Approve all the posts together.');
   }
   const errors: Record<string, string> = {};
   const resolved = input.items.map((it) => {
@@ -142,6 +145,10 @@ export async function deliver(ws: string, deliveryId: string, now = new Date()) 
           await save();
         }
         state.containerId = await adapter.createContainer(pc, { kind: 'carousel', children: state.children, caption: post.caption });
+      } else if (post.kind === 'story') {
+        state.containerId = await adapter.createContainer(pc, { kind: 'story', imageUrl: urls[0] });
+      } else if (post.kind === 'reel') {
+        state.containerId = await adapter.createContainer(pc, { kind: 'reel', videoUrl: urls[0], caption: post.caption });
       } else {
         state.containerId = await adapter.createContainer(pc, { kind: 'photo', imageUrl: urls[0], altText: post.alt_text, caption: post.caption });
       }
@@ -151,8 +158,8 @@ export async function deliver(ws: string, deliveryId: string, now = new Date()) 
       const s = await adapter.containerStatus(pc, state.containerId);
       if (s === 'FINISHED') break;
       if (s === 'PUBLISHED') throw new ProviderError('Container reports published.', 'unknown');
-      if (s === 'ERROR' || s === 'EXPIRED') { state.containerId = undefined; state.children = undefined; await save(); throw new ProviderError('Instagram could not process the image.', 'definite'); }
-      if (i >= timing.containerPolls) throw new ProviderError('Instagram is still processing the image.', 'definite', { retryAfterSeconds: 60 });
+      if (s === 'ERROR' || s === 'EXPIRED') { state.containerId = undefined; state.children = undefined; await save(); throw new ProviderError(post.kind === 'reel' ? 'Instagram could not process the video. Check that it is an MP4 or MOV between 3 seconds and 15 minutes long.' : 'Instagram could not process the image.', 'definite'); }
+      if (i >= timing.containerPolls) throw new ProviderError(`Instagram is still processing the ${post.kind === 'reel' ? 'video' : 'image'}.`, 'definite', { retryAfterSeconds: 60 });
       await new Promise((r) => setTimeout(r, timing.containerPollMs));
     }
     state.publishCalledAt = new Date().toISOString();

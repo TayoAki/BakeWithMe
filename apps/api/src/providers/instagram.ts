@@ -2,7 +2,7 @@
 // Docs: https://developers.facebook.com/docs/instagram-platform/content-publishing
 // Not yet exercised against a live Meta app: app review and a test account are required first.
 import { config } from '../config.js';
-import { ProviderError, type ContainerInput, type ContainerStatus, type ProviderConnection, type ProviderMedia, type PublishingAdapter } from './types.js';
+import { ProviderError, type ContainerInput, type ContainerStatus, type ProviderConnection, type ProviderMedia, type PublishingAdapter, emptyStats, INSIGHT_METRICS, statsFromInsights } from './types.js';
 
 const GRAPH = 'https://graph.instagram.com/v21.0';
 export const IG_SCOPES = ['instagram_business_basic', 'instagram_business_content_publish'];
@@ -42,6 +42,8 @@ export const instagramAdapter: PublishingAdapter = {
   async createContainer(conn, input: ContainerInput) {
     const p: Record<string, string> = {};
     if (input.kind === 'carousel') { p.media_type = 'CAROUSEL'; p.children = (input.children ?? []).join(','); }
+    else if (input.kind === 'story') { p.media_type = 'STORIES'; p.image_url = input.imageUrl!; return (await call(conn, 'POST', `/${conn.accountId}/media`, p)).id; }
+    else if (input.kind === 'reel') { p.media_type = 'REELS'; p.video_url = input.videoUrl!; p.share_to_feed = 'true'; }
     else { p.image_url = input.imageUrl!; if (input.altText) p.alt_text = input.altText; if (input.kind === 'carousel_item') p.is_carousel_item = 'true'; }
     if (input.caption) p.caption = input.caption;
     return (await call(conn, 'POST', `/${conn.accountId}/media`, p)).id;
@@ -59,6 +61,14 @@ export const instagramAdapter: PublishingAdapter = {
   async recentMedia(conn, limit = 24) {
     const r = await call(conn, 'GET', `/${conn.accountId}/media`, { fields: 'id,caption,permalink,timestamp,media_url', limit: String(limit) });
     return (r.data ?? []).map((m: any) => ({ id: m.id, caption: m.caption ?? null, permalink: m.permalink, timestamp: m.timestamp, imageUrl: m.media_url ?? null }));
+  },
+  async insights(conn, mediaId, kind) {
+    try {
+      const r = await call(conn, 'GET', `/${mediaId}/insights`, { metric: INSIGHT_METRICS[kind].join(',') });
+      if (r.data?.length) return statsFromInsights(r.data);
+    } catch (e) { if (e instanceof ProviderError && e.opts.retryAfterSeconds) throw e; }
+    const m = await call(conn, 'GET', `/${mediaId}`, { fields: 'like_count,comments_count' });
+    return { ...emptyStats(), likes: m.like_count ?? null, comments: m.comments_count ?? null, interactions: typeof m.like_count === 'number' ? m.like_count + (m.comments_count ?? 0) : null, partial: true };
   },
 };
 

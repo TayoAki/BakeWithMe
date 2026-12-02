@@ -13,7 +13,8 @@ import { HttpError } from './lib/http.js';
 import { storage, verifyLocalMediaUrl } from './lib/storage.js';
 import { isZone, toLocal } from './lib/time.js';
 import { approveBatch, cancelDelivery, markPublished, releaseHeld, retryDelivery } from './modules/delivery.js';
-import { assetUrl, editPost, saveDesign } from './modules/campaign.js';
+import { addReel, assetUrl, editPost, removeReel, saveDesign } from './modules/campaign.js';
+import { publishedContent, refreshWorkspaceStats } from './modules/stats.js';
 import { buildDesign } from './modules/design.js';
 import { activePreset, deletePreset, listPresets, presetFromReference, savePreset, setActivePreset } from './modules/presets.js';
 import { checkRenderToken } from './lib/formeRender.js';
@@ -31,7 +32,7 @@ import { requirePerm } from './modules/team.js';
 declare module 'fastify' { interface FastifyRequest { userId: string; ws: string; role: string } }
 
 export async function buildServer() {
-  const app = Fastify({ logger: process.env.NODE_ENV === 'test' ? false : { level: 'info' }, bodyLimit: 1024 * 1024, routerOptions: { maxParamLength: 512 } });
+  const app = Fastify({ logger: process.env.NODE_ENV === 'test' ? false : { level: 'info' }, bodyLimit: 1024 * 1024, routerOptions: { maxParamLength: 512 }, trustProxy: config.trustProxyHops > 0 ? (_addr: string, hop: number) => hop < config.trustProxyHops : false });
   // An empty JSON body is treated as {} so bodyless POSTs work from fetch.
   app.addContentTypeParser('application/json', { parseAs: 'string' }, (_req, body, done) => {
     try { done(null, body ? JSON.parse(body as string) : {}); } catch { done(new HttpError(400, 'The request body is not valid JSON.')); }
@@ -138,7 +139,7 @@ export async function buildServer() {
   });
 
   // ---------- connections ----------
-  const connView = (c: any) => ({ id: c.id, provider: c.provider, handle: c.handle, state: c.state, canRead: c.can_read, canPublish: c.can_publish, canInbox: c.can_inbox || c.provider === 'sandbox', scopes: c.scopes, expiresAt: c.expires_at, lastVerifiedAt: c.last_verified_at });
+  const connView = (c: any) => ({ id: c.id, provider: c.provider, handle: c.handle, state: c.state, canRead: c.can_read, canPublish: c.can_publish, canInbox: c.can_inbox || c.provider === 'sandbox', canInsights: c.can_insights || c.provider === 'sandbox', scopes: c.scopes, expiresAt: c.expires_at, lastVerifiedAt: c.last_verified_at });
   const upsertConnection = async (db: Db, ws: string, userId: string, c: { provider: string; accountId: string; handle: string; token: string | null; expiresAt: Date | null }) => {
     const row = await one(db, `insert into connections(workspace_id, provider, account_id, handle, token_enc, expires_at, created_by)
       values ($1,$2,$3,$4,$5,$6,$7) on conflict (workspace_id, provider, account_id)
@@ -339,7 +340,7 @@ export async function buildServer() {
   });
   app.post('/api/campaigns/:id/approve', W, async (req) => {
     const b = z.object({ connectionId: z.string().uuid(), zone: z.string().refine(isZone, 'Unknown time zone'),
-      items: z.array(z.object({ postVersionId: z.string().uuid(), version: z.number().int(), scheduledLocal: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/) })).min(1).max(3) }).parse(req.body);
+      items: z.array(z.object({ postVersionId: z.string().uuid(), version: z.number().int(), scheduledLocal: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/) })).min(1).max(5) }).parse(req.body);
     const key = req.headers['idempotency-key'];
     return tx(req, async (db) => {
       await requirePerm(db, req.userId, 'approve_posts');
@@ -349,6 +350,20 @@ export async function buildServer() {
       return out;
     });
   });
+  // A Reel is an uploaded video added to a launch; it is approved and scheduled like the other posts.
+  app.post('/api/campaigns/:id/reel', W, async (req) => {
+    let file: { name: string; mime: string; body: Buffer } | null = null, rights = false;
+    for await (const part of req.parts({ limits: { fileSize: 80 * 1024 * 1024 + 1 } })) {
+      if (part.type === 'file') file = { name: part.filename, mime: part.mimetype, body: await part.toBuffer() };
+      else if (part.fieldname === 'rightsConfirmed') rights = String(part.value) === 'true';
+    }
+    if (!file) throw new HttpError(400, 'Choose a video to upload.');
+    return addReel(req.ws, req.userId, id(req), file, rights);
+  });
+  app.delete('/api/posts/:id', W, (req) => removeReel(req.ws, req.userId, id(req)));
+  // ---------- engagement ----------
+  app.get('/api/content/published', W, (req) => tx(req, async (db) => publishedContent(db, (await one(db, 'select timezone from workspaces where id = $1', [req.ws])).timezone)));
+  app.post('/api/stats/refresh', W, (req) => refreshWorkspaceStats(req.ws, true));
   app.post('/api/deliveries/:id/:action', W, async (req) => {
     const action = z.enum(['cancel', 'retry', 'mark-published']).parse((req.params as any).action);
     await tx(req, (db) => action === 'cancel' ? cancelDelivery(db, req.ws, req.userId, id(req)) : action === 'retry' ? retryDelivery(db, req.ws, req.userId, id(req))
@@ -374,10 +389,10 @@ export async function buildServer() {
 
   /** The design for a post. Posts drafted before designs existed get one built from their text and photos. */
   app.get('/api/posts/:id/design', W, (req) => tx(req, async (db) => {
-    const p = await one(db, `select p.id, p.version, p.slot, p.design, p.doc, p.is_current, l.title from post_versions p join campaigns c on c.id = p.campaign_id join listings l on l.id = c.listing_id where p.id = $1`, [id(req)]);
+    const p = await one(db, `select p.id, p.version, p.slot, p.kind, p.design, p.doc, p.is_current, l.title from post_versions p join campaigns c on c.id = p.campaign_id join listings l on l.id = c.listing_id where p.id = $1`, [id(req)]);
     if (!p) throw new HttpError(404, 'Post not found.');
     const w = await one(db, 'select brand from workspaces where id = $1', [req.ws]);
-    const design = p.design ?? buildDesign({ title: `${p.title} · post ${p.slot}`, preset: await activePreset(db), slides: p.doc.slides ?? [], brand: w.brand, photoUrl: (a) => assetUrl(req.ws, a) });
+    const design = p.design ?? buildDesign({ title: `${p.title} · post ${p.slot}`, preset: await activePreset(db), slides: p.doc.slides ?? [], brand: w.brand, photoUrl: (a) => assetUrl(req.ws, a), story: p.kind === 'story' });
     return { design, version: p.version, isCurrent: p.is_current };
   }));
   app.post('/api/posts/:id/design', W, async (req) => {
@@ -470,17 +485,17 @@ export async function buildServer() {
   app.get('/api/profile', W, (req) => tx(req, async (db) => {
     const w = await one(db, 'select timezone from workspaces where id = $1', [req.ws]);
     const conn = await one(db, `select * from connections where state = 'active' order by created_at limit 1`);
-    const mine = await many(db, `select d.id, d.status, d.due_at, d.permalink, d.provider_media_id, d.run_id, p.caption, p.kind, p.asset_ids
+    const mine = await many(db, `select d.id, d.status, d.due_at, d.permalink, d.provider_media_id, d.run_id, d.stats, p.caption, p.kind, p.asset_ids
       from deliveries d join post_versions p on p.id = d.post_version_id where d.status in ('scheduled','publishing','unknown','confirmed') order by d.due_at desc limit 60`);
     const keys = await many(db, 'select id, object_key from assets where id = any($1)', [mine.map((m) => m.asset_ids[0]).filter(Boolean)]);
     const img = async (assetId?: string) => { const k = keys.find((x) => x.id === assetId); return k ? storage.signedUrl(k.object_key, 3600) : null; };
-    const tiles = await Promise.all(mine.map(async (m) => ({ id: m.id, state: m.status === 'confirmed' ? 'published' : 'planned', at: m.due_at, atLocal: toLocal(m.due_at, w.timezone), image: await img(m.asset_ids[0]), caption: m.caption, kind: m.kind, permalink: m.permalink, runId: m.run_id })));
+    const tiles = await Promise.all(mine.map(async (m) => ({ id: m.id, state: m.status === 'confirmed' ? 'published' : 'planned', at: m.due_at, atLocal: toLocal(m.due_at, w.timezone), image: m.kind === 'reel' ? null : await img(m.asset_ids[0]), video: m.kind === 'reel' ? await img(m.asset_ids[0]) : null, caption: m.kind === 'story' ? '' : m.caption, kind: m.kind, permalink: m.permalink, runId: m.run_id, stats: m.stats ?? null })));
     let synced = false;
     if (conn?.can_read) {
       try {
         const known = new Set(mine.map((m) => m.provider_media_id).filter(Boolean));
         for (const m of await adapterFor(conn.provider).recentMedia(toProviderConnection(conn), 24)) {
-          if (!known.has(m.id)) tiles.push({ id: m.id, state: 'published', at: m.timestamp as any, atLocal: toLocal(m.timestamp, w.timezone), image: m.imageUrl ?? null, caption: m.caption ?? '', kind: 'photo', permalink: m.permalink, runId: null as any });
+          if (!known.has(m.id)) tiles.push({ id: m.id, state: 'published', at: m.timestamp as any, atLocal: toLocal(m.timestamp, w.timezone), image: m.imageUrl ?? null, video: null, caption: m.caption ?? '', kind: 'photo', permalink: m.permalink, runId: null as any, stats: typeof m.likes === 'number' ? { likes: m.likes, comments: m.comments ?? null, partial: true } : null });
         }
         synced = true;
       } catch { /* show our own records and say the account could not be read */ }
@@ -542,7 +557,8 @@ export async function buildServer() {
   app.get('/media/*', async (req, reply) => {
     const key = (req.params as any)['*'] as string, q = req.query as Record<string, string>;
     if (config.storageDriver !== 'local' || !verifyLocalMediaUrl(key, q.exp ?? '', q.sig ?? '')) return reply.code(403).send({ error: 'This link has expired.' });
-    try { return reply.header('content-type', 'image/jpeg').header('cache-control', 'private, max-age=300').send(await storage.get(key)); }
+    const type = key.endsWith('.mp4') ? 'video/mp4' : key.endsWith('.mov') ? 'video/quicktime' : 'image/jpeg';
+    try { return reply.header('content-type', type).header('cache-control', 'private, max-age=300').send(await storage.get(key)); }
     catch { return reply.code(404).send({ error: 'Not found.' }); }
   });
   app.get('/sandbox/p/:id', async (req, reply) => {

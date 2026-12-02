@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { Brand, SlideDoc } from '../lib/render.js';
 
-export const W = 1080, H = 1350;
+export const W = 1080, H = 1350, STORY_H = 1920;
 export const FONTS = ['Cormorant Garamond', 'DM Serif Text', 'Georgia', 'DM Sans', 'Bricolage Grotesque'] as const;
 const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 
@@ -56,8 +56,10 @@ function estimateLines(text: string, size: number, width: number, serif: boolean
  * Builds the Forme design for one post: one page per slide. `ros` fields are ours: `ros.role` names a layer so
  * later edits can find it, and `ros.stack` lets the embedded page re-flow the text block after measuring fonts.
  */
-export function buildDesign(opts: { title: string; preset: Preset; slides: SlideDoc[]; brand: Brand; photoUrl: (assetId: string) => string }) {
+export function buildDesign(opts: { title: string; preset: Preset; slides: SlideDoc[]; brand: Brand; photoUrl: (assetId: string) => string; story?: boolean }) {
   const p = opts.preset.params;
+  // A Story is taller, and Instagram covers its top and bottom with its own controls, so text stays inside.
+  const H = opts.story ? STORY_H : 1350, safeTop = opts.story ? 250 : 0, safeBottom = opts.story ? 300 : 0;
   const serif = (f: string) => ['Cormorant Garamond', 'DM Serif Text', 'Georgia'].includes(f);
   const inset = p.frame ? p.frame + 44 : M;
   const width = W - inset * 2;
@@ -90,20 +92,20 @@ export function buildDesign(opts: { title: string; preset: Preset; slides: Slide
     if (s.sub) block.push({ id: id(), type: 'text', label: 'Details', x: inset, y: 0, w: width, h: 46, text: s.sub, size: 36, font: p.bodyFont, weight: 400, color: p.textColor, align: p.align, opacity: 0.94, ros: { role: 'sub', gapAfter: 0 } });
 
     const footerH = p.showFooter ? 118 : 0;
-    const anchor = p.position === 'bottom' ? { edge: 'bottom', y: H - inset - footerH } : p.position === 'top' ? { edge: 'top', y: inset + 8 } : { edge: 'center', y: H / 2 };
+    const anchor = p.position === 'bottom' ? { edge: 'bottom', y: H - inset - footerH - safeBottom } : p.position === 'top' ? { edge: 'top', y: inset + 8 + safeTop } : { edge: 'center', y: H / 2 };
     block.forEach((b, i) => { b.ros.stack = i; });
     layoutBlock(block, anchor as any);
     els.push(...block);
 
     if (p.showFooter) {
-      const fy = H - inset - 56;
+      const fy = H - inset - 56 - safeBottom;
       els.push({ id: id(), type: 'shape', kind: 'Rectangle', label: 'Rule', x: inset, y: fy - 28, w: width, h: 2, color: p.textColor, opacity: 0.5, ros: { role: 'rule' } });
       if (opts.brand.displayName) els.push({ id: id(), type: 'text', label: 'Agent', x: inset, y: fy, w: width * 0.55, h: 42, text: opts.brand.displayName, size: 32, font: p.bodyFont, weight: 700, color: p.textColor, align: 'left', ros: { role: 'agent' } });
       if (s.footer) els.push({ id: id(), type: 'text', label: 'Footer', x: inset + width * 0.45, y: fy + 2, w: width * 0.55, h: 40, text: s.footer, size: 28, font: p.bodyFont, weight: 400, color: p.textColor, align: 'right', opacity: 0.88, ros: { role: 'footer' } });
     }
     return { id: id(), background: s.photoAssetId ? '#111111' : brandColor, elements: els, ros: { anchor } };
   });
-  return { id: id(), title: opts.title, width: W, height: H, format: 'Instagram portrait', updated: Date.now(), pages, ros: { auto: true, preset: opts.preset.id } };
+  return { id: id(), title: opts.title, width: W, height: H, format: opts.story ? 'Instagram story' : 'Instagram portrait', updated: Date.now(), pages, ros: { auto: true, preset: opts.preset.id } };
 }
 
 /** Stacks a text block against its anchor. The embedded page runs the same rule after measuring real heights. */
@@ -122,9 +124,10 @@ export function setRoleText(design: any, role: string, text: string, pageIndex =
 }
 
 /** Light structural check for a design coming back from the editor. Content is the agent's own. */
-export function checkDesign(design: any): string | null {
+export function checkDesign(design: any, story = false): string | null {
   if (!design || typeof design !== 'object' || !Array.isArray(design.pages) || !design.pages.length) return 'The design has no pages.';
-  if (design.width !== W || design.height !== H) return `Posts must stay ${W} by ${H} pixels.`;
+  if (design.width !== W || design.height !== (story ? STORY_H : H)) return story ? `Stories must stay ${W} by ${STORY_H} pixels.` : `Posts must stay ${W} by ${H} pixels.`;
+  if (story && design.pages.filter((p: any) => !p.hidden).length !== 1) return 'A story is a single page.';
   if (design.pages.length > 10) return 'A carousel can have at most 10 slides.';
   for (const p of design.pages) if (!Array.isArray(p.elements) || p.elements.length > 120) return 'A slide has too many layers.';
   return null;

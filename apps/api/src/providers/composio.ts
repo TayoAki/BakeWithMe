@@ -2,7 +2,7 @@
 // API reference: https://docs.composio.dev/reference (v3.1). Tool names and arguments follow the Instagram toolkit.
 // The connection's "token" here is not an Instagram token: it is {ca, user}, the Composio connected account and user ids.
 import { config } from '../config.js';
-import { ProviderError, type ContainerInput, type ContainerStatus, type ProviderConnection, type ProviderMedia, type PublishingAdapter } from './types.js';
+import { emptyStats, INSIGHT_METRICS, ProviderError, statsFromInsights, type ContainerInput, type ContainerStatus, type ProviderConnection, type ProviderMedia, type PublishingAdapter } from './types.js';
 
 const BASE = 'https://backend.composio.dev/api/v3.1';
 export const composioEnabled = () => Boolean(config.composioKey);
@@ -21,8 +21,8 @@ const errText = (j: any) => String(j?.error?.message ?? j?.error ?? j?.message ?
 
 // ---------- account linking ----------
 let cachedAuthConfig: string | null = null;
-const FULL_NAME = 'RealtorOS publishing and inbox';
-const FULL_SCOPES = ['instagram_business_basic', 'instagram_business_content_publish', 'instagram_business_manage_messages', 'instagram_business_manage_comments'];
+const FULL_NAME = 'RealtorOS publishing, inbox and insights';
+const FULL_SCOPES = ['instagram_business_basic', 'instagram_business_content_publish', 'instagram_business_manage_messages', 'instagram_business_manage_comments', 'instagram_business_manage_insights'];
 /** The Instagram auth config for this Composio project: the configured one, an existing one, or a new Composio-managed one. */
 let cachedFull: string | null = null;
 /**
@@ -99,7 +99,7 @@ async function exec(conn: ProviderConnection, slug: string, args: Record<string,
 }
 export const composioExec = exec;
 const idOf = (d: any) => { const id = d?.id ?? d?.creation_id ?? d?.media_id; if (!id) throw new ProviderError('Instagram did not return an id.', 'definite'); return String(id); };
-const toMedia = (m: any): ProviderMedia => ({ id: String(m.id), caption: m.caption ?? null, permalink: m.permalink, timestamp: m.timestamp, imageUrl: m.media_url ?? null });
+const toMedia = (m: any): ProviderMedia => ({ id: String(m.id), caption: m.caption ?? null, permalink: m.permalink, timestamp: m.timestamp, imageUrl: m.thumbnail_url ?? m.media_url ?? null, likes: m.like_count ?? null, comments: m.comments_count ?? null });
 
 export const composioAdapter: PublishingAdapter = {
   async verify(conn) {
@@ -116,6 +116,8 @@ export const composioAdapter: PublishingAdapter = {
     }
     const args: Record<string, unknown> = { ig_user_id: conn.accountId, image_url: input.imageUrl };
     if (input.altText) args.alt_text = input.altText;
+    if (input.kind === 'story') return idOf(await exec(conn, 'INSTAGRAM_POST_IG_USER_MEDIA', { ig_user_id: conn.accountId, image_url: input.imageUrl, media_type: 'STORIES' }));
+    if (input.kind === 'reel') return idOf(await exec(conn, 'INSTAGRAM_POST_IG_USER_MEDIA', { ig_user_id: conn.accountId, video_url: input.videoUrl, media_type: 'REELS', caption: input.caption ?? '', share_to_feed: true }));
     if (input.kind === 'carousel_item') args.is_carousel_item = true; else if (input.caption) args.caption = input.caption;
     return idOf(await exec(conn, 'INSTAGRAM_POST_IG_USER_MEDIA', args));
   },
@@ -130,7 +132,19 @@ export const composioAdapter: PublishingAdapter = {
     return toMedia(await exec(conn, 'INSTAGRAM_GET_IG_MEDIA', { ig_media_id: mediaId, fields: 'id,caption,permalink,timestamp,media_url' }));
   },
   async recentMedia(conn, limit = 24) {
-    const d = await exec(conn, 'INSTAGRAM_GET_IG_USER_MEDIA', { ig_user_id: conn.accountId, limit, fields: 'id,caption,permalink,timestamp,media_url' });
+    const d = await exec(conn, 'INSTAGRAM_GET_IG_USER_MEDIA', { ig_user_id: conn.accountId, limit, fields: 'id,caption,permalink,timestamp,media_url,thumbnail_url,like_count,comments_count' });
     return (Array.isArray(d) ? d : d?.data ?? d?.items ?? []).map(toMedia);
+  },
+  async insights(conn, mediaId, kind) {
+    try {
+      const d = await exec(conn, 'INSTAGRAM_GET_IG_MEDIA_INSIGHTS', { ig_media_id: mediaId, metric: [...INSIGHT_METRICS[kind]] });
+      const rows = Array.isArray(d) ? d : d?.data ?? [];
+      if (rows.length) return statsFromInsights(rows);
+    } catch (e) {
+      if (e instanceof ProviderError && e.opts.retryAfterSeconds) throw e;
+      // Most often the connection lacks the insights permission. Likes and comments need only basic access.
+    }
+    const m = await exec(conn, 'INSTAGRAM_GET_IG_MEDIA', { ig_media_id: mediaId, fields: 'id,like_count,comments_count' });
+    return { ...emptyStats(), likes: m?.like_count ?? null, comments: m?.comments_count ?? null, interactions: typeof m?.like_count === 'number' ? m.like_count + (m.comments_count ?? 0) : null, partial: true };
   },
 };

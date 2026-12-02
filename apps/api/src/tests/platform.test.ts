@@ -81,9 +81,9 @@ describe('tenant isolation', () => {
     const r1 = await go(), r2 = await go();
     expect(r1.statusCode).toBe(200);
     expect(r2.json()).toEqual(r1.json());
-    expect((await deliveries(w.ws, runId)).length).toBe(3);
+    expect((await deliveries(w.ws, runId)).length).toBe(4);
     const detail = (await app.inject({ method: 'GET', url: `/api/runs/${runId}`, cookies: { sid: token }, headers: { 'x-workspace-id': w.ws } })).json();
-    expect(detail.posts.map((p: any) => p.delivery.dueLocal)).toEqual(['2030-06-01T09:00', '2030-06-02T09:00', '2030-06-03T09:00']);
+    expect(detail.posts.map((p: any) => p.delivery.dueLocal)).toEqual(['2030-06-01T09:00', '2030-06-02T09:00', '2030-06-03T09:00', '2030-06-04T09:00']);
     expect(detail.run.status).toBe('scheduled');
   });
 });

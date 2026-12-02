@@ -16,11 +16,11 @@ const drain = () => runOnce({ connectionString: config.ownerUrl, taskList, noHan
 const deliverAll = async (ws: string, runId: string) => { for (const d of await deliveries(ws, runId)) await deliver(ws, d.id); };
 
 describe('listing launch', () => {
-  it('drafts three posts once and reuses them when the step runs again', async () => {
+  it('drafts three posts and a story once and reuses them when the step runs again', async () => {
     const w = await makeWorkspace();
     const { runId, campaignId } = await draftedRun(w);
     const first = await currentPosts(w.ws, campaignId);
-    expect(first.map((p) => p.kind)).toEqual(['photo', 'photo', 'carousel']);
+    expect(first.map((p) => p.kind)).toEqual(['photo', 'photo', 'carousel', 'story']);
     expect(first.every((p) => p.asset_ids.length > 0)).toBe(true);
     expect(first[2].asset_ids.length).toBe(3);
     await advanceRun(w.ws, runId);
@@ -46,7 +46,7 @@ describe('listing launch', () => {
     expect(await runStatus(w.ws, runId)).toBe('needs_review');
   });
 
-  it('publishes all three exactly once through the queue, after a worker restart, with receipts', async () => {
+  it('publishes every post exactly once through the queue, after a worker restart, with receipts', async () => {
     const w = await makeWorkspace();
     const { runId, campaignId } = await draftedRun(w);
     await approve(w, campaignId);
@@ -57,13 +57,13 @@ describe('listing launch', () => {
     await drain(); // "restart": a brand new worker process picks up the durable jobs
     await drain(); // and running again must not repeat anything
     const ds = await deliveries(w.ws, runId);
-    expect(ds.map((d) => d.status)).toEqual(['confirmed', 'confirmed', 'confirmed']);
+    expect(ds.map((d) => d.status)).toEqual(['confirmed', 'confirmed', 'confirmed', 'confirmed']);
     expect(ds.every((d) => d.permalink?.includes('/sandbox/p/media_'))).toBe(true);
-    expect(new Set(ds.map((d) => d.provider_media_id)).size).toBe(3);
-    expect(await publishedOnAccount(w.accountId)).toBe(3);
+    expect(new Set(ds.map((d) => d.provider_media_id)).size).toBe(4);
+    expect(await publishedOnAccount(w.accountId)).toBe(4);
     expect(await runStatus(w.ws, runId)).toBe('completed');
     for (const d of ds) await deliver(w.ws, d.id);
-    expect(await publishedOnAccount(w.accountId)).toBe(3);
+    expect(await publishedOnAccount(w.accountId)).toBe(4);
   });
 });
 
@@ -171,7 +171,7 @@ describe('approval covers exactly what was reviewed', () => {
     const { campaignId } = await draftedRun(w);
     const posts = await currentPosts(w.ws, campaignId);
     const { approveBatch } = await import('../modules/delivery.js');
-    const items = (t: string[], v = 0) => posts.map((p, i) => ({ postVersionId: p.id, version: p.version + v, scheduledLocal: t[i] }));
+    const items = (t: string[], v = 0) => posts.map((p, i) => ({ postVersionId: p.id, version: p.version + v, scheduledLocal: t[i] ?? '2030-06-04T09:00' }));
     const go = (it: any) => withWorkspace(w.ws, (db) => approveBatch(db, w.ws, w.userId, campaignId, { connectionId: w.connectionId, zone: 'America/Chicago', items: it }));
     await expect(go(items(['2030-06-01T09:00', '2030-06-02T09:00', '2030-06-03T09:00'], 1))).rejects.toMatchObject({ status: 409 });
     const skipped = await go(items(['2030-03-10T02:30', '2030-06-02T09:00', '2030-06-03T09:00'])).catch((e) => e);
@@ -180,7 +180,7 @@ describe('approval covers exactly what was reviewed', () => {
     const twice = await go(items(['2030-11-03T01:30', '2030-06-02T09:00', '2030-06-03T09:00'])).catch((e) => e);
     expect(Object.values(twice.extra.errors)[0]).toMatch(/happens twice/);
     await expect(go(items(['2020-01-01T09:00', '2030-06-02T09:00', '2030-06-03T09:00']))).rejects.toMatchObject({ status: 422 });
-    expect((await go(items(['2030-06-01T09:00', '2030-06-02T09:00', '2030-06-03T09:00']))).length).toBe(3);
+    expect((await go(items(['2030-06-01T09:00', '2030-06-02T09:00', '2030-06-03T09:00']))).length).toBe(4);
   });
 
   it('will not schedule posts drafted from facts that have since changed', async () => {
@@ -195,7 +195,7 @@ describe('approval covers exactly what was reviewed', () => {
     const { runId, campaignId, listingId } = await draftedRun(w);
     await approve(w, campaignId);
     await withWorkspace(w.ws, (db) => updateFacts(db, w.ws, w.userId, listingId, { price: 699000 }, 1));
-    expect((await deliveries(w.ws, runId)).map((d) => d.status)).toEqual(['cancelled', 'cancelled', 'cancelled']);
+    expect((await deliveries(w.ws, runId)).map((d) => d.status)).toEqual(['cancelled', 'cancelled', 'cancelled', 'cancelled']);
     await makeDue(w.ws, runId); await deliverAll(w.ws, runId);
     expect(await publishedOnAccount(w.accountId)).toBe(0);
     await withWorkspace(w.ws, (db) => cancelRun(db, w.ws, w.userId, runId));
@@ -215,13 +215,13 @@ describe('approval covers exactly what was reviewed', () => {
     await deliver(w.ws, ds[0].id);
     await withWorkspace(w.ws, (db) => cancelDelivery(db, w.ws, w.userId, ds[1].id));
     expect(await runStatus(w.ws, runId)).toBe('needs_review');
-    await expect(approve(w, campaignId)).rejects.toMatchObject({ status: 409 }); // all three, including the live one
+    await expect(approve(w, campaignId)).rejects.toMatchObject({ status: 409 }); // every post, including the live one
     const { approveBatch } = await import('../modules/delivery.js');
     const posts = await currentPosts(w.ws, campaignId);
     await withWorkspace(w.ws, (db) => approveBatch(db, w.ws, w.userId, campaignId, { connectionId: w.connectionId, zone: 'America/Chicago',
       items: posts.slice(1).map((p, i) => ({ postVersionId: p.id, version: p.version, scheduledLocal: `2031-01-0${i + 1}T09:00` })) }));
     await makeDue(w.ws, runId); await deliverAll(w.ws, runId);
-    expect(await publishedOnAccount(w.accountId)).toBe(3);
+    expect(await publishedOnAccount(w.accountId)).toBe(4);
     expect(await runStatus(w.ws, runId)).toBe('completed');
   });
 
@@ -247,7 +247,7 @@ describe('pause, kill switch, cancel', () => {
     expect((await deliveries(w.ws, runId))[1].hold_reason).toBeNull();
     await withWorkspace(w.ws, (db) => cancelRun(db, w.ws, w.userId, runId));
     await deliverAll(w.ws, runId);
-    expect((await deliveries(w.ws, runId)).map((d) => d.status)).toEqual(['confirmed', 'cancelled', 'cancelled']);
+    expect((await deliveries(w.ws, runId)).map((d) => d.status)).toEqual(['confirmed', 'cancelled', 'cancelled', 'cancelled']);
     expect(await publishedOnAccount(w.accountId)).toBe(1);
   });
 
@@ -260,13 +260,13 @@ describe('pause, kill switch, cancel', () => {
     expect(await publishedOnAccount(w.accountId)).toBe(0);
     expect((await deliveries(w.ws, runId)).every((d) => d.hold_reason === 'kill_switch')).toBe(true);
     await ownerPool.query('update workspaces set kill_switch = false where id = $1', [w.ws]);
-    expect(await withWorkspace(w.ws, (db) => releaseHeld(db, w.ws))).toBe(3);
+    expect(await withWorkspace(w.ws, (db) => releaseHeld(db, w.ws))).toBe(4);
     const ds = await deliveries(w.ws, runId);
     await ownerPool.query(`update deliveries set due_at = now() - interval '5 hours' where id = $1`, [ds[0].id]);
     await deliverAll(w.ws, runId);
     const after = await deliveries(w.ws, runId);
     expect(after[0]).toMatchObject({ status: 'needs_attention', hold_reason: 'missed_window' });
-    expect(after.slice(1).map((d) => d.status)).toEqual(['confirmed', 'confirmed']);
+    expect(after.slice(1).map((d) => d.status)).toEqual(['confirmed', 'confirmed', 'confirmed']);
     await withWorkspace(w.ws, (db) => cancelDelivery(db, w.ws, w.userId, after[0].id));
     expect(await runStatus(w.ws, runId)).toBe('needs_review');
   });
@@ -279,7 +279,7 @@ describe('pause, kill switch, cancel', () => {
     await ownerPool.query(`update deliveries set due_at = now() - interval '5 minutes' where run_id = $1`, [runId]);
     expect((await sweep()).requeued).toBeGreaterThanOrEqual(3);
     await drain();
-    expect(await publishedOnAccount(w.accountId)).toBe(3);
+    expect(await publishedOnAccount(w.accountId)).toBe(4);
   });
 });
 

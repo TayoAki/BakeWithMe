@@ -42,4 +42,6 @@ export const config = {
   /** A delivery later than this is not published; the agent reschedules it instead. */
   latePublishMaxMinutes: Number(env('LATE_PUBLISH_MAX_MINUTES', '120')),
   isProd: env('NODE_ENV') === 'production',
+  // How many proxies sit in front of the app. Behind one (Railway, Render), the visitor's address is the last X-Forwarded-For entry.
+  trustProxyHops: Number(process.env.TRUST_PROXY_HOPS ?? (process.env.NODE_ENV === 'production' ? 1 : 0)),
 };

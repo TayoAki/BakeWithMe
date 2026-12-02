@@ -3,6 +3,7 @@
 import { DateTime } from 'luxon';
 import { z } from 'zod';
 import { audit, emit, many, one, ownerPool, withWorkspace, type Db } from '../db.js';
+import { totals } from './stats.js';
 import { completeJson } from '../lib/ai.js';
 import { sha256 } from '../lib/crypto.js';
 import { HttpError } from '../lib/http.js';
@@ -295,10 +296,12 @@ export async function buildReportData(db: Db, weekStart: string, zone: string) {
   const changes = await n(`select count(*)::int as n from listing_changes where ${within('detected_at')}`);
   const cost = await one(db, `select coalesce(sum(cost_usd), 0)::float as usd from usage_entries where ${within('created_at')}`, [weekStart, zone]);
   const showings = await n(`select count(*)::int as n from inbox_items where intent = 'showing' and ${within('received_at')}`);
-  const content = await many(db, `select l.title, pv.kind, pv.slot, d.permalink, d.confirmed_at as "publishedAt", (select a.object_key from assets a where a.id = pv.asset_ids[1]) as "imageKey",
+  const content = await many(db, `select l.title, pv.kind, pv.slot, d.permalink, d.stats, d.confirmed_at as "publishedAt", (select a.object_key from assets a where a.id = pv.asset_ids[1]) as "imageKey",
       (select count(*)::int from inbox_items i where i.kind = 'comment' and i.external_ref = d.provider_media_id and i.intent <> 'spam') as conversations
     from deliveries d join post_versions pv on pv.id = d.post_version_id join workflow_runs r on r.id = d.run_id join listings l on l.id = r.listing_id
-    where d.status = 'confirmed' and ${within('d.confirmed_at')} order by conversations desc, d.confirmed_at desc limit 5`, [weekStart, zone]);
+    where d.status = 'confirmed' and ${within('d.confirmed_at')} order by coalesce((d.stats->>'interactions')::int, 0) desc, conversations desc, d.confirmed_at desc limit 5`, [weekStart, zone]);
+  // What Instagram reported for the posts published this week, as of when the report is written.
+  const engagement = totals(await many(db, `select d.stats from deliveries d where d.status = 'confirmed' and ${within('d.confirmed_at')}`, [weekStart, zone]));
   const byListing = await many(db, `select l.title, count(*)::int as n from inbox_items i join listings l on l.id = i.listing_id where i.intent <> 'spam' and ${within('i.received_at')} group by l.title order by n desc limit 3`, [weekStart, zone]);
   const series = await one(db, `select name, next_run_at as at from recurring_plans where active order by next_run_at limit 1`);
   const openLeads = ((await one(db, `select count(*)::int as n from leads where status in ('new','contacted','qualified')`))?.n as number) ?? 0;
@@ -306,7 +309,7 @@ export async function buildReportData(db: Db, weekStart: string, zone: string) {
     weekStart, posts: { published, list: posts, scheduledAhead: nextWeek },
     inbox: { received, replied, medianReplyMinutes: reply?.median === null || reply?.median === undefined ? null : Math.round(reply.median) },
     leads: { total: leadRows.reduce((s, r) => s + r.n, 0), bySource: leadRows, won, open: openLeads },
-    showings, content, conversationsByListing: byListing, nextSeries: series ? { name: series.name as string, at: series.at as string } : null,
+    showings, content, engagement, conversationsByListing: byListing, nextSeries: series ? { name: series.name as string, at: series.at as string } : null,
     pages, listingChanges: changes, costUsd: Math.round((cost?.usd ?? 0) * 100) / 100,
   };
 }
@@ -315,7 +318,9 @@ export function plainSummary(d: ReportData): string {
   const s = (n: number, a: string, b: string) => `${n} ${n === 1 ? a : b}`;
   const parts = [`${s(d.posts.published, 'post', 'posts')} published`, `${s(d.inbox.received, 'message', 'messages')} received and ${d.inbox.replied} answered`, `${s(d.leads.total, 'new lead', 'new leads')}`];
   const next = d.leads.open ? `${s(d.leads.open, 'lead is', 'leads are')} still open.` : d.posts.scheduledAhead ? `${s(d.posts.scheduledAhead, 'post is', 'posts are')} scheduled ahead.` : 'Nothing is scheduled ahead yet: launch a listing or set up recurring content.';
-  return `This week: ${parts.join(', ')}. ${next}`;
+  const e = d.engagement;
+  const seen = e?.measured ? (e.partial && !e.reach ? ` Your posts earned ${s(e.likes, 'like', 'likes')} and ${s(e.comments, 'comment', 'comments')}.` : ` Your posts reached ${e.reach.toLocaleString('en-US')} accounts and earned ${s(e.interactions, 'interaction', 'interactions')}.`) : '';
+  return `This week: ${parts.join(', ')}.${seen} ${next}`;
 }
 
 export async function generateReport(ws: string, weekStart?: string) {

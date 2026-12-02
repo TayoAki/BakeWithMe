@@ -17,8 +17,8 @@ import { activePreset } from './presets.js';
 /** Where the editor and the renderer fetch a listing photo from. Same origin, so the canvas can be exported. */
 export const assetUrl = (ws: string, assetId: string) => `/api/assets/${assetId}/image?ws=${ws}`;
 
-export interface PostDoc { template: 'just_listed' | 'feature' | 'carousel'; slides: SlideDoc[] }
-interface DraftPost { slot: number; kind: 'photo' | 'carousel'; caption: string; altText: string; doc: PostDoc }
+export interface PostDoc { template: 'just_listed' | 'feature' | 'carousel' | 'story' | 'reel'; slides: SlideDoc[] }
+interface DraftPost { slot: number; kind: 'photo' | 'carousel' | 'story'; caption: string; altText: string; doc: PostDoc }
 
 const money = (n?: number) => (n ? `$${Math.round(n).toLocaleString('en-US')}` : '');
 const statLine = (f: Facts) => [f.beds && `${f.beds} bed`, f.baths && `${f.baths} bath`, f.sqft && `${f.sqft.toLocaleString('en-US')} sq ft`].filter(Boolean).join(' · ');
@@ -110,6 +110,9 @@ export async function draftPosts(ws: string, runId: string) {
       doc: { template: 'feature', slides: [{ photoAssetId: ph(1), eyebrow: 'Inside', headline: statLine(facts) || facts.address!, sub: facts.address!, footer }] } },
     { slot: 3, kind: 'carousel', caption: captions[2], altText: alt('Photo tour'),
       doc: { template: 'carousel', slides: tour.map((p, i) => ({ photoAssetId: p?.id ?? null, eyebrow: `Tour ${i + 1}/${tour.length}`, headline: i === 0 ? facts.address! : i === tour.length - 1 ? 'Message me to see it' : (statLine(facts) || facts.address!), sub: i === 0 ? money(facts.price) : footer, footer })) } },
+    // A Story is published without a caption; the text lives on the image.
+    { slot: 4, kind: 'story', caption: captions[0], altText: alt('Story image'),
+      doc: { template: 'story', slides: [{ photoAssetId: ph(0), eyebrow: 'Just listed', headline: facts.address!, sub: [money(facts.price), statLine(facts)].filter(Boolean).join(' · ') || place(facts), footer: 'Message me for a tour' }] } },
   ];
   return withWorkspace(ws, async (db) => {
     const again = await one(db, 'select id from campaigns where run_id = $1', [runId]);
@@ -118,7 +121,7 @@ export async function draftPosts(ws: string, runId: string) {
       [ws, runId, ctx.listingId, ctx.revisionId, { goal: 'Launch the listing with three posts', source: usage ? 'model' : 'template' }]);
     for (const p of posts) {
       const v = validateCaption(p.caption, facts);
-      const design = buildDesign({ title: `${facts.address ?? 'Listing'} · post ${p.slot}`, preset: ctx.preset, slides: p.doc.slides, brand, photoUrl: (id) => assetUrl(ws, id) });
+      const design = buildDesign({ title: `${facts.address ?? 'Listing'} · post ${p.slot}`, preset: ctx.preset, slides: p.doc.slides, brand, photoUrl: (id) => assetUrl(ws, id), story: p.kind === 'story' });
       await db.query(`insert into post_versions(workspace_id, campaign_id, slot, version, kind, caption, alt_text, doc, warnings, design) values ($1,$2,$3,1,$4,$5,$6,$7,$8,$9)`,
         [ws, c.id, p.slot, p.kind, p.caption, p.altText, p.doc, v.warnings, design]);
     }
@@ -142,21 +145,25 @@ export async function renderPostVersion(ws: string, postVersionId: string, runId
     const photos = await many(db, 'select id, object_key from assets where id = any($1)', [ids]);
     return { p, brand: w.brand as Brand, photos };
   });
+  if (ctx.p.kind === 'reel') return; // a Reel is the uploaded video itself
+  const story = ctx.p.kind === 'story';
   let assetIds: string[] = [];
   let rendered = 0;
-  const viaForme = ctx.p.design ? await renderWithForme(ws, ctx.p.design, ctx.p.listing_id, ctx.p.alt_text) : null;
+  const viaForme = ctx.p.design ? await renderWithForme(ws, ctx.p.design, ctx.p.listing_id, ctx.p.alt_text, story ? 1920 : 1350) : null;
   if (viaForme) { assetIds = viaForme.assetIds; rendered = viaForme.rendered; }
   else for (const slide of (ctx.p.doc as PostDoc).slides) {
-    const hash = sha256(stableStringify({ slide, brand: ctx.brand, v: 2 }));
+    const hash = sha256(stableStringify({ slide, brand: ctx.brand, v: 2, ...(story ? { story: true } : {}) }));
     const found = await withWorkspace(ws, (db) => one(db, `select id from assets where kind = 'render' and content_hash = $1 and listing_id = $2`, [hash, ctx.p.listing_id]));
     if (found) { assetIds.push(found.id); continue; }
     const photoKey = ctx.photos.find((x) => x.id === slide.photoAssetId)?.object_key;
-    const body = await renderSlide(slide, ctx.brand, photoKey ? await storage.get(photoKey) : null);
+    const drawn = await renderSlide(slide, ctx.brand, photoKey ? await storage.get(photoKey) : null);
+    // Without the designer, a Story is the post image centred on a tall dark page.
+    const body = story ? await sharp(drawn).resize(1080, 1920, { fit: 'contain', background: '#111111' }).jpeg({ quality: 90 }).toBuffer() : drawn;
     const key = `ws/${ws}/listings/${ctx.p.listing_id}/render-${hash.slice(0, 20)}.jpg`;
     await storage.put(key, body, 'image/jpeg');
     const a = await withWorkspace(ws, (db) => one(db, `insert into assets(workspace_id, listing_id, kind, object_key, content_hash, mime, width, height, alt_text, rights)
-      values ($1,$2,'render',$3,$4,'image/jpeg',1080,1350,$5,'agent_confirmed')
-      on conflict (workspace_id, kind, content_hash, listing_id) do update set object_key = excluded.object_key returning id`, [ws, ctx.p.listing_id, key, hash, ctx.p.alt_text]));
+      values ($1,$2,'render',$3,$4,'image/jpeg',1080,$6,$5,'agent_confirmed')
+      on conflict (workspace_id, kind, content_hash, listing_id) do update set object_key = excluded.object_key returning id`, [ws, ctx.p.listing_id, key, hash, ctx.p.alt_text, story ? 1920 : 1350]));
     assetIds.push(a.id); rendered++;
   }
   await withWorkspace(ws, async (db) => {
@@ -167,7 +174,7 @@ export async function renderPostVersion(ws: string, postVersionId: string, runId
 }
 
 /** Stores finished page images as render assets. Identical images are stored once. */
-async function storeRenders(ws: string, listingId: string, altText: string, images: Buffer[]) {
+async function storeRenders(ws: string, listingId: string, altText: string, images: Buffer[], height = 1350) {
   const assetIds: string[] = [];
   let rendered = 0;
   for (const body of images) {
@@ -177,15 +184,15 @@ async function storeRenders(ws: string, listingId: string, altText: string, imag
     if (found) { assetIds.push(found.id); continue; }
     await storage.put(key, body, 'image/jpeg');
     const a = await withWorkspace(ws, (db) => one(db, `insert into assets(workspace_id, listing_id, kind, object_key, content_hash, mime, width, height, alt_text, rights)
-      values ($1,$2,'render',$3,$4,'image/jpeg',1080,1350,$5,'agent_confirmed')
-      on conflict (workspace_id, kind, content_hash, listing_id) do update set object_key = excluded.object_key returning id`, [ws, listingId, key, hash, altText]));
+      values ($1,$2,'render',$3,$4,'image/jpeg',1080,$6,$5,'agent_confirmed')
+      on conflict (workspace_id, kind, content_hash, listing_id) do update set object_key = excluded.object_key returning id`, [ws, listingId, key, hash, altText, height]));
     assetIds.push(a.id); rendered++;
   }
   return { assetIds, rendered };
 }
 
 /** Renders a post's Forme design with the headless renderer. Returns null when it is not available. */
-async function renderWithForme(ws: string, design: any, listingId: string, altText: string) {
+async function renderWithForme(ws: string, design: any, listingId: string, altText: string, height = 1350) {
   if (!formeRenderEnabled()) return null;
   // The renderer has no session, so each photo URL gets a short-lived token; stock art resolves against this server.
   const copy = structuredClone(design);
@@ -195,7 +202,7 @@ async function renderWithForme(ws: string, design: any, listingId: string, altTe
     else if (el.src.startsWith('/')) el.src = `${config.internalBaseUrl}${el.src}`;
   }
   try {
-    return await storeRenders(ws, listingId, altText, await renderDesign(copy));
+    return await storeRenders(ws, listingId, altText, await renderDesign(copy), height);
   } catch (e) {
     if (e instanceof FormeUnavailable) return null;
     console.warn(JSON.stringify({ level: 'warn', kind: 'forme_render_failed', error: String((e as Error).message).slice(0, 200) }));
@@ -205,20 +212,23 @@ async function renderWithForme(ws: string, design: any, listingId: string, altTe
 
 /** Saves a design edited in Forme, with the page images the editor exported, as a new version of the post. */
 export async function saveDesign(ws: string, userId: string, postVersionId: string, design: any, images: Buffer[], expectedVersion: number) {
-  const problem = checkDesign(design);
-  if (problem) throw new HttpError(422, problem);
+  if (!design || !Array.isArray(design.pages)) throw new HttpError(422, 'The design has no pages.');
   const visible = design.pages.filter((p: any) => !p.hidden).length;
   if (images.length !== visible) throw new HttpError(422, 'The editor did not send an image for every slide. Try saving again.');
   const cur = await withWorkspace(ws, (db) => one(db, `select p.*, c.listing_id, c.run_id from post_versions p join campaigns c on c.id = p.campaign_id where p.id = $1`, [postVersionId]));
   if (!cur) throw new HttpError(404, 'Post not found.');
+  if (cur.kind === 'reel') throw new HttpError(422, 'A Reel is a video and has no design to edit.');
+  const tall = cur.kind === 'story';
+  const problem = checkDesign(design, tall);
+  if (problem) throw new HttpError(422, problem);
   if (!cur.is_current || cur.version !== expectedVersion) throw new HttpError(409, 'This post was edited somewhere else. Reload to see the latest version.', { currentVersion: cur.version });
   const pages: Buffer[] = [];
   for (const img of images) {
     const meta = await sharp(img).metadata().catch(() => null);
     if (!meta?.width) throw new HttpError(422, 'One of the slide images could not be read.');
-    pages.push(await sharp(img).resize(1080, 1350, { fit: 'cover' }).jpeg({ quality: 90 }).toBuffer());
+    pages.push(await sharp(img).resize(1080, tall ? 1920 : 1350, { fit: 'cover' }).jpeg({ quality: 90 }).toBuffer());
   }
-  const { assetIds } = await storeRenders(ws, cur.listing_id, cur.alt_text, pages);
+  const { assetIds } = await storeRenders(ws, cur.listing_id, cur.alt_text, pages, tall ? 1920 : 1350);
   return withWorkspace(ws, async (db) => {
     const p = await one(db, 'select * from post_versions where id = $1 for update', [postVersionId]);
     if (!p.is_current || p.version !== expectedVersion) throw new HttpError(409, 'This post was edited somewhere else. Reload to see the latest version.', { currentVersion: p.version });
@@ -229,7 +239,7 @@ export async function saveDesign(ws: string, userId: string, postVersionId: stri
     await db.query('update post_versions set is_current = false where id = $1', [p.id]);
     const n = await one(db, `insert into post_versions(workspace_id, campaign_id, slot, version, kind, caption, alt_text, doc, asset_ids, warnings, created_by, design)
       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) returning id, version`,
-      [ws, p.campaign_id, p.slot, p.version + 1, assetIds.length > 1 ? 'carousel' : 'photo', p.caption, p.alt_text, doc, assetIds, p.warnings, userId, design]);
+      [ws, p.campaign_id, p.slot, p.version + 1, p.kind === 'story' ? 'story' : assetIds.length > 1 ? 'carousel' : 'photo', p.caption, p.alt_text, doc, assetIds, p.warnings, userId, design]);
     await invalidateSlot(db, ws, p.campaign_id, p.slot, 'The post design was edited after approval.');
     await audit(db, ws, { type: 'user', id: userId }, 'post.design_edited', n.id, { slot: p.slot, version: n.version });
     await emit(db, ws, 'post.updated', { postVersionId: n.id }, { runId: cur.run_id });
@@ -276,6 +286,59 @@ export async function campaignView(db: Db, campaignId: string) {
   return posts.map((p) => ({
     id: p.id, slot: p.slot, version: p.version, kind: p.kind, caption: p.caption, altText: p.alt_text, warnings: p.warnings,
     headline: (p.doc as PostDoc).slides[0].headline, sub: (p.doc as PostDoc).slides[0].sub,
-    images: (p.asset_ids as string[]).map((id) => urls.get(id)).filter(Boolean) as string[],
+    images: p.kind === 'reel' ? [] : (p.asset_ids as string[]).map((id) => urls.get(id)).filter(Boolean) as string[],
+    video: p.kind === 'reel' ? urls.get(p.asset_ids[0]) ?? null : null,
   }));
+}
+
+const REEL_MAX = 80 * 1024 * 1024;
+/** Adds an uploaded video to the campaign as a Reel, or replaces the one already there. Its caption is drafted from the listing facts. */
+export async function addReel(ws: string, userId: string, campaignId: string, file: { name: string; mime: string; body: Buffer }, rightsConfirmed: boolean) {
+  if (!rightsConfirmed) throw new HttpError(422, 'Confirm that you have the right to post this video.');
+  // MP4 and MOV both carry an "ftyp" box at byte 4. Instagram accepts H.264 video with AAC audio in either.
+  if (file.body.length < 12 || file.body.subarray(4, 8).toString('latin1') !== 'ftyp') throw new HttpError(422, 'Upload an MP4 or MOV video.');
+  if (file.body.length > REEL_MAX) throw new HttpError(422, 'The video is larger than 80 MB. Export a smaller version and try again.');
+  const mov = /qt\s\s/.test(file.body.subarray(8, 12).toString('latin1')) || /\.mov$/i.test(file.name);
+  const ctx = await withWorkspace(ws, async (db) => {
+    const c = await one(db, `select c.id, c.listing_id, c.run_id, r.status, rev.facts from campaigns c join workflow_runs r on r.id = c.run_id join listing_revisions rev on rev.id = c.listing_revision_id where c.id = $1`, [campaignId]);
+    if (!c) throw new HttpError(404, 'Campaign not found.');
+    if (['cancelled', 'completed'].includes(c.status)) throw new HttpError(409, 'This run is finished. Launch the listing again to add a Reel.');
+    const live = await one(db, `select 1 from deliveries d join post_versions p on p.id = d.post_version_id where d.run_id = $1 and p.slot = 5 and d.status in ('confirmed','publishing','unknown')`, [c.run_id]);
+    if (live) throw new HttpError(409, 'The Reel for this run is already published or publishing.');
+    return c;
+  });
+  const hash = sha256(file.body), key = `ws/${ws}/listings/${ctx.listing_id}/reel-${hash.slice(0, 20)}.${mov ? 'mov' : 'mp4'}`;
+  await storage.put(key, file.body, mov ? 'video/quicktime' : 'video/mp4');
+  const facts = ctx.facts as Facts;
+  const where = [facts.city, facts.state].filter(Boolean).join(', ');
+  const caption = `Take a look inside ${facts.address}${where ? ` in ${where}` : ''}.${facts.price ? ` Listed at $${facts.price.toLocaleString('en-US')}.` : ''} Message me for details or a private tour.`;
+  return withWorkspace(ws, async (db) => {
+    const a = await one(db, `insert into assets(workspace_id, listing_id, kind, object_key, content_hash, mime, alt_text, rights) values ($1,$2,'video',$3,$4,$5,$6,'agent_confirmed')
+      on conflict (workspace_id, kind, content_hash, listing_id) do update set object_key = excluded.object_key returning id`, [ws, ctx.listing_id, key, hash, mov ? 'video/quicktime' : 'video/mp4', `Video tour of ${facts.address}.`]);
+    const prev = await one(db, 'select id, version, caption from post_versions where campaign_id = $1 and slot = 5 and is_current for update', [campaignId]);
+    if (prev) { await db.query('update post_versions set is_current = false where id = $1', [prev.id]); await invalidateSlot(db, ws, campaignId, 5, 'The Reel video was replaced.'); }
+    const text = prev?.caption ?? caption;
+    const p = await one(db, `insert into post_versions(workspace_id, campaign_id, slot, version, kind, caption, alt_text, doc, asset_ids, warnings, created_by)
+      values ($1,$2,5,$3,'reel',$4,$5,$6,$7,$8,$9) returning id, version`,
+      [ws, campaignId, (prev?.version ?? 0) + 1, text, `Video tour of ${facts.address}.`, { template: 'reel', slides: [{ photoAssetId: null, eyebrow: 'Reel', headline: facts.address ?? 'Video tour', sub: '', footer: '' }] }, [a.id], validateCaption(text, facts).warnings, userId]);
+    await audit(db, ws, { type: 'user', id: userId }, 'post.reel_added', p.id, { bytes: file.body.length });
+    await emit(db, ws, 'post.updated', { postVersionId: p.id }, { runId: ctx.run_id });
+    return { id: p.id as string, version: p.version as number };
+  });
+}
+
+/** Removes the Reel from a campaign that has not published it. The launch posts and the Story cannot be removed. */
+export async function removeReel(ws: string, userId: string, postVersionId: string) {
+  return withWorkspace(ws, async (db) => {
+    const p = await one(db, `select p.id, p.slot, p.kind, p.campaign_id, c.run_id from post_versions p join campaigns c on c.id = p.campaign_id where p.id = $1 and p.is_current for update of p`, [postVersionId]);
+    if (!p) throw new HttpError(404, 'Post not found.');
+    if (p.kind !== 'reel') throw new HttpError(422, 'Only the Reel can be removed from a launch.');
+    const live = await one(db, `select 1 from deliveries where post_version_id = $1 and status in ('confirmed','publishing','unknown')`, [p.id]);
+    if (live) throw new HttpError(409, 'This Reel is already published or publishing.');
+    await invalidateSlot(db, ws, p.campaign_id, p.slot, 'The Reel was removed.');
+    await db.query('update post_versions set is_current = false where id = $1', [p.id]);
+    await audit(db, ws, { type: 'user', id: userId }, 'post.reel_removed', p.id);
+    await emit(db, ws, 'post.updated', { postVersionId: p.id }, { runId: p.run_id });
+    return { ok: true };
+  });
 }
