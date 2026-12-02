@@ -1,0 +1,179 @@
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
+import { ApiError, errorText } from './api';
+
+// ---------- formatting ----------
+const pad = (n: number) => String(n).padStart(2, '0');
+
+/** Formats a wall-clock string ("2026-12-03T09:00") without shifting it through the browser's zone. */
+export function fmtLocal(local: string | null | undefined, opts: { weekday?: boolean } = { weekday: true }) {
+  const m = local?.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
+  if (!m) return '';
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]));
+  return new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: opts.weekday ? 'short' : undefined, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(d);
+}
+export function fmtInstant(iso: string | null | undefined, zone: string, opts: { seconds?: boolean } = {}) {
+  if (!iso) return '';
+  try {
+    return new Intl.DateTimeFormat('en-US', { timeZone: zone, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: opts.seconds ? '2-digit' : undefined }).format(new Date(iso));
+  } catch { return new Date(iso).toLocaleString(); }
+}
+export function fmtDay(iso: string) {
+  return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }).format(new Date(iso));
+}
+/** "America/Chicago (CST)" */
+export function zoneLabel(zone: string, at: Date = new Date()) {
+  try {
+    const short = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'short' }).formatToParts(at).find((p) => p.type === 'timeZoneName')?.value;
+    return short ? `${zone.replace(/_/g, ' ')} (${short})` : zone;
+  } catch { return zone; }
+}
+export function nowLocalIn(zone: string, plusMinutes = 0) {
+  const d = new Date(Date.now() + plusMinutes * 60_000);
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(d).map((x) => [x.type, x.value]));
+  return `${p.year}-${p.month}-${p.day}T${pad(Number(p.hour) % 24)}:${p.minute}`;
+}
+export const money = (n?: number | null) => (n ? `$${Math.round(n).toLocaleString('en-US')}` : '');
+export const usd = (n: number) => `$${n.toFixed(n > 0 && n < 1 ? 3 : 2)}`;
+export const hourLabel = (h: number) => `${h % 12 === 0 ? 12 : h % 12}:00 ${h < 12 ? 'AM' : 'PM'}`;
+
+// ---------- status ----------
+type Tone = 'neutral' | 'accent' | 'amber' | 'red' | 'green';
+const STATUS: Record<string, { label: string; tone: Tone }> = {
+  needs_input: { label: 'Needs input', tone: 'amber' },
+  running: { label: 'Working', tone: 'accent' },
+  needs_review: { label: 'Needs review', tone: 'amber' },
+  scheduled: { label: 'Scheduled', tone: 'accent' },
+  needs_attention: { label: 'Needs attention', tone: 'red' },
+  completed: { label: 'Completed', tone: 'green' },
+  cancelled: { label: 'Cancelled', tone: 'neutral' },
+  publishing: { label: 'Publishing', tone: 'accent' },
+  unknown: { label: 'Checking result', tone: 'amber' },
+  confirmed: { label: 'Published', tone: 'green' },
+  draft: { label: 'Not confirmed', tone: 'amber' },
+  verified: { label: 'Confirmed', tone: 'green' },
+  paused: { label: 'Paused', tone: 'neutral' },
+  failed: { label: 'Failed', tone: 'red' },
+  done: { label: 'Done', tone: 'green' },
+  planned: { label: 'Planned', tone: 'accent' },
+  not_drafted: { label: 'Not scheduled', tone: 'neutral' },
+};
+export const statusLabel = (s: string) => STATUS[s]?.label ?? s.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
+export function Chip({ status, label, tone }: { status?: string; label?: string; tone?: Tone }) {
+  const s = status ? STATUS[status] : undefined;
+  return <span className={`chip chip-${tone ?? s?.tone ?? 'neutral'}`}><span className="chip-dot" aria-hidden="true" />{label ?? (status ? statusLabel(status) : '')}</span>;
+}
+
+// ---------- icons ----------
+const PATHS: Record<string, ReactNode> = {
+  chat: <path d="M4 5.5h16v10.5H9.5L5.5 19.5V16H4z" />,
+  today: <><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></>,
+  listings: <><path d="M3.5 11 12 4l8.5 7" /><path d="M6 9.5V20h12V9.5" /><path d="M10 20v-5.5h4V20" /></>,
+  profile: <><rect x="4" y="4" width="6.5" height="6.5" /><rect x="13.5" y="4" width="6.5" height="6.5" /><rect x="4" y="13.5" width="6.5" height="6.5" /><rect x="13.5" y="13.5" width="6.5" height="6.5" /></>,
+  settings: <><path d="M4 7h9M17 7h3M4 17h3M11 17h9" /><circle cx="15" cy="7" r="2" /><circle cx="9" cy="17" r="2" /></>,
+  bell: <><path d="M6 16.5V11a6 6 0 1 1 12 0v5.5l1.5 1.5h-15z" /><path d="M10 20.5h4" /></>,
+  back: <path d="M14.5 5.5 8 12l6.5 6.5" />,
+  plus: <path d="M12 5v14M5 12h14" />,
+  send: <path d="M12 19V5M6 11l6-6 6 6" />,
+  external: <><path d="M13 5h6v6" /><path d="M19 5 10.5 13.5" /><path d="M17 14v5H5V7h5" /></>,
+  close: <path d="M6 6l12 12M18 6 6 18" />,
+  left: <path d="M14 6l-6 6 6 6" />,
+  right: <path d="M10 6l6 6-6 6" />,
+  history: <path d="M4 6.5h16M4 12h16M4 17.5h10" />,
+};
+export function Icon({ name, size = 20 }: { name: string; size?: number }) {
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">{PATHS[name]}</svg>;
+}
+
+// ---------- feedback ----------
+export function ErrorNote({ error, onReload, children }: { error: unknown; onReload?: () => void; children?: ReactNode }) {
+  if (!error) return null;
+  const stale = error instanceof ApiError && error.status === 409;
+  return (
+    <div className="note note-red" role="alert">
+      <span>{typeof error === 'string' ? error : errorText(error)}</span>
+      {stale && onReload && <button type="button" className="btn btn-small" onClick={onReload}>Reload</button>}
+      {children}
+    </div>
+  );
+}
+export function Loading({ label = 'Loading' }: { label?: string }) {
+  return <p className="muted loading" role="status">{label}…</p>;
+}
+export function PageState<T>({ q, children }: { q: { data: T | undefined; error: unknown; loading: boolean; reload: () => void }; children: (data: T) => ReactNode }) {
+  if (q.data !== undefined) return <>{children(q.data)}</>;
+  if (q.error) return <div className="note note-red" role="alert"><span>{errorText(q.error)}</span><button type="button" className="btn btn-small" onClick={() => q.reload()}>Try again</button></div>;
+  return <Loading />;
+}
+export function Empty({ title, children }: { title: string; children?: ReactNode }) {
+  return <div className="empty"><p className="empty-title">{title}</p>{children}</div>;
+}
+
+export function Field({ label, hint, children, className }: { label: string; hint?: ReactNode; children: (id: string, hintId?: string) => ReactNode; className?: string }) {
+  const id = useId();
+  const hintId = hint ? `${id}-hint` : undefined;
+  return (
+    <div className={`field ${className ?? ''}`}>
+      <label htmlFor={id}>{label}</label>
+      {children(id, hintId)}
+      {hint && <p className="hint" id={hintId}>{hint}</p>}
+    </div>
+  );
+}
+
+export function PageHeader({ title, back, actions, children }: { title: ReactNode; back?: { to: string; label: string }; actions?: ReactNode; children?: ReactNode }) {
+  return (
+    <header className="page-header">
+      {back && <Link to={back.to} className="back-link"><Icon name="back" size={16} />{back.label}</Link>}
+      <div className="page-header-row">
+        <h1>{title}</h1>
+        {actions && <div className="row">{actions}</div>}
+      </div>
+      {children}
+    </header>
+  );
+}
+
+// ---------- searchable time zone select ----------
+const allZones = (): string[] => {
+  try { return (Intl as any).supportedValuesOf('timeZone') as string[]; } catch { return ['America/New_York', 'America/Chicago', 'America/Denver', 'America/Phoenix', 'America/Los_Angeles', 'America/Anchorage', 'Pacific/Honolulu']; }
+};
+export function ZoneSelect({ id, value, onChange }: { id: string; value: string; onChange: (zone: string) => void }) {
+  const zones = useMemo(() => { const z = allZones(); return z.includes(value) || !value ? z : [value, ...z]; }, [value]);
+  const [text, setText] = useState(value);
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const listRef = useRef<HTMLUListElement>(null);
+  useEffect(() => { setText(value); }, [value]);
+  const q = text.trim().toLowerCase().replace(/\s+/g, '_');
+  const matches = useMemo(() => (open ? zones.filter((z) => !q || q === value.toLowerCase() || z.toLowerCase().includes(q)).slice(0, 60) : []), [zones, q, open, value]);
+  const pick = (z: string) => { onChange(z); setText(z); setOpen(false); };
+  useEffect(() => { listRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' }); }, [active]);
+  return (
+    <div className="combo">
+      <input id={id} type="text" role="combobox" aria-expanded={open} aria-controls={`${id}-list`} aria-autocomplete="list" autoComplete="off" spellCheck={false}
+        aria-activedescendant={open && matches[active] ? `${id}-opt-${active}` : undefined}
+        value={text} placeholder="Search time zones"
+        onFocus={(e) => { setOpen(true); e.currentTarget.select(); }}
+        onChange={(e) => { setText(e.target.value); setOpen(true); setActive(0); }}
+        onBlur={() => { setOpen(false); setText(value); }}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true); setActive((a) => Math.min(a + 1, matches.length - 1)); }
+          else if (e.key === 'ArrowUp') { e.preventDefault(); setActive((a) => Math.max(a - 1, 0)); }
+          else if (e.key === 'Enter' && open && matches[active]) { e.preventDefault(); pick(matches[active]); }
+          else if (e.key === 'Escape' && open) { e.preventDefault(); setOpen(false); setText(value); }
+        }} />
+      {open && (
+        <ul className="combo-list" id={`${id}-list`} role="listbox" ref={listRef}>
+          {matches.length === 0 && <li className="combo-empty">No time zone matches.</li>}
+          {matches.map((z, i) => (
+            <li key={z} id={`${id}-opt-${i}`} role="option" aria-selected={i === active} className={z === value ? 'is-current' : ''}
+              onMouseDown={(e) => { e.preventDefault(); pick(z); }} onMouseEnter={() => setActive(i)}>
+              {z.replace(/_/g, ' ')}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
