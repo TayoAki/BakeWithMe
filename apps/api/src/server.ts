@@ -383,4 +383,6 @@ if (process.argv[1]?.endsWith('server.ts')) {
   const app = await buildServer();
   await startListener();
   await app.listen({ port: config.port, host: '0.0.0.0' });
+  // Single-service deployments run the worker in this process so both share one disk.
+  if (process.env.RUN_WORKER_IN_API === '1') { const { startWorker } = await import('./worker.js'); await startWorker(); }
 }

@@ -1,6 +1,8 @@
 # One image, two processes: `npm run start -w apps/api` (web + API) and `npm run worker -w apps/api`.
 FROM node:22-slim
 WORKDIR /app
+# Fonts for the text drawn on rendered post images.
+RUN apt-get update && apt-get install -y --no-install-recommends fonts-dejavu-core fontconfig && rm -rf /var/lib/apt/lists/*
 COPY package.json package-lock.json ./
 COPY apps/api/package.json apps/api/
 COPY apps/web/package.json apps/web/
@@ -9,4 +11,4 @@ COPY . .
 RUN npm run -w apps/web build
 ENV NODE_ENV=production
 EXPOSE 4000
-CMD ["npm", "run", "start", "-w", "apps/api"]
+CMD ["sh", "-c", "npm run db:setup && npm run start -w apps/api"]
