@@ -19,6 +19,8 @@ import { addPhoto, createManual, getListing, importListing, updateFacts, verifyL
 import { cancelRun, createLaunchRun, pauseRun, retryRun, runDetail, runSummaries } from './modules/runs.js';
 import { adapterFor, toProviderConnection } from './providers/index.js';
 import { authorizeUrl, exchangeCode } from './providers/instagram.js';
+import { accountStatus, composioAdapter, composioEnabled, packToken, removeAccount, startLink } from './providers/composio.js';
+import { decryptToken } from './lib/crypto.js';
 
 declare module 'fastify' { interface FastifyRequest { userId: string; ws: string; role: string } }
 
@@ -148,6 +150,18 @@ export async function buildServer() {
     return tx(req, async (db) => connView(await upsertConnection(db, req.ws, req.userId, { provider: 'sandbox', accountId: `sbx_${b.handle.toLowerCase()}`, handle: b.handle, token: null, expiresAt: null })));
   });
   app.get('/api/connections/instagram/start', W, async (req) => {
+    if (config.providerMode === 'composio') {
+      if (!composioEnabled()) throw new HttpError(503, 'Instagram is not configured on this server yet.');
+      // The attempt is signed into the callback URL, so the callback can only complete the connection this user started.
+      const exp = Date.now() + 900_000;
+      const base = `${req.ws}.${req.userId}.${exp}`;
+      let link;
+      try { link = await startLink(req.ws, `${config.publicBaseUrl}/api/connections/composio/callback?state=${base}.${sign(base)}`); }
+      catch (e: any) { app.log.error(e); throw new HttpError(502, 'Could not start the Instagram connection. Try again in a moment.'); }
+      await tx(req, (db) => db.query(`insert into idempotency_keys(workspace_id, key, response) values ($1,$2,$3)
+        on conflict (workspace_id, key) do update set response = excluded.response, created_at = now()`, [req.ws, `composio-link:${req.userId}`, JSON.stringify({ ca: link.connectedAccountId, exp })]));
+      return { url: link.redirectUrl };
+    }
     if (!config.instagramAppId) throw new HttpError(503, 'Instagram is not configured on this server yet.');
     const state = `${req.ws}.${req.userId}.${Date.now() + 600_000}`;
     return { url: authorizeUrl(`${state}.${sign(state)}`) };
@@ -167,6 +181,29 @@ export async function buildServer() {
     } catch (e: any) { return fail(e?.message ?? 'Could not connect Instagram.'); }
     return reply.redirect(`${config.webOrigin}/settings?connected=1`);
   });
+  app.get('/api/connections/composio/callback', async (req, reply) => {
+    const q = req.query as Record<string, string>;
+    const parts = (q.state ?? '').split('.');
+    const sig = parts.pop() ?? '', state = parts.join('.');
+    const [ws, userId, exp] = parts;
+    const fail = (m: string) => reply.redirect(`${config.webOrigin}/settings?connect_error=${encodeURIComponent(m)}#instagram`);
+    if (!verifySig(state, sig) || Number(exp) < Date.now()) return fail('The connection request expired. Try again.');
+    if (!(await one(appPool, 'select is_member($1,$2) as role', [userId, ws]))?.role) return fail('Workspace not found.');
+    if (q.status !== 'success') return fail('Instagram access was not granted.');
+    try {
+      await withWorkspace(ws, async (db) => {
+        // Callback parameters are not proof on their own: the account id must be the one this user's attempt created.
+        const attempt = await one(db, 'select response from idempotency_keys where key = $1', [`composio-link:${userId}`]);
+        if (!attempt || attempt.response.ca !== q.connected_account_id) throw new HttpError(400, 'That connection does not match the request you started. Try again.');
+        if ((await accountStatus(attempt.response.ca)) !== 'ACTIVE') throw new HttpError(400, 'Instagram has not finished connecting. Try again in a moment.');
+        const token = packToken(attempt.response.ca, ws);
+        const v: any = await composioAdapter.verify({ accountId: 'me', handle: '', token });
+        await upsertConnection(db, ws, userId, { provider: 'composio', accountId: v.accountId, handle: v.handle, token, expiresAt: null });
+        await db.query('delete from idempotency_keys where key = $1', [`composio-link:${userId}`]);
+      });
+    } catch (e: any) { return fail(e instanceof HttpError ? e.message : (e?.message ?? 'Could not connect Instagram.')); }
+    return reply.redirect(`${config.webOrigin}/settings?connected=1#instagram`);
+  });
   app.post('/api/connections/:id/verify', W, (req) => tx(req, async (db) => {
     const c = await one(db, 'select * from connections where id = $1', [id(req)]);
     if (!c) throw new HttpError(404, 'Connection not found.');
@@ -178,8 +215,11 @@ export async function buildServer() {
     }
   }));
   app.delete('/api/connections/:id', W, (req) => tx(req, async (db) => {
+    const before = await one(db, 'select provider, token_enc from connections where id = $1', [id(req)]);
     const c = await one(db, `update connections set state = 'revoked', token_enc = null, can_publish = false, can_read = false where id = $1 returning id`, [id(req)]);
     if (!c) throw new HttpError(404, 'Connection not found.');
+    // Disconnecting here also removes the grant held by Composio.
+    if (before?.provider === 'composio' && before.token_enc) { try { await removeAccount(JSON.parse(decryptToken(before.token_enc)).ca); } catch { /* already gone */ } }
     await audit(db, req.ws, { type: 'user', id: req.userId }, 'connection.revoked', c.id);
     return { ok: true };
   }));
