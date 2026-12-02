@@ -231,5 +231,6 @@ export async function getListing(db: Db, listingId: string) {
     from listings l join listing_revisions r on r.id = l.current_revision_id where l.id = $1`, [listingId]);
   if (!l) throw new HttpError(404, 'Listing not found.');
   const photos = await many(db, `select id, object_key, alt_text, rights, width, height from assets where listing_id = $1 and kind = 'photo' order by position`, [listingId]);
-  return { ...l, photos: await Promise.all(photos.map(async (p) => ({ id: p.id, altText: p.alt_text, rights: p.rights, width: p.width, height: p.height, url: await storage.signedUrl(p.object_key, 3600) }))) };
+  const runs = await many(db, `select id, status, paused, created_at, updated_at from workflow_runs where listing_id = $1 and definition = 'listing_launch' order by created_at desc limit 10`, [listingId]);
+  return { ...l, runs, photos: await Promise.all(photos.map(async (p) => ({ id: p.id, altText: p.alt_text, rights: p.rights, width: p.width, height: p.height, url: await storage.signedUrl(p.object_key, 3600) }))) };
 }

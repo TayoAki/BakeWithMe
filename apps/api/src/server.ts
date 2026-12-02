@@ -193,8 +193,8 @@ export async function buildServer() {
     return { thread, messages: await many(db, 'select id, role, content, card, created_at from messages where thread_id = $1 order by created_at', [thread.id]) };
   }));
   app.post('/api/threads/:id/messages', W, async (req) => {
-    const b = z.object({ text: z.string().min(1).max(4000) }).parse(req.body);
-    return handleMessage(req.ws, req.userId, id(req), b.text);
+    const b = z.object({ text: z.string().min(1).max(4000), context: z.object({ path: z.string().max(300).optional() }).optional() }).parse(req.body);
+    return handleMessage(req.ws, req.userId, id(req), b.text, b.context ?? {});
   });
 
   /** First photo of each listing, as a short-lived URL. Used wherever a listing is shown small. */
@@ -234,6 +234,38 @@ export async function buildServer() {
     if (!added.length) throw new HttpError(400, 'Choose at least one photo.');
     await tx(req, (db) => emit(db, req.ws, 'listing.updated', { listingId }));
     return { added: added.length };
+  });
+  // Photo management: the first photo is the cover used on cards and as the first post image.
+  app.patch('/api/photos/:id', W, async (req) => {
+    const b = z.object({ altText: z.string().max(400) }).parse(req.body);
+    return tx(req, async (db) => {
+      const a = await one(db, `update assets set alt_text = $2 where id = $1 and kind = 'photo' returning listing_id`, [id(req), b.altText.trim() || null]);
+      if (!a) throw new HttpError(404, 'Photo not found.');
+      await emit(db, req.ws, 'listing.updated', { listingId: a.listing_id });
+      return { ok: true };
+    });
+  });
+  app.delete('/api/photos/:id', W, (req) => tx(req, async (db) => {
+    const a = await one(db, `select id, listing_id, object_key from assets where id = $1 and kind = 'photo'`, [id(req)]);
+    if (!a) throw new HttpError(404, 'Photo not found.');
+    const used = await one(db, `select 1 from post_versions p, jsonb_array_elements(p.doc->'slides') s where p.is_current and s->>'photoAssetId' = $1
+      and exists (select 1 from deliveries d where d.post_version_id = p.id and d.status in ('scheduled','publishing','unknown'))`, [a.id]);
+    if (used) throw new HttpError(409, 'This photo is in a post that is scheduled. Cancel or edit that post first.');
+    await db.query('delete from assets where id = $1', [a.id]);
+    await storage.remove(a.object_key).catch(() => {});
+    await audit(db, req.ws, { type: 'user', id: req.userId }, 'photo.removed', a.listing_id);
+    await emit(db, req.ws, 'listing.updated', { listingId: a.listing_id });
+    return { ok: true };
+  }));
+  app.post('/api/listings/:id/photos/order', W, async (req) => {
+    const b = z.object({ ids: z.array(z.string().uuid()).min(1).max(60) }).parse(req.body);
+    return tx(req, async (db) => {
+      const have = await many(db, `select id from assets where listing_id = $1 and kind = 'photo' order by position`, [id(req)]);
+      if (have.length !== b.ids.length || have.some((h) => !b.ids.includes(h.id))) throw new HttpError(409, 'The photos changed. Reload and try again.');
+      for (let i = 0; i < b.ids.length; i++) await db.query('update assets set position = $2 where id = $1', [b.ids[i], i]);
+      await emit(db, req.ws, 'listing.updated', { listingId: id(req) });
+      return { ok: true };
+    });
   });
   app.post('/api/listings/:id/verify', W, async (req) => {
     const b = z.object({ rightsConfirmed: z.boolean() }).parse(req.body);
@@ -337,7 +369,12 @@ export async function buildServer() {
     tiles.sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
     return { account: conn ? connView(conn) : null, synced, timezone: w.timezone, tiles };
   }));
-  app.get('/api/notifications', W, (req) => tx(req, (db) => many(db, `select id, kind, title, body, link, state, created_at from notifications where state <> 'cleared' order by created_at desc limit 50`)));
+  app.get('/api/notifications', W, (req) => tx(req, (db) => many(db, `select id, kind, title, body, link, state, created_at from notifications
+    where kind <> 'digest_sent' and ($1 or state <> 'cleared') order by created_at desc limit $2`, [(req.query as any).all === '1', (req.query as any).all === '1' ? 200 : 50])));
+  app.post('/api/notifications/read-all', W, async (req) => { await tx(req, (db) => db.query(`update notifications set state = 'read' where state = 'unread'`)); return { ok: true }; });
+  // What happened in this workspace and who did it. Read-only.
+  app.get('/api/activity', W, (req) => tx(req, (db) => many(db, `select a.id, a.actor_type, a.action, a.subject, a.created_at, u.name as actor_name
+    from audit_events a left join users u on a.actor_type = 'user' and u.id::text = a.actor_id order by a.id desc limit 100`)));
   app.post('/api/notifications/:id/read', W, async (req) => { await tx(req, (db) => db.query(`update notifications set state = 'read' where id = $1 and state = 'unread'`, [id(req)])); return { ok: true }; });
   app.get('/api/usage', W, (req) => tx(req, async (db) => {
     const byKind = await many(db, `select kind, sum(units)::float as units, sum(cost_usd)::float as cost from usage_entries where created_at >= date_trunc('month', now()) group by kind order by cost desc`);

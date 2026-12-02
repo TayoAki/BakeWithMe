@@ -65,7 +65,7 @@ async function draftCopy(facts: Facts, brand: Brand) {
   const fallback = templateCaptions(facts, brand);
   const r = await completeJson({
     tier: 'fast',
-    system: 'You write Instagram captions for a US real estate agent. Use only facts given in the data. Do not invent features, prices, schools or neighborhood claims. Never describe the kind of person who should live there. Plain, warm, specific. No more than 3 hashtags.',
+    system: 'You write Instagram captions for a US real estate agent. Use only facts given in the data. Do not invent features, prices, schools or neighborhood claims. Never describe the kind of person who should live there. Plain, warm, specific. No emoji. No more than 3 hashtags.',
     task: 'Write three captions as {"posts":[{"slot":1,"caption":"..."},{"slot":2,...},{"slot":3,...}]}. Slot 1 announces the new listing. Slot 2 highlights one or two features from the description. Slot 3 introduces a photo carousel tour. End each with an invitation to message the agent.',
     data: { facts, agent: brand.displayName ?? null },
     schema: captionSchema,

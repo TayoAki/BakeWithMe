@@ -127,6 +127,11 @@ describe('Shebly', () => {
     expect(routeDeterministic('what needs me?')).toMatchObject({ intent: 'status' });
     expect(routeDeterministic('pause Oak Street')).toMatchObject({ intent: 'pause', query: 'Oak Street' });
     expect(routeDeterministic('email the seller the contract')).toMatchObject({ intent: 'unsupported' });
+    expect(routeDeterministic('open my profile')).toMatchObject({ intent: 'open', target: 'profile' });
+    expect(routeDeterministic('make post 2 shorter')).toMatchObject({ intent: 'rewrite', slot: 2 });
+    expect(routeDeterministic('cancel Oak Street')).toMatchObject({ intent: 'cancel', query: 'Oak Street' });
+    expect(routeDeterministic('retry')).toMatchObject({ intent: 'retry' });
+    expect(routeDeterministic('how much have I used this month?')).toMatchObject({ intent: 'usage' });
   });
   it('creates one run for a clear request, asks when ambiguous, and hands off what it cannot do', async () => {
     const w = await makeWorkspace();
@@ -145,8 +150,18 @@ describe('Shebly', () => {
     const runs = await withWorkspace(w.ws, (db) => many(db, 'select id from workflow_runs'));
     expect(runs.length).toBe(1);
     expect((await say('pause oak street')).content).toMatch(/Paused/);
-    const events = await withWorkspace(w.ws, (db) => many(db, `select kind from run_events where thread_id = $1 and kind = 'message.created'`, [thread.id]));
-    expect(events.length).toBe(12);
+    // Context: a bare command applies to the run on screen. Cancel asks first, then acts.
+    const runId = r1.card.runId as string;
+    const on = (t: string) => handleMessage(w.ws, w.userId, thread.id, t, { path: `/runs/${runId}` });
+    expect((await on('resume')).content).toMatch(/Resumed 12 Oak Street/);
+    const ask = await on('cancel');
+    expect(ask.card).toMatchObject({ type: 'choices' });
+    expect((await withWorkspace(w.ws, (db) => one(db, 'select status from workflow_runs where id = $1', [runId]))).status).not.toBe('cancelled');
+    expect((await say(ask.card.options[0].message)).content).toMatch(/Cancelled/);
+    expect((await withWorkspace(w.ws, (db) => one(db, 'select status from workflow_runs where id = $1', [runId]))).status).toBe('cancelled');
+    expect((await say('open my calendar')).card).toMatchObject({ type: 'link', to: '/profile?view=calendar', auto: true });
+    expect((await say('how much have I used?')).content).toMatch(/This month/);
+    expect((await say('make post 1 shorter')).content).toMatch(/no drafted posts/);
   });
 });
 

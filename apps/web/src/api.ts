@@ -93,7 +93,7 @@ export type Card =
   | { type: 'listing'; listingId: string }
   | { type: 'choices'; options: { label: string; message: string }[] }
   | { type: 'runs'; runIds: string[] }
-  | { type: 'link'; to: string; label: string }
+  | { type: 'link'; to: string; label: string; auto?: boolean }
   | { type: 'manual'; text: string };
 export interface Message { id: string; role: 'user' | 'assistant'; content: string; card: Card | null; created_at: string }
 export interface Notification { id: string; kind: string; title: string; body: string | null; link: string | null; state: string; created_at: string }

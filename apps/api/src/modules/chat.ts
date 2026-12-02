@@ -1,46 +1,88 @@
-// Shebly: turns a message into a typed action. Known commands are routed without a model call.
+// Shebly: turns a message into a typed action. Known commands are routed without a model call; the model
+// only classifies unclear requests and writes copy. It never approves, publishes or confirms on its own.
 import { z } from 'zod';
 import { emit, many, one, withWorkspace, type Db } from '../db.js';
-import { completeJson } from '../lib/ai.js';
+import { aiEnabled, completeJson } from '../lib/ai.js';
 import { HttpError } from '../lib/http.js';
 import { recordUsage } from '../lib/usage.js';
+import { editPost, validateCaption } from './campaign.js';
+import { retryDelivery } from './delivery.js';
 import { importListing } from './listings.js';
-import { createLaunchRun, pauseRun, runSummaries } from './runs.js';
+import { cancelRun, createLaunchRun, pauseRun, retryRun, runSummaries } from './runs.js';
 
-type Intent = { intent: 'launch' | 'import' | 'status' | 'pause' | 'resume' | 'help' | 'unsupported'; query: string; url?: string };
+const INTENTS = ['launch', 'import', 'status', 'pause', 'resume', 'cancel', 'confirm_cancel', 'retry', 'rewrite', 'open', 'usage', 'notifications', 'connect', 'help', 'unsupported'] as const;
+type IntentName = (typeof INTENTS)[number];
+interface Intent { intent: IntentName; query: string; url?: string; target?: string; slot?: number | null; instruction?: string }
 type Card = Record<string, unknown> | null;
+export interface ChatContext { path?: string }
 
-const STOP = new Set(['the', 'a', 'an', 'this', 'that', 'week', 'for', 'me', 'my', 'please', 'on', 'instagram', 'listing', 'posts', 'post', 'campaign', 'new', 'today', 'now', 'up', 'out', 'and', 'to', 'of', 'at', 'in', 'it']);
+const STOP = new Set(['the', 'a', 'an', 'this', 'that', 'week', 'for', 'me', 'my', 'please', 'on', 'instagram', 'listing', 'posts', 'post', 'campaign', 'new', 'today', 'now', 'up', 'out', 'and', 'to', 'of', 'at', 'in', 'it', 'run', 'launch', 'one']);
 const tokens = (s: string) => s.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter((t) => t && !STOP.has(t));
+
+const PAGES: Record<string, { to: string; label: string }> = {
+  today: { to: '/today', label: 'Today' }, listings: { to: '/listings', label: 'Listings' }, profile: { to: '/profile', label: 'Profile' },
+  grid: { to: '/profile', label: 'Profile' }, calendar: { to: '/profile?view=calendar', label: 'Calendar' }, settings: { to: '/settings', label: 'Settings' },
+  notifications: { to: '/notifications', label: 'Notifications' }, usage: { to: '/settings#usage', label: 'Usage' }, runs: { to: '/runs', label: 'Runs' },
+  activity: { to: '/settings#activity', label: 'Activity' }, privacy: { to: '/settings#privacy', label: 'Privacy' },
+};
+const slotOf = (t: string): number | null => {
+  const m = t.match(/\bpost\s*#?\s*([123])\b/) ?? t.match(/\b(first|second|third|carousel)\b/);
+  return m ? ({ first: 1, second: 2, third: 3, carousel: 3 } as Record<string, number>)[m[1]] ?? Number(m[1]) : null;
+};
 
 export function routeDeterministic(text: string): Intent | null {
   const url = text.match(/https?:\/\/\S+/)?.[0]?.replace(/[).,]+$/, '');
   const t = text.toLowerCase();
   const rest = (re: RegExp) => text.replace(re, ' ').replace(/https?:\/\/\S+/, ' ').trim();
   if (url) return { intent: /\b(launch|handle|post|promote|market|campaign)\b/.test(t) ? 'launch' : 'import', query: '', url };
+  if (/^\s*confirm cancel\b/.test(t)) return { intent: 'confirm_cancel', query: rest(/^\s*confirm cancel\b/i) };
+  if (/\b(rewrite|reword|shorten|shorter|longer|friendlier|punchier|change the caption|edit the caption|update the caption|tweak|add .+ to (the )?caption|mention)\b/.test(t) && /\b(caption|post|posts|carousel|first|second|third|it|them)\b/.test(t)) {
+    return { intent: 'rewrite', query: '', slot: slotOf(t), instruction: text };
+  }
   if (/\b(send|email|text|sms|dm|call|reply to|book|schedule a showing|sign|wire|pay)\b/.test(t) && !/\b(launch|post)\b/.test(t)) return { intent: 'unsupported', query: text };
+  const open = t.match(/^\s*(?:open|go to|show(?: me)?|take me to|view)\s+(?:the |my )?(today|listings|profile|grid|calendar|settings|notifications|usage|runs|activity|privacy)\b/);
+  if (open) return { intent: 'open', query: '', target: open[1] };
   if (/^\s*(pause|stop|hold)\b/.test(t)) return { intent: 'pause', query: rest(/^\s*(pause|stop|hold)\b/i) };
   if (/^\s*(resume|continue|unpause)\b/.test(t)) return { intent: 'resume', query: rest(/^\s*(resume|continue|unpause)\b/i) };
+  if (/^\s*cancel\b/.test(t)) return { intent: 'cancel', query: rest(/^\s*cancel\b/i) };
+  if (/^\s*(retry|try again|rerun)\b/.test(t)) return { intent: 'retry', query: rest(/^\s*(retry|try again|rerun)\b/i) };
+  if (/\b(usage|how much (have i|did i|am i) (spen[dt]|used?|using)|what (has|did) (it|this) cost)\b/.test(t)) return { intent: 'usage', query: '' };
+  if (/\b(notifications?|what'?s new|anything new|any updates)\b/.test(t)) return { intent: 'notifications', query: '' };
+  if (/\b(connect|reconnect|link)\b.*\b(instagram|account)\b/.test(t)) return { intent: 'connect', query: '' };
   if (/\b(status|what'?s (happening|running|going on)|where are we|progress|what needs)\b/.test(t)) return { intent: 'status', query: '' };
   if (/\b(launch|handle|promote|market|post|campaign|announce)\b/.test(t)) return { intent: 'launch', query: rest(/\b(launch|handle|promote|market|post|campaign|announce)\b/i) };
   if (/^\s*(help|hi|hello|hey|what can you do)\b/.test(t)) return { intent: 'help', query: '' };
   return null;
 }
 
-const intentSchema = z.object({ intent: z.enum(['launch', 'import', 'status', 'pause', 'resume', 'help', 'unsupported']), query: z.string().max(200).default('') });
+const intentSchema = z.object({
+  intent: z.enum(INTENTS), query: z.string().max(200).nullish(), target: z.string().max(40).nullish(),
+  slot: z.number().int().min(1).max(3).nullish(), instruction: z.string().max(500).nullish(),
+});
 
-async function resolveListings(db: Db, query: string) {
+async function resolveListings(db: Db, query: string, ctxListingId: string | null) {
   const all = await many(db, `select id, title, status from listings where status <> 'archived' order by updated_at desc limit 200`);
   const q = tokens(query);
-  if (!q.length) return { all, matches: all.length === 1 ? all : [] };
+  if (!q.length) {
+    const here = ctxListingId && all.find((l) => l.id === ctxListingId);
+    return { all, matches: here ? [here] : all.length === 1 ? all : [] };
+  }
   const scored = all.map((l) => ({ l, score: q.filter((t) => tokens(l.title).includes(t)).length })).filter((x) => x.score > 0).sort((a, b) => b.score - a.score);
   const best = scored[0]?.score ?? 0;
   return { all, matches: scored.filter((x) => x.score === best).map((x) => x.l) };
 }
 
-const HELP = 'Tell me which listing to launch, for example "Launch 12 Oak Street", or paste a listing link. I draft three Instagram posts, you approve them once, and I publish on schedule and save the links. You can also ask "what needs me?" or say "pause Oak Street".';
+/** Picks the run a message is about: named in the message, else the one on screen, else the only candidate. */
+function pickRun(runs: any[], query: string, ctxRunId: string | null, ctxListingId: string | null) {
+  const q = tokens(query);
+  if (q.length) return runs.filter((r) => q.some((t) => tokens(r.listing_title ?? '').includes(t)));
+  const here = runs.filter((r) => r.id === ctxRunId || (ctxListingId && r.listing_id === ctxListingId));
+  return here.length ? here : runs;
+}
 
-export async function handleMessage(ws: string, userId: string, threadId: string, text: string) {
+const HELP = 'Tell me which listing to launch, for example "Launch 12 Oak Street", or paste a listing link and I\'ll bring in the facts and photos. I draft three Instagram posts, you approve them once, and I publish on schedule and save the links. You can also ask "what needs me?", "make post 2 shorter", "pause Oak Street", "retry", "how much have I used?" or "open my profile".';
+
+export async function handleMessage(ws: string, userId: string, threadId: string, text: string, context: ChatContext = {}) {
   text = text.trim().slice(0, 4000);
   if (!text) throw new HttpError(400, 'Type a message first.');
   await withWorkspace(ws, async (db) => {
@@ -56,17 +98,18 @@ export async function handleMessage(ws: string, userId: string, threadId: string
   if (!intent) {
     const r = await completeJson({
       tier: 'fast',
-      system: 'You route requests for a real estate agent\'s assistant. Supported intents: launch (create Instagram posts for a listing), import (add a listing), status, pause, resume, help. Anything else, including sending messages, booking, contracts or money, is unsupported.',
-      task: 'Classify the message as {"intent": "...", "query": "<listing name or address words, if any>"}.',
-      data: { message: text }, schema: intentSchema as z.ZodType<{ intent: Intent['intent']; query: string }>, maxTokens: 120,
+      system: 'You route requests for a real estate agent\'s assistant. Intents: launch (create Instagram posts for a listing), import (add a listing), status, pause, resume, cancel, retry (a failed step or post), rewrite (change a drafted caption; put the wanted change in "instruction" and the post number 1-3 in "slot" if given), open (go to a page; "target" is one of today, listings, profile, calendar, settings, notifications, usage, runs, activity), usage, notifications, connect (Instagram account), help. Anything else, including sending messages, booking, contracts or money, is unsupported.',
+      task: 'Classify the message as {"intent": "...", "query": "<listing name or address words, if any>", "target": null, "slot": null, "instruction": null}.',
+      data: { message: text, userIsViewing: context.path ?? null }, schema: intentSchema, maxTokens: 160,
     });
     if (r) await withWorkspace(ws, (db) => recordUsage(db, ws, { stage: 'chat_intent', kind: `model_${r.tier}`, units: r.inTokens + r.outTokens, costUsd: r.costUsd }));
-    intent = r ? { intent: r.data.intent, query: r.data.query ?? '' } : { intent: 'help', query: '' };
+    intent = r ? { intent: r.data.intent, query: r.data.query ?? '', target: r.data.target ?? undefined, slot: r.data.slot ?? null, instruction: r.data.instruction ?? text } : { intent: 'help', query: '' };
   }
 
+  const ctx = { runId: context.path?.match(/^\/runs\/([0-9a-f-]{36})/)?.[1] ?? null, listingId: context.path?.match(/^\/listings\/([0-9a-f-]{36})/)?.[1] ?? null };
   let reply = HELP, card: Card = null, runId: string | null = null;
   try {
-    ({ reply, card, runId } = await act(ws, userId, threadId, intent!));
+    ({ reply, card, runId } = await act(ws, userId, threadId, intent, ctx));
   } catch (e) {
     if (!(e instanceof HttpError)) throw e;
     reply = e.message;
@@ -78,14 +121,40 @@ export async function handleMessage(ws: string, userId: string, threadId: string
   });
 }
 
-async function act(ws: string, userId: string, threadId: string, intent: Intent): Promise<{ reply: string; card: Card; runId: string | null }> {
+type Out = { reply: string; card: Card; runId: string | null };
+const ACTIVE = `r.definition = 'listing_launch' and r.status in ('needs_input','running','needs_review','scheduled','needs_attention')`;
+
+async function act(ws: string, userId: string, threadId: string, intent: Intent, ctx: { runId: string | null; listingId: string | null }): Promise<Out> {
   const none = { card: null as Card, runId: null as string | null };
+  const progress = (t: string) => withWorkspace(ws, (db) => emit(db, ws, 'assistant.progress', { text: t }, { threadId }));
+  const choose = (verb: string, runs: any[]): Out => ({ reply: `Which one should I ${verb}?`, card: { type: 'choices', options: runs.slice(0, 6).map((r) => ({ label: r.listing_title, message: `${verb} ${r.listing_title}` })) }, runId: null });
+
   switch (intent.intent) {
     case 'help': return { reply: HELP, ...none };
     case 'unsupported':
       return { reply: 'I can\'t do that one yet. Right now I launch listings on Instagram: drafts, one approval, scheduled publishing and saved links. I\'ve left this for you to handle directly.', card: { type: 'manual', text: intent.query.slice(0, 200) }, runId: null };
+    case 'open': {
+      const page = PAGES[(intent.target ?? '').toLowerCase()];
+      if (!page) return { reply: 'I can open Today, Listings, Profile, Calendar, Runs, Notifications or Settings. Which one?', ...none };
+      return { reply: `Opening ${page.label}.`, card: { type: 'link', to: page.to, label: `Open ${page.label}`, auto: true }, runId: null };
+    }
+    case 'connect':
+      return { reply: 'Connecting Instagram happens in Settings, where you can see exactly what access is granted. I\'ve opened it for you.', card: { type: 'link', to: '/settings#instagram', label: 'Open Instagram settings', auto: true }, runId: null };
+    case 'usage': {
+      const u = await withWorkspace(ws, async (db) => ({
+        cost: (await one(db, `select coalesce(sum(cost_usd),0)::float as c from usage_entries where created_at >= date_trunc('month', now())`)).c as number,
+        posts: (await one(db, `select count(*)::int as n from deliveries where status = 'confirmed' and confirmed_at >= date_trunc('month', now())`)).n as number,
+        imports: (await one(db, `select count(*)::int as n from usage_entries where kind = 'source_fetch' and created_at >= date_trunc('month', now())`)).n as number,
+      }));
+      return { reply: `This month: ${u.posts} ${u.posts === 1 ? 'post' : 'posts'} published and ${u.imports} ${u.imports === 1 ? 'listing' : 'listings'} imported, about $${u.cost.toFixed(2)} in running costs. The breakdown is in Settings.`, card: { type: 'link', to: '/settings#usage', label: 'See the breakdown' }, runId: null };
+    }
+    case 'notifications': {
+      const ns = await withWorkspace(ws, (db) => many(db, `select title from notifications where state = 'unread' order by created_at desc limit 5`));
+      if (!ns.length) return { reply: 'Nothing new. I\'ll tell you when posts are ready to review or something needs a hand.', ...none };
+      return { reply: `${ns.length} unread:\n${ns.map((n) => `- ${n.title}`).join('\n')}`, card: { type: 'link', to: '/notifications', label: 'Open notifications' }, runId: null };
+    }
     case 'status': {
-      const runs = await withWorkspace(ws, (db) => runSummaries(db, `r.status in ('needs_input','running','needs_review','scheduled','needs_attention')`));
+      const runs = await withWorkspace(ws, (db) => runSummaries(db, ACTIVE));
       if (!runs.length) return { reply: 'Nothing is running. Tell me which listing to launch, or paste a listing link.', ...none };
       const need = runs.filter((r) => ['needs_input', 'needs_review', 'needs_attention'].includes(r.status));
       const line = (r: any) => `${r.listing_title}: ${r.next_action ?? r.status.replace('_', ' ')}`;
@@ -95,17 +164,17 @@ async function act(ws: string, userId: string, threadId: string, intent: Intent)
     case 'launch': {
       let listingId: string, title: string;
       if (intent.url) {
-        await withWorkspace(ws, (db) => emit(db, ws, 'assistant.progress', { text: 'Reading the listing page' }, { threadId }));
-        const imp = await importListing(ws, userId, intent.url!);
+        await progress('Reading the listing page and collecting the photos');
+        const imp = await importListing(ws, userId, intent.url);
         listingId = imp.listingId;
         title = (await withWorkspace(ws, (db) => one(db, 'select title from listings where id = $1', [listingId]))).title;
         if (intent.intent === 'import') {
           const gaps = imp.missing.length ? ` I couldn't find the ${imp.missing.join(', ')}; add them before confirming.` : '';
-          return { reply: `${imp.created ? 'Imported' : 'You already have'} ${title}${imp.created ? ` with ${imp.photos} ${imp.photos === 1 ? 'photo' : 'photos'}` : ''}.${gaps} Confirm the facts and photo rights, then say "launch" to draft the posts.`, card: { type: 'listing', listingId }, runId: null };
+          return { reply: `${imp.created ? 'Imported' : 'You already have'} ${title}${imp.created ? ` with ${imp.photos} ${imp.photos === 1 ? 'photo' : 'photos'}` : ''}.${gaps} Check the facts and confirm you can use the photos, then say "launch" and I'll draft the posts.`, card: { type: 'listing', listingId }, runId: null };
         }
       } else {
-        const { all, matches } = await withWorkspace(ws, (db) => resolveListings(db, intent.query));
-        if (!all.length) return { reply: 'You don\'t have a listing yet. Paste a listing link here, or add one under Listings.', card: { type: 'link', to: '/listings', label: 'Add a listing' }, runId: null };
+        const { all, matches } = await withWorkspace(ws, (db) => resolveListings(db, intent.query, ctx.listingId));
+        if (!all.length) return { reply: 'You don\'t have a listing yet. Paste a listing link here, or add one under Listings.', card: { type: 'link', to: '/listings?add=1', label: 'Add a listing' }, runId: null };
         if (!matches.length) return { reply: `I couldn't tell which listing you mean. Which one?`, card: { type: 'choices', options: all.slice(0, 6).map((l) => ({ label: l.title, message: `Launch ${l.title}` })) }, runId: null };
         if (matches.length > 1) return { reply: 'More than one listing matches. Which one?', card: { type: 'choices', options: matches.slice(0, 6).map((l) => ({ label: l.title, message: `Launch ${l.title}` })) }, runId: null };
         if (intent.intent === 'import') return { reply: `${matches[0].title} is already in your listings.`, card: { type: 'listing', listingId: matches[0].id }, runId: null };
@@ -122,12 +191,80 @@ async function act(ws: string, userId: string, threadId: string, intent: Intent)
     case 'resume': {
       const pausing = intent.intent === 'pause';
       const runs = await withWorkspace(ws, (db) => runSummaries(db, `r.status in ('running','needs_review','scheduled','needs_attention') and r.paused = $1`, [!pausing]));
-      const q = tokens(intent.query);
-      const hit = q.length ? runs.filter((r) => q.some((t) => tokens(r.listing_title ?? '').includes(t))) : runs;
+      const hit = pickRun(runs, intent.query, ctx.runId, ctx.listingId);
       if (!hit.length) return { reply: pausing ? 'There is nothing running to pause.' : 'Nothing is paused.', ...none };
-      if (hit.length > 1) return { reply: `Which one should I ${intent.intent}?`, card: { type: 'choices', options: hit.slice(0, 6).map((r) => ({ label: r.listing_title, message: `${intent.intent} ${r.listing_title}` })) }, runId: null };
+      if (hit.length > 1) return choose(intent.intent, hit);
       await withWorkspace(ws, (db) => pauseRun(db, ws, userId, hit[0].id, pausing));
       return { reply: pausing ? `Paused ${hit[0].listing_title}. Nothing new will publish until you resume. Posts already published stay up.` : `Resumed ${hit[0].listing_title}.`, card: { type: 'run', runId: hit[0].id }, runId: hit[0].id };
+    }
+    case 'cancel':
+    case 'confirm_cancel': {
+      const runs = await withWorkspace(ws, (db) => runSummaries(db, ACTIVE));
+      const hit = pickRun(runs, intent.query, ctx.runId, ctx.listingId);
+      if (!hit.length) return { reply: 'There is no launch in progress to cancel.', ...none };
+      if (hit.length > 1) return choose('cancel', hit);
+      const r = hit[0];
+      if (intent.intent === 'cancel') {
+        // Cancelling stops scheduled posts, so the agent confirms it in one more step.
+        return { reply: `Cancel the launch for ${r.listing_title}? Scheduled posts will be stopped. ${r.published ? `${r.published} already published will stay up.` : 'Nothing has been published yet.'}`, card: { type: 'choices', options: [{ label: `Yes, cancel ${r.listing_title}`, message: `confirm cancel ${r.listing_title}` }, { label: 'Keep it', message: 'What needs me?' }] }, runId: r.id };
+      }
+      await withWorkspace(ws, (db) => cancelRun(db, ws, userId, r.id));
+      return { reply: `Cancelled the launch for ${r.listing_title}. Anything already published stays on Instagram.`, card: { type: 'run', runId: r.id }, runId: r.id };
+    }
+    case 'retry': {
+      const runs = await withWorkspace(ws, (db) => runSummaries(db, `r.definition = 'listing_launch' and r.status = 'needs_attention'`));
+      const hit = pickRun(runs, intent.query, ctx.runId, ctx.listingId);
+      if (!hit.length) return { reply: 'Nothing has failed, so there is nothing to retry.', ...none };
+      if (hit.length > 1) return choose('retry', hit);
+      const r = hit[0];
+      const done = await withWorkspace(ws, async (db) => {
+        if (await one(db, `select 1 from step_runs where run_id = $1 and status = 'failed'`, [r.id])) { await retryRun(db, ws, userId, r.id); return 'step'; }
+        const ds = await many(db, `select id from deliveries where run_id = $1 and status = 'needs_attention'`, [r.id]);
+        for (const d of ds) await retryDelivery(db, ws, userId, d.id);
+        return ds.length ? 'posts' : 'none';
+      });
+      if (done === 'none') return { reply: `${r.listing_title} needs a decision I can't make for you. Open the run to see what it's asking.`, card: { type: 'run', runId: r.id }, runId: r.id };
+      return { reply: done === 'step' ? `Retrying the failed step for ${r.listing_title}.` : `Retrying the post that needed attention for ${r.listing_title}. I check Instagram first, so it can't go out twice.`, card: { type: 'run', runId: r.id }, runId: r.id };
+    }
+    case 'rewrite': {
+      const runs = await withWorkspace(ws, (db) => runSummaries(db, `r.definition = 'listing_launch' and r.status in ('needs_review','scheduled')`));
+      const hit = pickRun(runs, intent.query, ctx.runId, ctx.listingId);
+      if (!hit.length) return { reply: 'There are no drafted posts to change right now.', ...none };
+      if (hit.length > 1) return { reply: 'Which listing\'s posts? Open its run and ask me again there.', card: { type: 'runs', runIds: hit.map((r) => r.id) }, runId: null };
+      const r = hit[0];
+      const review = { type: 'run', runId: r.id, action: 'review' };
+      if (!aiEnabled()) return { reply: 'I can\'t rewrite captions from chat on this workspace yet. You can edit them directly in Review.', card: review, runId: r.id };
+      await progress('Rewriting the caption');
+      const ctxData = await withWorkspace(ws, async (db) => {
+        const posts = await many(db, `select p.id, p.slot, p.version, p.caption, (select count(*)::int from deliveries d where d.post_version_id = p.id and d.status in ('confirmed','publishing','unknown')) as locked,
+            (select count(*)::int from approvals a where a.post_version_id = p.id and a.status = 'active') as approved
+          from post_versions p join campaigns c on c.id = p.campaign_id where c.run_id = $1 and p.is_current order by p.slot`, [r.id]);
+        const f = await one(db, `select lr.facts from campaigns c join listing_revisions lr on lr.id = c.listing_revision_id where c.run_id = $1`, [r.id]);
+        return { posts, facts: f.facts };
+      });
+      const targets = ctxData.posts.filter((p) => (intent.slot ? p.slot === intent.slot : true) && !p.locked);
+      if (!targets.length) return { reply: 'That post is already live, so I can\'t change it here. Edit it in Instagram.', card: review, runId: r.id };
+      const out = await completeJson({
+        tier: 'fast',
+        system: 'You revise Instagram captions for a US real estate agent. Apply the requested change and nothing else. Use only facts in the data. Do not invent features, prices or neighborhood claims, and never describe the kind of person who should live there. No emoji. No more than 3 hashtags.',
+        task: 'Return {"posts":[{"slot":<number>,"caption":"..."}]} with one entry per caption given, revised as the agent asked.',
+        data: { request: intent.instruction, facts: ctxData.facts, captions: targets.map((p) => ({ slot: p.slot, caption: p.caption })) },
+        schema: z.object({ posts: z.array(z.object({ slot: z.number().int(), caption: z.string().min(10).max(2200) })) }),
+      });
+      if (!out) return { reply: 'I couldn\'t rewrite that just now. You can edit the caption directly in Review.', card: review, runId: r.id };
+      await withWorkspace(ws, (db) => recordUsage(db, ws, { runId: r.id, stage: 'chat_rewrite', kind: `model_${out.tier}`, units: out.inTokens + out.outTokens, costUsd: out.costUsd }));
+      const changed: number[] = [], refused: string[] = [];
+      let reapprove = false;
+      for (const p of targets) {
+        const next = out.data.posts.find((x) => x.slot === p.slot)?.caption;
+        if (!next || next.trim() === p.caption.trim()) continue;
+        const v = validateCaption(next, ctxData.facts);
+        if (!v.ok) { refused.push(`Post ${p.slot}: ${v.warnings[0]}`); continue; }
+        await editPost(ws, userId, p.id, { caption: next }, p.version);
+        changed.push(p.slot); reapprove ||= p.approved > 0;
+      }
+      if (!changed.length) return { reply: refused.length ? `I didn't save the rewrite because it didn't match the listing facts.\n${refused.join('\n')}` : 'The caption already reads that way, so I left it as it is.', card: review, runId: r.id };
+      return { reply: `Updated ${changed.length === 1 ? `post ${changed[0]}` : `posts ${changed.join(', ')}`} for ${r.listing_title}.${reapprove ? ' Those were already approved, so they need your approval again before they publish.' : ''} Have a look in Review.${refused.length ? `\nLeft unchanged: ${refused.join('; ')}` : ''}`, card: review, runId: r.id };
     }
   }
 }

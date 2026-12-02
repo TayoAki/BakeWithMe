@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type FormEvent, type RefObject } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { api, errorText, type Card, type ListingRow, type Message, type RunSummary, type Thread } from './api';
 import { useLiveEvent, useQuery, useSession, type Query } from './hooks';
 import { Chip, Icon, IconTile, Kbd, relTime } from './ui';
@@ -122,6 +122,10 @@ export function ChatPane({ threads, threadId, setThreadId, onNew, inputRef, chat
 
   const messages = thread.data?.messages ?? [];
   const count = messages.length;
+  const location = useLocation();
+  const navigate = useNavigate();
+  const pathRef = useRef(location.pathname);
+  pathRef.current = location.pathname;
   const send = useCallback(async (raw: string) => {
     const t = raw.trim();
     if (!t || sending) return;
@@ -134,7 +138,10 @@ export function ChatPane({ threads, threadId, setThreadId, onNew, inputRef, chat
         setThreadId(id);
       }
       setSending({ threadId: id, text: t, base: threadId ? count : 0 });
-      await api(`/api/threads/${id}/messages`, { body: { text: t } });
+      // Shebly is told which page is open, so "pause this" or "make post 2 shorter" means the thing on screen.
+      const reply = await api<Message>(`/api/threads/${id}/messages`, { body: { text: t, context: { path: pathRef.current } } });
+      const c = reply.card as { type?: string; to?: string; auto?: boolean } | null;
+      if (c?.type === 'link' && c.auto && c.to) navigate(c.to);
     } catch (e) {
       setSendError(errorText(e)); setText((cur) => cur || t);
     } finally {
@@ -148,9 +155,20 @@ export function ChatPane({ threads, threadId, setThreadId, onNew, inputRef, chat
   useEffect(() => { const el = inputRef.current; if (el) { el.style.height = 'auto'; el.style.height = `${Math.min(el.scrollHeight, 160)}px`; } }, [text, inputRef]);
 
   const submit = (e?: FormEvent) => { e?.preventDefault(); if (!text.trim() || sending) return; const t = text; setText(''); void send(t); };
-  const chips = [
+  // Suggestions follow the page that is open beside the chat.
+  const say = (label: string, icon: string, message = label) => ({ label, icon, run: () => void send(message) });
+  const path = location.pathname;
+  const chips = /^\/runs\/[^/]+/.test(path) ? [
+    say('Where is this run?', 'today', "What's the status?"),
+    { label: 'Change a caption', icon: 'review', run: () => { setText('Make post 1 '); inputRef.current?.focus(); } },
+    say('Pause this run', 'alert', 'pause'),
+  ] : /^\/listings\/[^/]+/.test(path) ? [
+    say('Launch this listing', 'listings', 'launch'),
+    say('What needs me?', 'today'),
+    { label: 'Paste a listing link', icon: 'external', run: () => { setPlaceholder('Paste the listing link here'); inputRef.current?.focus(); } },
+  ] : [
     { label: 'Launch a listing', icon: 'listings', run: () => { setText('Launch '); inputRef.current?.focus(); } },
-    { label: 'What needs me?', icon: 'today', run: () => void send('What needs me?') },
+    say('What needs me?', 'today'),
     { label: 'Paste a listing link', icon: 'external', run: () => { setPlaceholder('Paste the listing link here'); inputRef.current?.focus(); } },
   ];
   const empty = !threadId || (thread.data !== undefined && count === 0 && !sending);
