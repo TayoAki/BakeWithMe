@@ -80,6 +80,7 @@ async function exec(conn: ProviderConnection, slug: string, args: Record<string,
   if (typeof data === 'string') { try { data = JSON.parse(data); } catch { /* leave as text */ } }
   return data?.response_data ?? data?.data ?? data ?? {};
 }
+export const composioExec = exec;
 const idOf = (d: any) => { const id = d?.id ?? d?.creation_id ?? d?.media_id; if (!id) throw new ProviderError('Instagram did not return an id.', 'definite'); return String(id); };
 const toMedia = (m: any): ProviderMedia => ({ id: String(m.id), caption: m.caption ?? null, permalink: m.permalink, timestamp: m.timestamp, imageUrl: m.media_url ?? null });
 

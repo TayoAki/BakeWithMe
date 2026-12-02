@@ -1,0 +1,140 @@
+// Routes for the inbox, leads, buyer pages, the daily plan, recurring content, listing monitoring and reports.
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import { config } from './config.js';
+import { audit, many, one, type Db } from './db.js';
+import { HttpError } from './lib/http.js';
+import { storage } from './lib/storage.js';
+import { dismissItem, draftReply, listInbox, sendReply, syncWorkspaceInbox } from './modules/inbox.js';
+import { LEAD_STATUSES, createLead, deleteLead, draftFollowUp, listLeads, updateLead } from './modules/leads.js';
+import { PAGE_KINDS, createPage, deletePage, getPage, listPages, loadPublicPage, publicPhotoKey, renderPublicPage, submitPublicLead, updatePage } from './modules/pages.js';
+import { checkListing, dailyPlan, generateReport, getRecurring, openChange, resolveChange, saveRecurring, setPlanDone } from './modules/routines.js';
+import { simulateInbound } from './providers/inbox.js';
+
+interface Helpers {
+  W: { preHandler: (req: FastifyRequest) => Promise<void> };
+  tx: <T>(req: FastifyRequest, fn: (db: Db) => Promise<T>) => Promise<T>;
+  id: (req: FastifyRequest, k?: string) => string;
+}
+
+/** A small per-address limit for the public lead form. In memory: enough to blunt a script, not a defence in depth. */
+const hits = new Map<string, number[]>();
+function limited(key: string, max: number, windowMs: number) {
+  const now = Date.now();
+  const recent = (hits.get(key) ?? []).filter((t) => now - t < windowMs);
+  recent.push(now);
+  hits.set(key, recent);
+  if (hits.size > 5000) for (const [k, v] of hits) if (!v.some((t) => now - t < windowMs)) hits.delete(k);
+  return recent.length > max;
+}
+
+export function registerGrowthRoutes(app: FastifyInstance, { W, tx, id }: Helpers) {
+  const zoneOf = async (db: Db) => (await one(db, 'select timezone from workspaces limit 1')).timezone as string;
+
+  // ---------- inbox ----------
+  app.get('/api/inbox', W, (req) => tx(req, (db) => listInbox(db, z.enum(['open', 'done', 'all']).catch('open').parse((req.query as any).filter))));
+  app.post('/api/inbox/sync', W, async (req) => {
+    const r = await syncWorkspaceInbox(req.ws);
+    return { ...r, inbox: await tx(req, (db) => listInbox(db, 'open')) };
+  });
+  app.post('/api/inbox/simulate', W, async (req) => {
+    const conn = await tx(req, (db) => one(db, `select account_id, provider from connections where state = 'active' order by created_at limit 1`));
+    if (config.providerMode !== 'sandbox' || conn?.provider !== 'sandbox') throw new HttpError(404, 'Sample messages are only available with a simulated account.');
+    const listing = await tx(req, (db) => one(db, `select title from listings where status = 'verified' order by updated_at desc limit 1`));
+    await simulateInbound(conn.account_id, listing ? `Just listed: ${listing.title}` : null);
+    return syncWorkspaceInbox(req.ws);
+  });
+  app.post('/api/inbox/:id/draft', W, (req) => draftReply(req.ws, id(req)));
+  app.post('/api/inbox/:id/reply', W, (req) => sendReply(req.ws, req.userId, id(req), z.object({ text: z.string().min(1).max(1000) }).parse(req.body).text));
+  app.post('/api/inbox/:id/dismiss', W, async (req) => { await tx(req, (db) => dismissItem(db, req.ws, id(req))); return { ok: true }; });
+  app.put('/api/inbox/mode', W, async (req) => {
+    const b = z.object({ mode: z.enum(['off', 'draft', 'auto_simple']) }).parse(req.body);
+    await tx(req, async (db) => {
+      await db.query('update workspaces set reply_mode = $2 where id = $1', [req.ws, b.mode]);
+      await audit(db, req.ws, { type: 'user', id: req.userId }, 'inbox.mode_changed', undefined, { mode: b.mode });
+    });
+    return { mode: b.mode };
+  });
+
+  // ---------- leads ----------
+  app.get('/api/leads', W, (req) => tx(req, (db) => listLeads(db)));
+  app.post('/api/leads', W, (req) => tx(req, (db) => createLead(db, req.ws, req.body ?? {}, { source: 'manual', listingId: z.string().uuid().nullish().parse((req.body as any)?.listingId) ?? null, consent: true, userId: req.userId })));
+  app.patch('/api/leads/:id', W, async (req) => {
+    const b = z.object({ status: z.enum(LEAD_STATUSES).optional(), notes: z.string().max(4000).optional(), followUpAt: z.string().datetime().nullable().optional(), followUpDraft: z.string().max(2000).optional() }).parse(req.body);
+    await tx(req, (db) => updateLead(db, req.ws, req.userId, id(req), b));
+    return { ok: true };
+  });
+  app.post('/api/leads/:id/follow-up', W, (req) => draftFollowUp(req.ws, id(req)));
+  app.delete('/api/leads/:id', W, async (req) => { await tx(req, (db) => deleteLead(db, req.ws, req.userId, id(req))); return { ok: true }; });
+
+  // ---------- buyer pages ----------
+  app.get('/api/pages', W, (req) => tx(req, async (db) => ({ pages: await listPages(db), origin: config.publicBaseUrl })));
+  app.post('/api/pages', W, (req) => {
+    const b = z.object({ kind: z.enum(PAGE_KINDS), listingId: z.string().uuid().nullish(), topic: z.string().max(120).optional() }).parse(req.body);
+    return createPage(req.ws, req.userId, b);
+  });
+  app.get('/api/pages/:id', W, (req) => tx(req, (db) => getPage(db, id(req))));
+  app.patch('/api/pages/:id', W, (req) => {
+    const b = z.object({ title: z.string().min(1).max(120).optional(), slug: z.string().max(60).optional(), content: z.unknown().optional(), published: z.boolean().optional() }).parse(req.body);
+    return tx(req, (db) => updatePage(db, req.ws, req.userId, id(req), b));
+  });
+  app.delete('/api/pages/:id', W, async (req) => { await tx(req, (db) => deletePage(db, req.ws, req.userId, id(req))); return { ok: true }; });
+
+  // The public side. No session: the slug decides the workspace, and only published pages resolve.
+  app.get('/p/:slug', async (req, reply) => {
+    const slug = String((req.params as any).slug).toLowerCase();
+    const bot = /bot|crawl|spider|preview|facebookexternalhit|slurp/i.test(String(req.headers['user-agent'] ?? ''));
+    const data = await loadPublicPage(slug, !bot && !limited(`view:${req.ip}:${slug}`, 3, 3600_000));
+    if (!data) return reply.code(404).type('text/html').send('<!doctype html><meta charset="utf-8"><title>Page not found</title><body style="font:16px system-ui;max-width:420px;margin:80px auto;padding:0 20px;text-align:center"><h1 style="font-size:22px">This page is not available</h1><p>It may have been unpublished or the link may be mistyped.</p>');
+    return reply.type('text/html').header('cache-control', 'no-store').header('x-content-type-options', 'nosniff').header('referrer-policy', 'strict-origin-when-cross-origin')
+      .header('content-security-policy', "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+      .send(renderPublicPage(data, config.publicBaseUrl));
+  });
+  app.post('/p/:slug/lead', async (req) => {
+    if (limited(`lead:${req.ip}`, 6, 600_000)) throw new HttpError(429, 'Too many requests. Please try again in a few minutes.');
+    return submitPublicLead(String((req.params as any).slug).toLowerCase(), req.body);
+  });
+  app.get('/p/:slug/photo/:assetId', async (req, reply) => {
+    const p = req.params as { slug: string; assetId: string };
+    const a = await publicPhotoKey(p.slug.toLowerCase(), p.assetId);
+    if (!a) return reply.code(404).send();
+    try { return reply.header('content-type', a.mime || 'image/jpeg').header('cache-control', 'public, max-age=3600').header('x-content-type-options', 'nosniff').send(await storage.get(a.object_key)); }
+    catch { return reply.code(404).send(); }
+  });
+
+  // ---------- daily plan ----------
+  app.get('/api/plan', W, (req) => tx(req, async (db) => dailyPlan(db, await zoneOf(db))));
+  app.post('/api/plan/done', W, async (req) => {
+    const b = z.object({ key: z.string().min(1).max(120), done: z.boolean() }).parse(req.body);
+    return tx(req, async (db) => { const zone = await zoneOf(db); await setPlanDone(db, req.ws, zone, b.key, b.done); return dailyPlan(db, zone); });
+  });
+
+  // ---------- recurring content and listing monitoring ----------
+  app.get('/api/listings/:id/automation', W, (req) => tx(req, async (db) => {
+    const l = await one(db, 'select monitor, last_checked_at as "lastCheckedAt", source_url as "sourceUrl" from listings where id = $1', [id(req)]);
+    if (!l) throw new HttpError(404, 'Listing not found.');
+    return { recurring: (await getRecurring(db, id(req))) ?? null, change: (await openChange(db, id(req))) ?? null, ...l };
+  }));
+  app.put('/api/listings/:id/recurring', W, (req) => {
+    const b = z.object({ cadence: z.enum(['weekly', 'biweekly', 'monthly']), weekday: z.number().int().min(1).max(7), hour: z.number().int().min(0).max(23), active: z.boolean() }).parse(req.body);
+    return tx(req, (db) => saveRecurring(db, req.ws, req.userId, id(req), b));
+  });
+  app.put('/api/listings/:id/monitor', W, async (req) => {
+    const b = z.object({ monitor: z.boolean() }).parse(req.body);
+    await tx(req, (db) => db.query('update listings set monitor = $2 where id = $1', [id(req), b.monitor]));
+    return b;
+  });
+  app.post('/api/listings/:id/check', W, (req) => checkListing(req.ws, id(req)));
+  app.post('/api/listing-changes/:id/:action', W, async (req) => {
+    const action = z.enum(['apply', 'dismiss']).parse((req.params as any).action);
+    await tx(req, (db) => resolveChange(db, req.ws, req.userId, id(req), action));
+    return { ok: true };
+  });
+
+  // ---------- reports ----------
+  app.get('/api/reports', W, (req) => tx(req, (db) => many(db, `select id, to_char(week_start, 'YYYY-MM-DD') as "weekStart", data, summary, created_at as "createdAt" from reports order by week_start desc limit 26`)));
+  app.post('/api/reports', W, (req) => {
+    const b = z.object({ weekStart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }).parse(req.body ?? {});
+    return generateReport(req.ws, b.weekStart);
+  });
+}

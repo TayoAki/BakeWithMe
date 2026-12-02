@@ -23,6 +23,8 @@ const PAGES: Record<string, { to: string; label: string }> = {
   today: { to: '/today', label: 'Today' }, listings: { to: '/listings', label: 'Listings' }, profile: { to: '/profile', label: 'Profile' },
   grid: { to: '/profile', label: 'Profile' }, calendar: { to: '/profile?view=calendar', label: 'Calendar' }, settings: { to: '/settings', label: 'Settings' },
   notifications: { to: '/notifications', label: 'Notifications' }, usage: { to: '/settings#usage', label: 'Usage' }, runs: { to: '/runs', label: 'Runs' },
+  inbox: { to: '/inbox', label: 'Inbox' }, messages: { to: '/inbox', label: 'Inbox' }, leads: { to: '/leads', label: 'Leads' }, pages: { to: '/leads?tab=pages', label: 'Buyer pages' },
+  reports: { to: '/reports', label: 'Reports' }, report: { to: '/reports', label: 'Reports' }, plan: { to: '/today', label: 'Today' },
   activity: { to: '/settings#activity', label: 'Activity' }, privacy: { to: '/settings#privacy', label: 'Privacy' },
 };
 const slotOf = (t: string): number | null => {
@@ -103,7 +105,13 @@ async function snapshot(db: Db) {
   const conn = await one(db, `select handle, state, can_publish from connections where state <> 'revoked' order by (state = 'active') desc, created_at limit 1`);
   const upcoming = await many(db, `select d.due_at, p.slot, r.listing_id from deliveries d join post_versions p on p.id = d.post_version_id join workflow_runs r on r.id = d.run_id where d.status = 'scheduled' order by d.due_at limit 10`);
   const w = await one(db, `select timezone, brand from workspaces limit 1`);
+  const inbox = await many(db, `select from_handle, kind, intent, body from inbox_items where status in ('new','drafted','failed') order by priority, received_at desc limit 8`);
+  const leads = await many(db, `select ld.name, ld.handle, ld.status, ld.source, ld.message, l.title from leads ld left join listings l on l.id = ld.listing_id where ld.status in ('new','contacted','qualified') order by ld.created_at desc limit 8`);
+  const pages = await many(db, `select title, kind, slug, published, views from pages order by created_at desc limit 8`);
   return {
+    inboxWaiting: inbox.map((i) => ({ from: i.from_handle, channel: i.kind === 'dm' ? 'message' : 'comment', about: i.intent, text: String(i.body).slice(0, 160) })),
+    openLeads: leads.map((x) => ({ name: x.name || x.handle, status: x.status, source: x.source, listing: x.title, message: String(x.message).slice(0, 120) })),
+    buyerPages: pages.map((p) => ({ title: p.title, kind: p.kind, link: `/p/${p.slug}`, published: p.published, views: p.views })),
     listings: listings.map((l) => ({ id: l.id, address: l.title, confirmed: l.status === 'verified', facts: l.facts, photos: l.photos, photosWithoutAltText: l.photos_without_alt_text, source: l.source_url })),
     launches: runs.slice(0, 20).map((r) => ({ listingId: r.listing_id, listing: r.listing_title, status: r.status, paused: r.paused, nextAction: r.next_action, postsPublished: r.published, nextPostAt: r.next_due })),
     scheduledPosts: upcoming.map((u) => ({ listingId: u.listing_id, post: u.slot, at: u.due_at })),
@@ -120,7 +128,7 @@ Intents:
 - "status": the agent asks what needs them or what is in progress across the workspace.
 - "pause", "resume", "cancel", "retry": about a launch. Set "listingId" if you can tell which.
 - "rewrite": change a drafted caption. Put the requested change in "instruction", the post number in "slot" if given.
-- "open": go to a page. "target" is one of today, listings, profile, calendar, settings, notifications, usage, runs, activity.
+- "open": go to a page. "target" is one of today, inbox, leads, pages, reports, listings, profile, calendar, settings, notifications, usage, runs, activity. Questions about Instagram messages or comments waiting, leads, buyer pages or the weekly report are an "answer" from the workspace data (inboxWaiting, openLeads, buyerPages), followed by the page to open as a suggestion. Replies to buyers are drafted in the Inbox and sent there by the agent; you do not send them from chat.
 - "usage", "notifications", "connect" (Instagram account), "help".
 - "unsupported": the agent wants something done that this workspace cannot do yet (sending messages to people, booking, contracts, money, anything on another service). Write a one or two sentence "reply" that says so plainly and, if it is a real task, that you have left it for them. A question you simply cannot answer from the data (the weather, general knowledge) is an "answer" saying you only know this workspace.
 Rules: never invent facts, prices, features, schools or neighborhood claims. Never describe the kind of person who should live in a home. If the data does not contain the answer, say so plainly. You cannot approve, publish or confirm a listing yourself; point to where the agent does it. No emoji. Plain sentences, no markdown.`;
@@ -195,7 +203,7 @@ async function act(ws: string, userId: string, threadId: string, intent: Intent,
       return { reply: intent.reply ?? 'I can\'t do that one yet. Right now I launch listings on Instagram: drafts, one approval, scheduled publishing and saved links. I\'ve left this for you to handle directly.', card: intent.query ? { type: 'manual', text: intent.query.slice(0, 200) } : null, runId: null };
     case 'open': {
       const page = PAGES[(intent.target ?? '').toLowerCase()];
-      if (!page) return { reply: 'I can open Today, Listings, Profile, Calendar, Runs, Notifications or Settings. Which one?', ...none };
+      if (!page) return { reply: 'I can open Today, Inbox, Leads, Buyer pages, Reports, Listings, Profile, Calendar, Runs, Notifications or Settings. Which one?', ...none };
       return { reply: `Opening ${page.label}.`, card: { type: 'link', to: page.to, label: `Open ${page.label}`, auto: true }, runId: null };
     }
     case 'connect':

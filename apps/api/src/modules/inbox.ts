@@ -1,0 +1,198 @@
+// Instagram messages and comments: bring them in, sort them, draft a reply, and send only what the agent approves
+// (or, when the agent has turned it on, simple factual answers).
+import { z } from 'zod';
+import { audit, emit, many, one, ownerPool, withWorkspace, type Db } from '../db.js';
+import { completeJson } from '../lib/ai.js';
+import { HttpError } from '../lib/http.js';
+import { clearNotifications, notify } from '../lib/notify.js';
+import { recordUsage } from '../lib/usage.js';
+import { inboxFor, type InboundItem } from '../providers/inbox.js';
+import { ProviderError, toProviderConnection } from '../providers/index.js';
+
+const INTENTS = ['showing', 'price', 'details', 'availability', 'praise', 'spam', 'other'] as const;
+type Intent = (typeof INTENTS)[number];
+interface Triage { intent: Intent; priority: number; simple: boolean; listingId: string | null; reply: string }
+interface ListingLite { id: string; title: string; facts: Record<string, any> }
+
+const money = (n: unknown) => (typeof n === 'number' ? `$${n.toLocaleString('en-US')}` : null);
+
+/** Sorting and a reply without a model: keyword rules and the listing's confirmed facts. */
+export function triageByRules(item: { kind: string; body: string; context: string | null }, listings: ListingLite[], agent: string): Triage {
+  const t = item.body.toLowerCase();
+  const about = listings.find((l) => l.title && (t.includes(l.title.toLowerCase()) || (item.context ?? '').toLowerCase().includes(l.title.toLowerCase()))) ?? (listings.length === 1 ? listings[0] : null);
+  const f = about?.facts ?? {};
+  const sign = agent ? ` ${agent}` : '';
+  if (/(follower|click my link|promo|crypto|giveaway|earn \$|dm me for)/.test(t)) return { intent: 'spam', priority: 3, simple: false, listingId: null, reply: '' };
+  if (/(tour|showing|see it|see the|(can|could|may) (we|i) (see|view|come)|visit|viewing|open house|walk ?through|appointment)/.test(t)) {
+    return { intent: 'showing', priority: 0, simple: false, listingId: about?.id ?? null, reply: `Thanks for reaching out! I'd be glad to set up a showing${about ? ` at ${about.title}` : ''}. What day and time work best for you, and what's the best number to reach you on?${sign ? ` –${sign}` : ''}` };
+  }
+  if (/(price|how much|asking|cost|\$)/.test(t)) {
+    const p = money(f.price);
+    return { intent: 'price', priority: 1, simple: Boolean(p), listingId: about?.id ?? null, reply: p ? `Thanks for asking! ${about!.title} is listed at ${p}. Happy to send more details or set up a showing.` : 'Thanks for asking! Which home are you looking at? I\'ll send the price and details right over.' };
+  }
+  if (/(available|still for sale|sold|under contract|pending)/.test(t)) {
+    return { intent: 'availability', priority: 1, simple: false, listingId: about?.id ?? null, reply: `Thanks for checking in${about ? ` about ${about.title}` : ''}! Let me confirm where it stands and get right back to you.` };
+  }
+  if (/(bed|bath|sq ?ft|square|garage|yard|hoa|school|parking|how big|how many)/.test(t)) {
+    const bits = [f.beds && `${f.beds} bed`, f.baths && `${f.baths} bath`, f.sqft && `${Number(f.sqft).toLocaleString('en-US')} sq ft`].filter(Boolean).join(', ');
+    return { intent: 'details', priority: 1, simple: false, listingId: about?.id ?? null, reply: bits ? `Great question! ${about!.title} has ${bits}. I can send the full details if you'd like.` : 'Great question! Let me check and get back to you with the details.' };
+  }
+  if (/(love|beautiful|gorgeous|stunning|congrat|amazing|wow|nice)/.test(t)) return { intent: 'praise', priority: 3, simple: true, listingId: about?.id ?? null, reply: 'Thank you so much! 🙏' };
+  return { intent: 'other', priority: 2, simple: false, listingId: about?.id ?? null, reply: 'Thanks for reaching out! How can I help?' };
+}
+
+const triageSchema = z.object({
+  intent: z.enum(INTENTS).catch('other'), priority: z.number().int().min(0).max(3).catch(2), simple: z.boolean().catch(false),
+  listingId: z.string().nullable().catch(null), reply: z.string().max(900).catch(''),
+});
+const SYSTEM = `You help a real estate agent answer Instagram messages and comments. Sort the message and write the reply the agent would send.
+Rules for the reply: friendly, brief (comments under 250 characters, messages under 500), written as the agent in first person, no hashtags, at most one emoji.
+State only facts found in the listing data. Never invent a price, availability, incentives or a showing time; when a fact is missing, say you will check and follow up.
+Never describe who a home or neighbourhood is suited to in terms of race, religion, national origin, family status, disability, sex or age, and do not steer.
+"intent": showing (wants to see a home), price, details (facts about a home), availability, praise, spam, other.
+"priority": 0 urgent (wants a showing, ready buyer), 1 a real question, 2 general, 3 no reply needed (praise, spam).
+"simple": true only when the reply is a thank-you or states facts taken directly from the listing data and commits the agent to nothing.
+"listingId": the id of the listing the message is about, or null. For spam, "reply" is an empty string.`;
+
+async function triage(ws: string, item: { kind: string; body: string; context: string | null; from_handle: string }, listings: ListingLite[], agent: string): Promise<Triage> {
+  const rules = triageByRules(item, listings, agent);
+  const r = await completeJson({
+    tier: 'fast', system: SYSTEM, task: 'Reply with {"intent":"...","priority":2,"simple":false,"listingId":null,"reply":"..."}.',
+    data: { channel: item.kind === 'dm' ? 'direct message' : 'public comment', from: item.from_handle, message: item.body, postCaption: item.context, agentName: agent, listings: listings.slice(0, 12) },
+    schema: triageSchema, maxTokens: 500,
+  });
+  if (!r) return rules;
+  await withWorkspace(ws, (db) => recordUsage(db, ws, { stage: 'inbox_triage', kind: `model_${r.tier}`, units: r.inTokens + r.outTokens, costUsd: r.costUsd }));
+  const d = r.data as Triage;
+  const listingId = d.listingId && listings.some((l) => l.id === d.listingId) ? d.listingId : rules.listingId;
+  // Anything that mentions money must match the listing's confirmed price, or the rule-based reply is used.
+  const prices = [...d.reply.matchAll(/\$\s?([\d,]+(?:\.\d+)?)\s*([kKmM])?/g)].map((m) => Number(m[1].replace(/,/g, '')) * (m[2] ? (/[kK]/.test(m[2]) ? 1e3 : 1e6) : 1));
+  const known = new Set(listings.map((l) => Number(l.facts.price)).filter(Boolean));
+  if (prices.some((p) => !known.has(p))) return { ...rules, intent: d.intent, priority: d.priority, listingId };
+  return { intent: d.intent, priority: d.priority, simple: d.simple && d.intent !== 'showing', listingId, reply: d.intent === 'spam' ? '' : d.reply.trim() || rules.reply };
+}
+
+async function context(db: Db) {
+  const w = await one(db, 'select brand, reply_mode from workspaces limit 1');
+  const listings = await many(db, `select l.id, l.title, r.facts from listings l join listing_revisions r on r.id = l.current_revision_id where l.status = 'verified' order by l.updated_at desc limit 12`);
+  return { agent: (w?.brand?.displayName as string) ?? '', mode: (w?.reply_mode as string) ?? 'draft', listings: listings.map((l) => ({ id: l.id, title: l.title, facts: { ...l.facts, description: String(l.facts.description ?? '').slice(0, 400) } })) as ListingLite[] };
+}
+
+/** Sorts one item and stores the suggested reply. A showing or price question also becomes a lead. */
+export async function draftReply(ws: string, itemId: string) {
+  const { item, ctx } = await withWorkspace(ws, async (db) => ({ item: await one(db, 'select * from inbox_items where id = $1', [itemId]), ctx: await context(db) }));
+  if (!item) throw new HttpError(404, 'Message not found.');
+  if (['replied', 'sending'].includes(item.status)) return item;
+  const t = await triage(ws, item, ctx.listings, ctx.agent);
+  const updated = await withWorkspace(ws, async (db) => {
+    const status = t.intent === 'spam' ? 'dismissed' : 'drafted';
+    const u = await one(db, `update inbox_items set intent = $2, priority = $3, simple = $4, listing_id = $5, draft_reply = $6, status = case when status in ('new','drafted','failed') then $7 else status end
+      where id = $1 returning *`, [itemId, t.intent, t.priority, t.simple, t.listingId, t.reply || null, status]);
+    if (['showing', 'price', 'availability'].includes(t.intent) && !(await one(db, 'select 1 from leads where inbox_item_id = $1', [itemId]))) {
+      const lead = await one(db, `insert into leads(workspace_id, source, listing_id, inbox_item_id, handle, name, message, follow_up_at) values ($1,$2,$3,$4,$5,$5,$6, now()) returning id`,
+        [ws, item.kind, t.listingId, itemId, item.from_handle, item.body.slice(0, 1000)]);
+      await emit(db, ws, 'lead.created', { leadId: lead.id });
+    }
+    if (t.priority <= 1) await notify(db, ws, { kind: 'inbox_reply', subjectType: 'inbox_item', subjectId: itemId, title: `@${item.from_handle || 'someone'} ${t.intent === 'showing' ? 'wants a showing' : 'asked a question'}`, body: item.body.slice(0, 140), link: `/inbox?item=${itemId}` });
+    await emit(db, ws, 'inbox.updated', { itemId });
+    return u;
+  });
+  if (ctx.mode === 'auto_simple' && t.simple && t.reply && updated.status === 'drafted') {
+    try { return await sendReply(ws, null, itemId, t.reply); } catch { /* left for the agent to send */ }
+  }
+  return updated;
+}
+
+/** Sends a reply to Instagram. The row is claimed first, so two clicks or two workers cannot send twice. */
+export async function sendReply(ws: string, userId: string | null, itemId: string, text: string) {
+  text = text.trim();
+  if (!text) throw new HttpError(400, 'Write a reply first.');
+  const claim = await withWorkspace(ws, async (db) => {
+    const item = await one(db, `update inbox_items set status = 'sending', last_error = null where id = $1 and status in ('new','drafted','failed') returning *`, [itemId]);
+    if (!item) throw new HttpError(409, 'This message was already answered or is being sent.');
+    const limit = item.kind === 'comment' ? 300 : 1000;
+    if (text.length > limit) throw new HttpError(422, `Keep ${item.kind === 'comment' ? 'comment replies' : 'messages'} under ${limit} characters.`);
+    const conn = await one(db, `select * from connections where id = $1 and state = 'active'`, [item.connection_id]);
+    if (!conn) throw new HttpError(409, 'Reconnect Instagram before replying.');
+    return { item, conn };
+  });
+  const adapter = inboxFor(claim.conn.provider);
+  try {
+    if (!adapter) throw new ProviderError('This connection cannot send replies.', 'definite', { permanent: true });
+    await adapter.reply(toProviderConnection(claim.conn), { kind: claim.item.kind, externalId: claim.item.external_id, externalRef: claim.item.external_ref }, text);
+  } catch (e: any) {
+    // An unknown outcome may have been delivered: it is not offered for an automatic resend.
+    const unknown = e instanceof ProviderError && e.outcome === 'unknown';
+    const message = unknown ? 'Instagram did not confirm this reply. Check the conversation on Instagram before sending again.' : String(e?.message ?? e).slice(0, 300);
+    await withWorkspace(ws, async (db) => {
+      await db.query(`update inbox_items set status = 'failed', last_error = $2 where id = $1`, [itemId, message]);
+      await emit(db, ws, 'inbox.updated', { itemId });
+    });
+    throw new HttpError(502, message);
+  }
+  return withWorkspace(ws, async (db) => {
+    const u = await one(db, `update inbox_items set status = 'replied', reply_text = $2, replied_at = now(), replied_by = $3, auto_replied = $4 where id = $1 returning *`, [itemId, text, userId, userId === null]);
+    await clearNotifications(db, itemId, ['inbox_reply']);
+    await audit(db, ws, userId ? { type: 'user', id: userId } : { type: 'system' }, 'inbox.replied', itemId, { kind: claim.item.kind, auto: userId === null });
+    await emit(db, ws, 'inbox.updated', { itemId });
+    return u;
+  });
+}
+
+export async function dismissItem(db: Db, ws: string, itemId: string) {
+  const u = await one(db, `update inbox_items set status = 'dismissed' where id = $1 and status in ('new','drafted','failed') returning id`, [itemId]);
+  if (!u) throw new HttpError(409, 'This message was already handled.');
+  await clearNotifications(db, itemId, ['inbox_reply']);
+  await emit(db, ws, 'inbox.updated', { itemId });
+}
+
+/** Brings in new items for one workspace and drafts replies for them. */
+export async function syncWorkspaceInbox(ws: string): Promise<{ added: number; available: boolean; reason?: string }> {
+  const conn = await withWorkspace(ws, (db) => one(db, `select * from connections where state = 'active' order by created_at limit 1`));
+  if (!conn) return { added: 0, available: false, reason: 'Connect Instagram first.' };
+  const adapter = inboxFor(conn.provider);
+  if (!adapter) return { added: 0, available: false, reason: 'This kind of connection cannot read messages yet.' };
+  const mode = (await withWorkspace(ws, (db) => one(db, 'select reply_mode from workspaces limit 1')))?.reply_mode;
+  if (mode === 'off') return { added: 0, available: true };
+  const last = await withWorkspace(ws, (db) => one(db, 'select max(received_at) as at from inbox_items where connection_id = $1', [conn.id]));
+  const since = last?.at ? new Date(new Date(last.at).getTime() - 60_000) : new Date(Date.now() - 7 * 86400_000);
+  let items: InboundItem[];
+  try {
+    items = await adapter.fetch(toProviderConnection(conn), since);
+  } catch (e: any) {
+    await withWorkspace(ws, (db) => db.query('update connections set can_inbox = false where id = $1', [conn.id]));
+    return { added: 0, available: false, reason: e instanceof ProviderError && (e.opts.reconnect || e.opts.permanent) ? 'Instagram has not granted access to messages and comments for this connection.' : 'Instagram could not be reached. It will be tried again shortly.' };
+  }
+  const fresh = await withWorkspace(ws, async (db) => {
+    if (!conn.can_inbox) await db.query('update connections set can_inbox = true where id = $1', [conn.id]);
+    const ids: string[] = [];
+    for (const i of items.slice(0, 50)) {
+      const r = await one(db, `insert into inbox_items(workspace_id, connection_id, kind, external_id, external_ref, from_handle, body, context, received_at)
+        values ($1,$2,$3,$4,$5,$6,$7,$8,$9) on conflict (workspace_id, kind, external_id) do nothing returning id`,
+        [ws, conn.id, i.kind, i.externalId, i.externalRef, i.fromHandle.slice(0, 60), i.body.slice(0, 2000), i.context, i.receivedAt]);
+      if (r) ids.push(r.id);
+    }
+    return ids;
+  });
+  for (const id of fresh) { try { await draftReply(ws, id); } catch { /* stays new; the agent can still answer by hand */ } }
+  return { added: fresh.length, available: true };
+}
+
+/** Cron: every workspace with an active connection. One failing workspace does not stop the rest. */
+export async function syncAllInboxes() {
+  const rows = await many(ownerPool, `select distinct c.workspace_id from connections c join workspaces w on w.id = c.workspace_id
+    where c.state = 'active' and c.provider in ('sandbox','composio') and w.reply_mode <> 'off' and not w.kill_switch`);
+  for (const r of rows) { try { await syncWorkspaceInbox(r.workspace_id); } catch (e) { console.warn(JSON.stringify({ level: 'warn', kind: 'inbox_sync_failed', workspaceId: r.workspace_id, error: String((e as Error)?.message ?? e).slice(0, 200) })); } }
+}
+
+export async function listInbox(db: Db, filter: 'open' | 'done' | 'all') {
+  const where = filter === 'open' ? `i.status in ('new','drafted','failed','sending')` : filter === 'done' ? `i.status in ('replied','dismissed')` : 'true';
+  const items = await many(db, `select i.id, i.kind, i.from_handle as "from", i.body, i.context, i.received_at as "receivedAt", i.intent, i.priority, i.simple, i.status,
+      i.draft_reply as "draftReply", i.reply_text as "replyText", i.replied_at as "repliedAt", i.auto_replied as "autoReplied", i.last_error as "lastError",
+      i.listing_id as "listingId", l.title as "listingTitle", (select ld.id from leads ld where ld.inbox_item_id = i.id limit 1) as "leadId"
+    from inbox_items i left join listings l on l.id = i.listing_id where ${where} order by (i.status in ('replied','dismissed')), i.priority, i.received_at desc limit 100`);
+  const conn = await one(db, `select handle, provider, can_inbox from connections where state = 'active' order by created_at limit 1`);
+  const w = await one(db, 'select reply_mode from workspaces limit 1');
+  const counts = await one(db, `select count(*) filter (where status in ('new','drafted','failed'))::int as open, count(*) filter (where status = 'replied')::int as replied from inbox_items`);
+  return { items, counts, replyMode: w.reply_mode, connection: conn ? { handle: conn.handle, simulated: conn.provider === 'sandbox', canInbox: conn.can_inbox || conn.provider === 'sandbox' } : null };
+}

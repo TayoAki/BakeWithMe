@@ -6,6 +6,8 @@ import { enqueue, many, ownerPool, withWorkspace } from './db.js';
 import { alert } from './lib/alerts.js';
 import { deliver, reconcile } from './modules/delivery.js';
 import { advanceRun } from './modules/runs.js';
+import { syncAllInboxes } from './modules/inbox.js';
+import { runRecurring, watchListings, weeklyReports } from './modules/routines.js';
 
 type P = { workspaceId: string; runId?: string; deliveryId?: string };
 
@@ -67,10 +69,14 @@ export const taskList: TaskList = {
   reconcile: async (p) => { const { workspaceId, deliveryId } = p as P; await reconcile(workspaceId, deliveryId!); },
   sweep: async () => { await sweep(); },
   digest: async () => { await digest(); },
+  inbox_sync: async () => { await syncAllInboxes(); },
+  recurring: async () => { await runRecurring(); },
+  listing_watch: async () => { await watchListings(); },
+  weekly_report: async () => { await weeklyReports(); },
 };
 
 export function startWorker(): Promise<Runner> {
-  return run({ connectionString: config.ownerUrl, concurrency: 4, noHandleSignals: false, pollInterval: 1000, taskList, crontab: '* * * * * sweep\n0 * * * * digest' });
+  return run({ connectionString: config.ownerUrl, concurrency: 4, noHandleSignals: false, pollInterval: 1000, taskList, crontab: '* * * * * sweep\n0 * * * * digest\n*/5 * * * * inbox_sync\n*/15 * * * * recurring\n20 * * * * listing_watch\n5 * * * * weekly_report' });
 }
 
 if (process.argv[1]?.endsWith('worker.ts')) {

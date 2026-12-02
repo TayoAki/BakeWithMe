@@ -18,7 +18,8 @@ const [cmd, ...args] = process.argv.slice(2);
 const need = (v: string | undefined, what: string) => { if (!v) { console.error(`Missing ${what}.`); process.exit(2); } return v; };
 
 export const TENANT_TABLES = ['members', 'workflow_policies', 'connections', 'threads', 'messages', 'listings', 'listing_revisions', 'assets', 'workflow_runs', 'step_runs',
-  'campaigns', 'post_versions', 'approvals', 'deliveries', 'notifications', 'usage_entries', 'privacy_requests', 'migration_batches', 'audit_events'];
+  'campaigns', 'post_versions', 'approvals', 'deliveries', 'notifications', 'usage_entries', 'privacy_requests', 'migration_batches', 'audit_events',
+  'content_presets', 'inbox_items', 'pages', 'leads', 'recurring_plans', 'listing_changes', 'reports'];
 
 export async function exportWorkspace(workspaceId: string, requestId: string) {
   const dir = resolve(config.dataDir, 'exports', requestId);

@@ -24,6 +24,7 @@ import { adapterFor, toProviderConnection } from './providers/index.js';
 import { authorizeUrl, exchangeCode } from './providers/instagram.js';
 import { accountStatus, composioAdapter, composioEnabled, packToken, removeAccount, startLink } from './providers/composio.js';
 import { decryptToken } from './lib/crypto.js';
+import { registerGrowthRoutes } from './growthRoutes.js';
 
 declare module 'fastify' { interface FastifyRequest { userId: string; ws: string; role: string } }
 
@@ -548,6 +549,7 @@ export async function buildServer() {
     const esc = (s: string) => s.replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]!));
     return reply.type('text/html').send(`<!doctype html><meta charset="utf-8"><title>Sandbox post</title><body style="font:16px system-ui;max-width:480px;margin:40px auto;padding:0 16px"><p><b>Simulated Instagram post</b> on ${esc(m.account_id)}<br><small>${new Date(m.published_at).toISOString()}</small></p><p style="white-space:pre-wrap">${esc(m.caption ?? '')}</p></body>`);
   });
+  registerGrowthRoutes(app, { W, tx, id });
   app.get('/health', async () => ({ ok: true }));
   // The embedded design editor (Forme) is served from this origin, with its fonts and art at /art.
   const forme = resolve(ROOT, 'apps/forme/dist');
