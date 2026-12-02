@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { NavLink } from 'react-router-dom';
+import { Link, NavLink } from 'react-router-dom';
 import { api } from '../../api';
 import { useAction, useAnnounce } from '../../hooks';
 import { ErrorNote, Icon } from '../../ui';
@@ -80,6 +80,7 @@ export function TouchPanel({ touch, contact, emailConfigured, onChanged, extra }
         )}
       </div>
       <p className="muted icon-line small"><Icon name="inbox" size={18} />Email{contact.email ? ` to ${contact.email}` : ''}{!emailConfigured && contact.email ? ' · opens in your mail app' : ''}</p>
+      {!emailConfigured && contact.email && <p className="muted small"><Link to="/settings#email">Connect your Gmail or Outlook</Link> to send this from your own address without leaving the app.</p>}
       {!contact.email && <p className="note note-amber">{contact.name} has no email address. Add one, or log a call instead.</p>}
       <ErrorNote error={act.error} />
       <div className="touch-actions">

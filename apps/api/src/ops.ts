@@ -20,7 +20,7 @@ const need = (v: string | undefined, what: string) => { if (!v) { console.error(
 export const TENANT_TABLES = ['members', 'workflow_policies', 'connections', 'threads', 'messages', 'listings', 'listing_revisions', 'assets', 'workflow_runs', 'step_runs',
   'campaigns', 'post_versions', 'approvals', 'deliveries', 'notifications', 'usage_entries', 'privacy_requests', 'migration_batches', 'audit_events',
   'content_presets', 'inbox_items', 'pages', 'leads', 'recurring_plans', 'listing_changes', 'reports',
-  'auto_templates', 'sequences', 'contacts', 'touches', 'showings', 'transactions', 'transaction_tasks', 'documents', 'seller_packs'];
+  'auto_templates', 'sequences', 'contacts', 'touches', 'showings', 'transactions', 'transaction_tasks', 'documents', 'seller_packs', 'mailboxes'];
 
 export async function exportWorkspace(workspaceId: string, requestId: string) {
   const dir = resolve(config.dataDir, 'exports', requestId);

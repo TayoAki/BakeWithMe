@@ -16,6 +16,7 @@ async function http(method: 'GET' | 'POST' | 'DELETE', path: string, body?: unkn
   });
   return { status: res.status, json: await res.json().catch(() => ({})) };
 }
+export const composioHttp = http;
 const errText = (j: any) => String(j?.error?.message ?? j?.error ?? j?.message ?? 'Composio request failed');
 
 // ---------- account linking ----------

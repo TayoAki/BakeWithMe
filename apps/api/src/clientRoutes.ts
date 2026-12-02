@@ -7,6 +7,12 @@ import { HttpError } from './lib/http.js';
 import { storage } from './lib/storage.js';
 import { addPastClient, contactActivity, createContact, deleteContact, draftTouch, listContacts, listPostClose, resolveTouch, saveTouch, sendTouch, updateContact } from './modules/crm.js';
 import { addComp, addDocument, clientOverview, createPack, createShowing, createTransaction, deleteDocument, deleteTask, getPack, getTransaction, listPacks, listShowings, listTransactions, publicItinerary, readDocument, removeComp, renderPack, saveTask, updatePack, updateShowing, updateTransaction, writePlan } from './modules/deals.js';
+import { MAIL_PROVIDERS, disconnectMailbox, finishMailboxLink, getMailbox, startMailboxLink } from './providers/mailbox.js';
+import { composioEnabled } from './providers/composio.js';
+import { emailEnabled } from './lib/email.js';
+import { sign, verifySig } from './lib/crypto.js';
+import { config } from './config.js';
+import { appPool, one, withWorkspace } from './db.js';
 import { TITLES, acceptInvite, cancelInvite, inviteMember, listTeam, requirePerm, updateMember } from './modules/team.js';
 
 interface Helpers {
@@ -100,6 +106,42 @@ export function registerClientRoutes(app: FastifyInstance, { W, A, tx, id }: Hel
     return reply.type('text/html').header('cache-control', 'no-store').header('content-security-policy', "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'self'")
       .send(renderPack(p, photo ? `/api/assets/${photo}/image?ws=${req.ws}` : null));
   });
+
+  // ---------- the member's own mailbox ----------
+  app.get('/api/mailbox', W, (req) => tx(req, async (db) => ({ available: composioEnabled(), fallback: emailEnabled(), mailbox: (await getMailbox(db, req.userId)) ?? null })));
+  app.get('/api/mailbox/start', W, async (req) => {
+    if (!composioEnabled()) throw new HttpError(503, 'Email connections are not set up on this server yet.');
+    const provider = z.enum(MAIL_PROVIDERS).parse((req.query as any).provider);
+    const state = `${req.ws}.${req.userId}.${provider}.${Date.now() + 900_000}`;
+    let link;
+    try { link = await startMailboxLink(req.ws, req.userId, provider, `${config.publicBaseUrl}/api/mailbox/callback?state=${state}.${sign(`mailbox:${state}`)}`); }
+    catch (e) { app.log.error(e); throw new HttpError(502, 'Could not start the email connection. Try again in a moment.'); }
+    await tx(req, (db) => db.query(`insert into idempotency_keys(workspace_id, key, response) values ($1,$2,$3) on conflict (workspace_id, key) do update set response = excluded.response, created_at = now()`,
+      [req.ws, `mailbox-link:${req.userId}`, JSON.stringify({ ca: link.connectedAccountId })]));
+    return { url: link.redirectUrl };
+  });
+  app.get('/api/mailbox/callback', async (req, reply) => {
+    const q = req.query as Record<string, string>;
+    const parts = (q.state ?? '').split('.');
+    const sig = parts.pop() ?? '', state = parts.join('.');
+    const [ws, userId, provider, exp] = parts;
+    const back = (m?: string) => reply.redirect(`${config.webOrigin}/settings?${m ? `email_error=${encodeURIComponent(m)}` : 'email_connected=1'}#email`);
+    if (!verifySig(`mailbox:${state}`, sig) || Number(exp) < Date.now()) return back('The connection request expired. Try again.');
+    if (!(await one(appPool, 'select is_member($1,$2) as role', [userId, ws]))?.role) return back('Workspace not found.');
+    if (q.status && q.status !== 'success') return back('Access to the mailbox was not granted.');
+    try {
+      await withWorkspace(ws, async (db) => {
+        // The account must be the one this member's own attempt created, not whatever the callback names.
+        const attempt = await one(db, 'select response from idempotency_keys where key = $1', [`mailbox-link:${userId}`]);
+        if (!attempt || (q.connected_account_id && attempt.response.ca !== q.connected_account_id)) throw new HttpError(400, 'That connection does not match the request you started. Try again.');
+        const u = await one(appPool, 'select email from users where id = $1', [userId]);
+        await finishMailboxLink(db, ws, userId, z.enum(MAIL_PROVIDERS).parse(provider), attempt.response.ca, u.email);
+        await db.query('delete from idempotency_keys where key = $1', [`mailbox-link:${userId}`]);
+      });
+    } catch (e: any) { return back(e instanceof HttpError ? e.message : 'Could not connect the mailbox.'); }
+    return back();
+  });
+  app.delete('/api/mailbox', W, async (req) => { await tx(req, (db) => disconnectMailbox(db, req.userId)); return { ok: true }; });
 
   // ---------- team ----------
   app.get('/api/team', W, (req) => tx(req, (db) => listTeam(db, req.userId)));

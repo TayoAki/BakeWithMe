@@ -5,6 +5,7 @@ import { config } from '../config.js';
 import { randomToken, sha256 } from '../lib/crypto.js';
 import { emailEnabled, sendEmail } from '../lib/email.js';
 import { HttpError } from '../lib/http.js';
+import { getMailbox, sendFromMailbox } from '../providers/mailbox.js';
 
 export const TITLES = ['broker_admin', 'team_lead', 'agent', 'coordinator', 'marketing'] as const;
 export type Title = (typeof TITLES)[number];
@@ -45,7 +46,7 @@ export async function listTeam(db: Db, userId: string) {
   return {
     me: { id: userId, canManage: me.perms.manage_team }, titles: TITLES.map((t) => ({ id: t, label: TITLE_LABEL[t], defaults: DEFAULTS[t] })), perms: PERMS.map((p) => ({ id: p, label: PERM_LABEL[p] })),
     members: rows.map((m) => ({ id: m.id, name: m.name, email: me.perms.manage_team || m.id === userId ? m.email : null, owner: m.role === 'owner', title: m.title, titleLabel: TITLE_LABEL[m.title as Title], access: m.role === 'owner' ? 'all' : m.access, status: m.status, perms: resolve(m), joinedAt: m.joinedAt })),
-    invites, emailConfigured: emailEnabled(),
+    invites, emailConfigured: emailEnabled() || (await getMailbox(db, userId))?.state === 'active',
   };
 }
 /** Names for "owner" pickers. Everyone in the workspace can see who is on the team. */
@@ -63,7 +64,10 @@ export async function inviteMember(db: Db, ws: string, userId: string, input: { 
   const who = await one(appPool, 'select name, email from users where id = $1', [userId]);
   const link = `${config.publicBaseUrl}/invite/${token}`;
   let emailed = false;
-  try { emailed = await sendEmail({ to: email, subject: `${who.name} invited you to ${w.name} on RealtorOS`, replyTo: who.email, text: `${who.name} invited you to join ${w.name} as ${TITLE_LABEL[input.title]}.\n\nOpen this link and sign in or create an account with this email address (${email}):\n${link}\n\nThe link works for 7 days.` }); } catch { /* the link is shown to the inviter instead */ }
+  const text = `${who.name} invited you to join ${w.name} as ${TITLE_LABEL[input.title]}.\n\nOpen this link and sign in or create an account with this email address (${email}):\n${link}\n\nThe link works for 7 days.`;
+  const subject = `${who.name} invited you to ${w.name} on RealtorOS`;
+  // Sent after this transaction's work is decided; a failure leaves the link for the inviter to pass on.
+  try { emailed = (await sendFromMailbox(ws, userId, { to: email, subject, text })).sent || (await sendEmail({ to: email, subject, replyTo: who.email, text })); } catch { /* the link is shown to the inviter instead */ }
   await audit(db, ws, { type: 'user', id: userId }, 'member.invited', inv.id, { title: input.title });
   return { id: inv.id as string, link, emailed };
 }

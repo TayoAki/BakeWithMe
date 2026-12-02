@@ -6,6 +6,7 @@ import { completeJson } from '../lib/ai.js';
 import { emailEnabled, sendEmail } from '../lib/email.js';
 import { HttpError } from '../lib/http.js';
 import { recordUsage } from '../lib/usage.js';
+import { getMailbox, sendFromMailbox } from '../providers/mailbox.js';
 import { coverUrls } from './routines.js';
 import { memberOf, teamNames, type Me } from './team.js';
 
@@ -99,7 +100,7 @@ export async function listContacts(db: Db, ws: string, userId: string) {
   const covers = await coverUrls(db, rows.map((r) => r.listingId));
   const leads = await many(db, `select ld.id, coalesce(nullif(ld.name, ''), ld.email, ld.handle) as name, ld.email, ld.phone, ld.listing_id as "listingId" from leads ld
     where ld.status in ('new','contacted','qualified') and not exists (select 1 from contacts c where c.lead_id = ld.id) order by ld.created_at desc limit 50`);
-  return { contacts: rows.map((r) => ({ ...r, cover: covers.get(r.listingId) ?? null })), sequences, owners: await teamNames(db), leads, emailConfigured: emailEnabled(), canManage: me.perms.manage_contacts, meId: userId };
+  return { contacts: rows.map((r) => ({ ...r, cover: covers.get(r.listingId) ?? null })), sequences, owners: await teamNames(db), leads, emailConfigured: emailEnabled() || (await getMailbox(db, userId))?.state === 'active', canManage: me.perms.manage_contacts, meId: userId };
 }
 
 export async function contactActivity(db: Db, contactId: string) {
@@ -175,7 +176,8 @@ export async function sendTouch(ws: string, userId: string, touchId: string) {
   let emailed = false;
   try {
     if (!c.email) throw new HttpError(422, `${c.name} has no email address. Add one, or log a call instead.`);
-    emailed = await sendEmail({ to: c.email, subject: t.subject, text: t.body, replyTo: user.email, fromName: user.name });
+    // The agent's own mailbox comes first; the shared sender is the fallback.
+    emailed = (await sendFromMailbox(ws, userId, { to: c.email, subject: t.subject, text: t.body })).sent || (await sendEmail({ to: c.email, subject: t.subject, text: t.body, replyTo: user.email, fromName: user.name }));
   } catch (e) {
     await withWorkspace(ws, (db) => db.query(`update touches set status = 'draft' where id = $1`, [touchId]));
     throw e instanceof HttpError ? e : new HttpError(502, String((e as Error)?.message ?? e));
@@ -233,5 +235,5 @@ export async function listPostClose(db: Db, userId: string) {
     from contacts c left join users u on u.id = c.owner_user_id where c.stage = 'past_client' and ($1::uuid is null or c.owner_user_id = $1) order by c.closed_on desc nulls last limit 200`, [mine(me)]);
   const covers = await coverUrls(db, clients.map((c) => c.listingId));
   const others = await many(db, `select id, name from contacts c where c.stage <> 'past_client' and ($1::uuid is null or c.owner_user_id = $1) order by name limit 100`, [mine(me)]);
-  return { clients: clients.map((c) => ({ ...c, cover: covers.get(c.listingId) ?? null })), carePlan: CARE_PLAN, contacts: others, emailConfigured: emailEnabled(), canManage: me.perms.manage_contacts };
+  return { clients: clients.map((c) => ({ ...c, cover: covers.get(c.listingId) ?? null })), carePlan: CARE_PLAN, contacts: others, emailConfigured: emailEnabled() || (await getMailbox(db, userId))?.state === 'active', canManage: me.perms.manage_contacts };
 }

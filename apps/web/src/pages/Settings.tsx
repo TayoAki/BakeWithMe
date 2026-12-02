@@ -332,8 +332,37 @@ function AccountCard() {
   );
 }
 
+interface MailboxInfo { available: boolean; fallback: boolean; mailbox: { provider: 'gmail' | 'outlook'; address: string; state: string } | null }
+/** The signed-in member's own mailbox. Follow-ups and invitations they approve are sent from it. */
+function EmailCard() {
+  const q = useQuery<MailboxInfo>('/api/mailbox');
+  const [params, setParams] = useSearchParams();
+  const act = useAction();
+  const announce = useAnnounce();
+  const connect = (provider: string) => void act.run(provider, async () => { const r = await api<{ url: string }>(`/api/mailbox/start?provider=${provider}`); window.location.assign(r.url); });
+  const drop = () => { if (window.confirm('Disconnect your email? Follow-ups will open in your mail app instead.')) void act.run('drop', async () => { await api('/api/mailbox', { method: 'DELETE' }); announce('Email disconnected.'); await q.reload(); }); };
+  const d = q.data, box = d?.mailbox;
+  return (
+    <section className="card stack" aria-labelledby="email-title">
+      <div><h2 id="email-title">Your email</h2><p className="muted">Connect your own mailbox and the follow-ups and invitations you approve are sent from your address. Replies come straight back to you and each message is in your Sent folder. Nothing is sent without your approval, and your inbox is not read.</p></div>
+      {params.get('email_connected') && <p className="note note-green" role="status"><span>Your email is connected.</span><button type="button" className="btn btn-small" onClick={() => setParams({})}>Dismiss</button></p>}
+      {params.get('email_error') && <p className="note note-red" role="alert"><span>{params.get('email_error')}</span><button type="button" className="btn btn-small" onClick={() => setParams({})}>Dismiss</button></p>}
+      {!d ? <span className="sk sk-block" /> : box ? (
+        <div className="conn"><div className="conn-main"><p className="conn-handle">{box.address} <Chip tone={box.state === 'active' ? 'green' : 'red'} label={box.state === 'active' ? 'Connected' : 'Needs reconnect'} /></p><p className="muted small">{box.provider === 'gmail' ? 'Gmail' : 'Outlook'} · used only by you</p></div>
+          <div className="row wrap">{box.state !== 'active' && <button type="button" className="btn btn-small btn-primary" disabled={!!act.busy} onClick={() => connect(box.provider)}>Reconnect</button>}<button type="button" className="btn btn-small" disabled={!!act.busy} onClick={drop}>Disconnect</button></div></div>
+      ) : !d.available ? <p className="note note-amber">Email connections are not set up on this server yet. Approved messages open in your own mail app.</p> : (
+        <>
+          <p className="muted">{d.fallback ? 'Until you connect one, messages are sent from the workspace address with replies directed to you.' : 'Until you connect one, approved messages open in your own mail app for you to send.'}</p>
+          <div className="row wrap"><button type="button" className="btn btn-primary" disabled={!!act.busy} onClick={() => connect('gmail')}>{act.busy === 'gmail' ? 'Opening Google…' : 'Connect Gmail'}</button><button type="button" className="btn" disabled={!!act.busy} onClick={() => connect('outlook')}>{act.busy === 'outlook' ? 'Opening Microsoft…' : 'Connect Outlook'}</button></div>
+        </>
+      )}
+      <ErrorNote error={act.error} />
+    </section>
+  );
+}
+
 const SECTIONS = [
-  { id: 'workspace', label: 'Workspace' }, { id: 'instagram', label: 'Instagram' }, { id: 'publishing', label: 'Publishing' },
+  { id: 'workspace', label: 'Workspace' }, { id: 'instagram', label: 'Instagram' }, { id: 'email', label: 'Email' }, { id: 'publishing', label: 'Publishing' },
   { id: 'notifications', label: 'Notifications' }, { id: 'usage', label: 'Usage' }, { id: 'privacy', label: 'Privacy' }, { id: 'style', label: 'Content style' }, { id: 'activity', label: 'Activity' }, { id: 'account', label: 'Account' },
 ];
 
@@ -341,7 +370,7 @@ export function SettingsPage() {
   const q = useQuery<WorkspaceSettings>('/api/workspace');
   const { hash, search } = useLocation();
   const navigate = useNavigate();
-  const section = SECTIONS.find((x) => x.id === hash.slice(1))?.id ?? (/connect_error|connected/.test(search) ? 'instagram' : 'workspace');
+  const section = SECTIONS.find((x) => x.id === hash.slice(1))?.id ?? (/email_/.test(search) ? 'email' : /connect_error|connected/.test(search) ? 'instagram' : 'workspace');
   return (
     <div className="page">
       <PageHeader title="Settings" />
@@ -356,6 +385,7 @@ export function SettingsPage() {
           {section === 'notifications' && <NotificationsCard s={s} reload={q.reload} />}
           {section === 'usage' && <UsageCard />}
           {section === 'privacy' && <PrivacyCard />}
+          {section === 'email' && <EmailCard />}
           {section === 'style' && <StyleCard />}
           {section === 'activity' && <ActivityCard />}
           {section === 'account' && <AccountCard />}
