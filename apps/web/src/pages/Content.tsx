@@ -2,7 +2,8 @@ import { useEffect, useId, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, type ListingRow, type RunSummary } from '../api';
 import { useAction, useAnnounce, useQuery, useSession } from '../hooks';
-import { Chip, Empty, ErrorNote, Handle, Icon, PageHeader, PageState, Tabs, Thumb, fmtInstant, hourLabel } from '../ui';
+import { Chip, Empty, ErrorNote, Handle, Icon, PageHeader, PageState, Tabs, Thumb, fmtInstant, fmtLocal, hourLabel } from '../ui';
+import { fmtN, KIND_LABEL, StatsRow, type PostStats, type StatTotals } from '../Stats';
 import { runNext } from './Run';
 
 interface Series { id: string; name: string; cadence: 'weekly' | 'biweekly' | 'monthly'; weekday: number; hour: number; active: boolean; leadDays: number; nextRunAt: string; lastRunId: string | null; listingId: string; listingTitle: string; cover: string | null }
@@ -103,7 +104,7 @@ function Posts() {
   const q = useQuery<RunSummary[]>('/api/runs', ['run.updated', 'delivery.updated']);
   return (
     <PageState q={q}>{(runs) => runs.length === 0 ? (
-      <Empty title="No posts yet"><p className="muted">Launch a listing and Shebly drafts three posts for you to review.</p><div className="row center"><Link className="btn btn-primary" to="/listings">Choose a listing</Link></div></Empty>
+      <Empty title="No posts yet"><p className="muted">Launch a listing and Shebly drafts three posts and a story for you to review.</p><div className="row center"><Link className="btn btn-primary" to="/listings">Choose a listing</Link></div></Empty>
     ) : (
       <ul className="card list">
         {runs.filter((r) => r.status !== 'cancelled').map((r) => {
@@ -111,7 +112,7 @@ function Posts() {
           return (
             <li key={r.id} className="run-row runs-row">
               <Thumb src={r.cover} size="m" />
-              <div className="run-row-main"><Link to={`/runs/${r.id}`} className="run-row-title">{r.listing_title ?? 'Listing'}</Link><p className="muted">{next.text}</p><p className="muted small">{r.published} of 3 published · Updated {fmtInstant(r.updated_at, zone)}</p></div>
+              <div className="run-row-main"><Link to={`/runs/${r.id}`} className="run-row-title">{r.listing_title ?? 'Listing'}</Link><p className="muted">{next.text}</p><p className="muted small">{r.published} of {r.total || 4} published · Updated {fmtInstant(r.updated_at, zone)}</p></div>
               <div className="run-row-side"><Chip status={r.paused && !['completed', 'cancelled'].includes(r.status) ? 'paused' : r.status} />{r.status === 'needs_review' && <Link className="btn btn-small" to={`/runs/${r.id}/review`}>Review</Link>}</div>
             </li>
           );
@@ -121,21 +122,75 @@ function Posts() {
   );
 }
 
+interface Published {
+  posts: { id: string; runId: string; permalink: string | null; publishedAt: string; publishedLocal: string; stats: PostStats | null; statsAt: string | null; kind: string; caption: string; listingTitle: string; media: string | null }[];
+  last7: StatTotals; last30: StatTotals; connection: { handle: string; canInsights: boolean } | null;
+}
+function Performance() {
+  const q = useQuery<Published>('/api/content/published', ['stats.updated', 'delivery.updated']);
+  const act = useAction();
+  const announce = useAnnounce();
+  const [span, setSpan] = useState<'last7' | 'last30'>('last30');
+  const refresh = () => void act.run('refresh', async () => { const r = await api<{ updated: number }>('/api/stats/refresh', { body: {} }); announce(r.updated ? `Updated ${r.updated} ${r.updated === 1 ? 'post' : 'posts'}.` : 'Numbers are already up to date.'); await q.reload(); });
+  return (
+    <PageState q={q}>{(d) => d.posts.length === 0 ? (
+      <Empty title="Nothing is published yet"><p className="muted">Once a post goes live, its views, reach, likes, comments, saves and shares appear here within the hour.</p><div className="row center"><Link className="btn btn-primary" to="/listings">Choose a listing</Link></div></Empty>
+    ) : (() => {
+      const t = d[span], full = !(t.partial && !t.reach);
+      return (
+        <div className="stack-l">
+          <div className="row-between wrap">
+            <div className="segmented" role="group" aria-label="Period">
+              <button type="button" aria-pressed={span === 'last7'} onClick={() => setSpan('last7')}>Last 7 days</button>
+              <button type="button" aria-pressed={span === 'last30'} onClick={() => setSpan('last30')}>Last 30 days</button>
+            </div>
+            <button type="button" className="btn" disabled={!!act.busy} onClick={refresh}><Icon name="refresh" size={18} />{act.busy ? 'Reading Instagram…' : 'Refresh numbers'}</button>
+          </div>
+          <ErrorNote error={act.error} />
+          {d.connection && !d.connection.canInsights && <p className="note note-amber"><span>This connection can read likes and comments only. Reach, views, saves and shares need the insights permission.</span><Link className="btn btn-small" to="/settings#instagram">Reconnect Instagram</Link></p>}
+          <dl className="card eng-grid eng-grid-card" aria-label={`Totals for the ${span === 'last7' ? 'last 7' : 'last 30'} days`}>
+            <div><dt>Posts measured</dt><dd>{t.measured}</dd></div>
+            {full && <div><dt>Accounts reached</dt><dd>{fmtN(t.reach)}</dd></div>}
+            {full && <div><dt>Views</dt><dd>{fmtN(t.views)}</dd></div>}
+            <div><dt>Likes</dt><dd>{fmtN(t.likes)}</dd></div>
+            <div><dt>Comments</dt><dd>{fmtN(t.comments)}</dd></div>
+            {full && <div><dt>Saves</dt><dd>{fmtN(t.saves)}</dd></div>}
+            {full && <div><dt>Shares</dt><dd>{fmtN(t.shares)}</dd></div>}
+          </dl>
+          <ul className="card list perf-list">
+            {d.posts.map((p) => (
+              <li key={p.id} className="perf-row">
+                <span className={`perf-thumb ${p.kind === 'story' || p.kind === 'reel' ? 'is-tall' : ''}`}>{p.media ? (p.kind === 'reel' ? <video src={p.media} muted playsInline preload="metadata" /> : <img src={p.media} alt="" loading="lazy" />) : <Icon name="review" size={22} />}</span>
+                <div className="perf-main">
+                  <p><Link to={`/runs/${p.runId}`} className="run-row-title">{p.listingTitle}</Link> <span className="pill">{KIND_LABEL[p.kind] ?? 'Post'}</span></p>
+                  <p className="muted small">Published {fmtLocal(p.publishedLocal)}{p.permalink && <> · <a href={p.permalink} target="_blank" rel="noreferrer">View on Instagram<span className="sr-only"> (opens in a new tab)</span></a></>}</p>
+                  {p.stats ? <StatsRow stats={p.stats} /> : <p className="muted small">{p.kind === 'story' && Date.now() - new Date(p.publishedAt).getTime() > 86400_000 ? 'Instagram keeps story numbers for 24 hours; none were captured for this one.' : 'Numbers appear within the hour.'}</p>}
+                </div>
+              </li>
+            ))}
+          </ul>
+          <p className="muted small">Numbers come from Instagram and can lag by an hour or more. New posts are read hourly for two days, then daily for 30 days. Posts made outside RealtorOS are not included.</p>
+        </div>
+      );
+    })()}</PageState>
+  );
+}
+
 export function ContentPage() {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
-  const tab = params.get('tab') === 'recurring' ? 'recurring' : 'posts';
+  const tab = params.get('tab') === 'recurring' ? 'recurring' : params.get('tab') === 'performance' ? 'performance' : 'posts';
   const [adding, setAdding] = useState(false);
   const handle = useQuery<SeriesList>('/api/recurring').data?.handle;
   return (
     <div className="page page-xl">
-      <PageHeader title={tab === 'recurring' ? 'Recurring content' : 'Content'} actions={tab === 'recurring' ? <button type="button" className="btn btn-primary btn-large" onClick={() => setAdding(true)}><Icon name="plus" size={18} />New series</button> : <Link className="btn" to="/runs">All runs</Link>}>
-        <p className="muted lead-line">{tab === 'recurring' ? 'Plan the series your audience sees regularly.' : 'Every post Shebly has drafted, scheduled or published.'}</p>
+      <PageHeader title={tab === 'recurring' ? 'Recurring content' : tab === 'performance' ? 'Performance' : 'Content'} actions={tab === 'recurring' ? <button type="button" className="btn btn-primary btn-large" onClick={() => setAdding(true)}><Icon name="plus" size={18} />New series</button> : <Link className="btn" to="/runs">All runs</Link>}>
+        <p className="muted lead-line">{tab === 'recurring' ? 'Plan the series your audience sees regularly.' : tab === 'performance' ? 'How your published posts, stories and Reels are doing on Instagram.' : 'Every post Shebly has drafted, scheduled or published.'}</p>
         <Handle handle={handle} />
       </PageHeader>
-      <Tabs label="Content sections" value={tab} onChange={(t) => { if ((t as string) === 'calendar') navigate('/profile?view=calendar'); else setParams(t === 'recurring' ? { tab: 'recurring' } : {}); }}
-        tabs={[{ id: 'posts', label: 'Posts' }, { id: 'calendar' as 'posts', label: 'Calendar' }, { id: 'recurring', label: 'Recurring' }]} />
-      {tab === 'recurring' ? <Recurring adding={adding} setAdding={setAdding} /> : <Posts />}
+      <Tabs label="Content sections" value={tab} onChange={(t) => { if ((t as string) === 'calendar') navigate('/profile?view=calendar'); else setParams(t === 'posts' ? {} : { tab: t }); }}
+        tabs={[{ id: 'posts', label: 'Posts' }, { id: 'performance', label: 'Performance' }, { id: 'calendar' as 'posts', label: 'Calendar' }, { id: 'recurring', label: 'Recurring' }]} />
+      {tab === 'recurring' ? <Recurring adding={adding} setAdding={setAdding} /> : tab === 'performance' ? <Performance /> : <Posts />}
     </div>
   );
 }

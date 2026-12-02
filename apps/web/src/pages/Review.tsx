@@ -5,6 +5,7 @@ import { useAction, useAnnounce, useQuery, useSession } from '../hooks';
 import { Chip, ErrorNote, Field, Icon, PageHeader, PageState, fmtLocal, zoneLabel } from '../ui';
 import { RUN_EVENTS } from './Run';
 import { FormeEditor } from '../FormeEditor';
+import { StatsNote, StatsRow } from '../Stats';
 
 const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
 const ico = (d: ReactNode, size = 22) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{d}</svg>;
@@ -18,8 +19,41 @@ const I = {
   instagram: (s = 26) => ico(<><rect x="3.500" y="3.500" width="17" height="17" rx="5" /><circle cx="12" cy="12" r="4" /><circle cx="17.200" cy="6.800" r="0.600" fill="currentColor" /></>, s),
   stack: (s = 16) => ico(<><rect x="8" y="8" width="12" height="12" rx="2.500" /><path d="M16 8V6.500A2.500 2.500 0 0 0 13.500 4h-7A2.500 2.500 0 0 0 4 6.500v7A2.500 2.500 0 0 0 6.500 16H8" /></>, s),
 };
-const POST_NAMES = ['Just listed', 'Inside the home', 'Home tour'];
-const kindLabel = (p: Post) => (p.kind === 'carousel' ? `Carousel${p.images.length ? `, ${p.images.length} images` : ''}` : 'Single photo');
+const POST_NAMES = ['Just listed', 'Inside the home', 'Home tour', 'Story', 'Reel'];
+const KIND_SHORT: Record<string, string> = { photo: 'Single photo', carousel: 'Carousel', story: 'Story', reel: 'Reel' };
+const kindLabel = (p: Post) => (p.kind === 'carousel' ? `Carousel${p.images.length ? `, ${p.images.length} images` : ''}` : p.kind === 'story' ? 'Story · 24 hours' : p.kind === 'reel' ? 'Reel · video' : 'Single photo');
+const ready = (p: Post) => (p.kind === 'reel' ? !!p.video : p.images.length > 0);
+const videoIcon = (s = 22) => ico(<><rect x="3.500" y="5.500" width="12.500" height="13" rx="2.500" /><path d="m16 10.500 4.500-2.500v8L16 13.500" /></>, s);
+
+/** Adds a video to the launch as a Reel, or swaps the one already there. */
+function ReelUpload({ campaignId, has, onDone }: { campaignId: string; has: boolean; onDone: () => Promise<void> }) {
+  const announce = useAnnounce();
+  const act = useAction();
+  const [file, setFile] = useState<File | null>(null);
+  const [rights, setRights] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const tooBig = !!file && file.size > 80 * 1024 * 1024;
+  const upload = () => void act.run('reel', async () => {
+    const fd = new FormData();
+    fd.append('rightsConfirmed', String(rights));
+    fd.append('video', file!, file!.name);
+    await api(`/api/campaigns/${campaignId}/reel`, { method: 'POST', form: fd });
+    announce(has ? 'Reel video replaced.' : 'Reel added. Give it a time and approve.');
+    setFile(null); setRights(false); if (input.current) input.current.value = '';
+    await onDone();
+  });
+  return (
+    <div className="reel-add">
+      <h3>{videoIcon(20)}{has ? 'Replace the Reel video' : 'Add a Reel'}</h3>
+      <p className="muted small">Upload a vertical video (MP4 or MOV, 3 seconds to 15 minutes, up to 80 MB). Shebly drafts the caption from the listing.</p>
+      <Field label="Video file">{(id) => <input id={id} ref={input} type="file" accept="video/mp4,video/quicktime,.mp4,.mov" onChange={(e) => { setFile(e.target.files?.[0] ?? null); act.setError(null); }} />}</Field>
+      {file && <label className="check"><input type="checkbox" checked={rights} onChange={(e) => setRights(e.target.checked)} /><span>I have the right to post this video, including any music in it.</span></label>}
+      {tooBig && <p className="note note-red" role="alert">This video is larger than 80 MB. Export a smaller version and choose it again.</p>}
+      <ErrorNote error={act.error} />
+      {file && <button type="button" className="btn btn-block" disabled={!rights || tooBig || !!act.busy} onClick={upload}>{act.busy ? 'Uploading…' : has ? 'Replace video' : 'Add Reel to this launch'}</button>}
+    </div>
+  );
+}
 const zoneShort = (local: string, zone: string) => {
   try { return new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'short' }).formatToParts(local ? new Date(local) : new Date()).find((p) => p.type === 'timeZoneName')?.value ?? ''; } catch { return ''; }
 };
@@ -53,7 +87,7 @@ function PostEditor({ post, total, handle, place, zone, time, setTime, error, on
     if (altText !== post.altText) body.altText = altText;
     if (headline !== (post.headline ?? '')) body.headline = headline;
     await api(`/api/posts/${post.id}`, { method: 'PATCH', body });
-    announce(`Post ${post.slot} saved.`);
+    announce(`${post.kind === 'story' ? 'Story' : post.kind === 'reel' ? 'Reel' : `Post ${post.slot}`} saved.`);
     setEditing(false);
     await onSaved();
   });
@@ -62,14 +96,15 @@ function PostEditor({ post, total, handle, place, zone, time, setTime, error, on
   return (
     <article className="card rv-post" aria-labelledby={`rp-${post.slot}`} hidden={hidden}>
       <header className="rv-post-head">
-        <h2 id={`rp-${post.slot}`}>Post {post.slot} of {total}</h2>
+        <h2 id={`rp-${post.slot}`}>{post.kind === 'story' ? 'Story' : post.kind === 'reel' ? 'Reel' : `Post ${post.slot} of ${total}`}</h2>
         <span className="rv-kind">{kindLabel(post)}</span>
         {post.delivery && post.delivery.status !== 'cancelled' && <Chip status={post.delivery.status} />}
       </header>
 
       <div className="rv-body">
-        <div className="rv-media">
-          {n ? <img src={post.images[idx]} alt={post.altText} /> : <div className="thumb-placeholder">Rendering image</div>}
+        <div className={`rv-media ${post.kind === 'story' || post.kind === 'reel' ? 'is-tall' : ''}`}>
+          {post.kind === 'reel' ? (post.video ? <video src={post.video} controls playsInline preload="metadata" aria-label={post.altText} /> : <div className="thumb-placeholder">Video unavailable</div>)
+            : n ? <img src={post.images[idx]} alt={post.altText} /> : <div className="thumb-placeholder">Rendering image</div>}
           {n > 1 && (
             <>
               <button type="button" className="pp-arrow pp-prev" aria-label="Previous image" disabled={idx === 0} onClick={() => setI(idx - 1)}><Icon name="left" size={18} /></button>
@@ -77,8 +112,8 @@ function PostEditor({ post, total, handle, place, zone, time, setTime, error, on
               <div className="pp-dots" role="status" aria-label={`Image ${idx + 1} of ${n}`}>{post.images.map((_, k) => <span key={k} className={k === idx ? 'is-on' : ''} />)}</div>
             </>
           )}
-          {!live && n > 0 && <button type="button" className="btn btn-small rv-design" disabled={dirty} title={dirty ? 'Save or discard your text edits first' : undefined} onClick={() => setDesigning(true)}>{I.pencil(16)}Edit design</button>}
-          {designing && <FormeEditor postId={post.id} title={`Post ${post.slot} of ${total}`} onClose={() => setDesigning(false)} onSaved={onSaved} />}
+          {!live && n > 0 && post.kind !== 'reel' && <button type="button" className="btn btn-small rv-design" disabled={dirty} title={dirty ? 'Save or discard your text edits first' : undefined} onClick={() => setDesigning(true)}>{I.pencil(16)}Edit design</button>}
+          {designing && <FormeEditor postId={post.id} title={post.kind === 'story' ? 'Story' : `Post ${post.slot} of ${total}`} onClose={() => setDesigning(false)} onSaved={onSaved} />}
         </div>
 
         <div className="rv-side">
@@ -86,6 +121,7 @@ function PostEditor({ post, total, handle, place, zone, time, setTime, error, on
             <span className="pp-avatar" aria-hidden="true">{handle.slice(0, 1).toUpperCase()}</span>
             <div><p className="rv-handle">{handle}</p>{place && <p className="muted">{place}</p>}</div>
           </div>
+          {post.kind === 'story' ? <p className="note"><span>A Story publishes without a caption and stays up for 24 hours. The words are on the image: change them with Edit design or the image headline below.</span></p> : <>
           <div className="rv-caption-head">
             <h3>Caption</h3>
             {!live && <button type="button" className="btn btn-quiet btn-small" aria-pressed={editing} onClick={() => setEditing((e) => !e)}>{I.pencil()}{editing ? 'Done' : 'Edit'}</button>}
@@ -102,7 +138,10 @@ function PostEditor({ post, total, handle, place, zone, time, setTime, error, on
           ) : (
             <p className="rv-caption">{caption}</p>
           )}
-          {post.warnings?.map((w) => <p key={w} className="note note-amber">{w}</p>)}
+          </>}
+          {post.kind !== 'story' && post.warnings?.map((w) => <p key={w} className="note note-amber">{w}</p>)}
+          {live && <div className="rv-stats"><StatsRow stats={post.delivery?.stats} /><StatsNote stats={post.delivery?.stats} kind={post.kind} /></div>}
+          {post.kind === 'story' && live && post.delivery?.permalink && <p className="note"><span>This story is live. <a href={post.delivery.permalink} target="_blank" rel="noreferrer">Open it on Instagram<span className="sr-only"> (opens in a new tab)</span></a></span></p>}
           <div className="pp-actions rv-actions" aria-hidden="true">
             {ico(<path d="M12 20s-7.500-4.600-7.500-10A4.300 4.300 0 0 1 12 7.400 4.300 4.300 0 0 1 19.500 10c0 5.400-7.500 10-7.500 10z" />, 26)}
             {ico(<path d="M12 4a8 8 0 1 1-3.600 15.100L4.500 20l.900-3.700A8 8 0 0 1 12 4z" />, 26)}
@@ -114,16 +153,16 @@ function PostEditor({ post, total, handle, place, zone, time, setTime, error, on
 
       {!live && (
         <>
-          <div className={`rv-row ${more ? 'is-open' : ''}`}>
+          <div className={`rv-row ${more ? 'is-open' : ''}`} hidden={post.kind === 'reel'}>
             <button type="button" className="rv-row-head" aria-expanded={more} onClick={() => setMore((m) => !m)}>
-              {I.image()}<span className="rv-row-title">Image headline &amp; alt text</span><span className={`chev ${more ? 'is-open' : ''}`}>{I.chevron()}</span>
+              {I.image()}<span className="rv-row-title">{post.kind === 'story' ? 'Image headline' : <>Image headline &amp; alt text</>}</span><span className={`chev ${more ? 'is-open' : ''}`}>{I.chevron()}</span>
             </button>
             {more && (
               <div className="rv-row-body">
                 <Field label="Image headline" hint={post.kind === 'carousel' ? 'Text on the first image. Saving re-renders it.' : 'Text on the image. Saving re-renders it.'}>
                   {(id, hint) => <input id={id} type="text" maxLength={80} aria-describedby={hint} value={headline} onChange={(e) => setHeadline(e.target.value)} />}
                 </Field>
-                <Field label="Alt text" hint="Read aloud by screen readers on Instagram.">
+                <Field label="Alt text" hint={post.kind === 'story' ? 'Kept with the story in RealtorOS. Instagram does not accept alt text on stories.' : 'Read aloud by screen readers on Instagram.'}>
                   {(id, hint) => <textarea id={id} rows={2} maxLength={400} aria-describedby={hint} value={altText} onChange={(e) => setAltText(e.target.value)} />}
                 </Field>
               </div>
@@ -148,11 +187,16 @@ function PostEditor({ post, total, handle, place, zone, time, setTime, error, on
           <ErrorNote error={act.error} onReload={() => void onSaved().then(() => act.setError(null))} />
           {dirty && (
             <div className="row wrap">
-              <button type="button" className="btn btn-primary" disabled={!!act.busy} onClick={save}>{act.busy ? 'Saving…' : `Save post ${post.slot}`}</button>
+              <button type="button" className="btn btn-primary" disabled={!!act.busy} onClick={save}>{act.busy ? 'Saving…' : post.kind === 'story' ? 'Save story' : post.kind === 'reel' ? 'Save Reel' : `Save post ${post.slot}`}</button>
               <button type="button" className="btn btn-quiet" disabled={!!act.busy} onClick={discard}>Discard changes</button>
             </div>
           )}
         </>
+      )}
+      {!live && post.kind === 'reel' && !dirty && (
+        <div className="row wrap">
+          <button type="button" className="btn btn-quiet btn-small" disabled={!!act.busy} onClick={() => { if (window.confirm('Remove the Reel from this launch? The other posts are not affected.')) void act.run('remove', async () => { await api(`/api/posts/${post.id}`, { method: 'DELETE' }); announce('Reel removed.'); await onSaved(); }); }}>{act.busy === 'remove' ? 'Removing…' : 'Remove Reel'}</button>
+        </div>
       )}
       {error && <p className="note note-red" role="alert">{error}</p>}
     </article>
@@ -171,7 +215,10 @@ function Review({ d, connections, reload }: { d: RunDetail; connections: Connect
   const handle = conn?.handle ?? posts.find((p) => p.delivery?.handle)?.delivery?.handle ?? 'your_account';
   const place = [d.listing?.city, d.listing?.state].filter(Boolean).join(', ');
 
-  const [times, setTimes] = useState<Record<number, string>>(() => Object.fromEntries(posts.map((p, i) => [p.slot, p.delivery && ['scheduled', 'needs_attention'].includes(p.delivery.status) && p.delivery.zone === zone && new Date(p.delivery.dueAt) > new Date() ? p.delivery.dueLocal : d.proposedSlots[i] ?? ''])));
+  const [times, setTimes] = useState<Record<number, string>>(() => Object.fromEntries(posts.map((p) => [p.slot, p.delivery && ['scheduled', 'needs_attention'].includes(p.delivery.status) && p.delivery.zone === zone && new Date(p.delivery.dueAt) > new Date() ? p.delivery.dueLocal : d.proposedSlots[p.slot - 1] ?? ''])));
+  // A Reel added while this page is open gets its suggested time.
+  useEffect(() => { setTimes((t) => { const add = posts.filter((p) => !(p.slot in t)); return add.length ? { ...t, ...Object.fromEntries(add.map((p) => [p.slot, d.proposedSlots[p.slot - 1] ?? ''])) } : t; }); }, [posts, d.proposedSlots]);
+  useEffect(() => { if (!posts.some((p) => p.slot === selected) && posts[0]) setSelected(posts[0].slot); });
   const [dirty, setDirty] = useState<Record<number, boolean>>({});
   const onDirty = useMemo(() => (slot: number, v: boolean) => setDirty((s) => (s[slot] === v ? s : { ...s, [slot]: v })), []);
   const [postErrors, setPostErrors] = useState<Record<string, string>>({});
@@ -186,7 +233,7 @@ function Review({ d, connections, reload }: { d: RunDetail; connections: Connect
   // Live or in-flight posts are settled; only the rest can be approved.
   const pending = posts.filter((p) => !livePosts.includes(p) && !busyPosts.includes(p));
   const anyDirty = Object.values(dirty).some(Boolean);
-  const rendering = pending.some((p) => p.images.length === 0);
+  const rendering = pending.some((p) => !ready(p));
   const missingTime = pending.some((p) => !times[p.slot]);
   const allScheduled = pending.length > 0 && pending.every((p) => p.delivery?.status === 'scheduled');
   const unchanged = allScheduled && pending.every((p) => p.delivery!.dueLocal === times[p.slot] && p.delivery!.handle === conn?.handle);
@@ -232,7 +279,7 @@ function Review({ d, connections, reload }: { d: RunDetail; connections: Connect
         <div className="rv-posts">
           {posts.length === 0 && <p className="muted">Drafts appear here once Shebly has written them.</p>}
           {posts.map((p) => (
-            <PostEditor key={p.id} post={p} total={posts.length} handle={handle} place={place} zone={zone} hidden={p.slot !== selected} time={times[p.slot] ?? ''}
+            <PostEditor key={p.id} post={p} total={posts.filter((x) => x.kind !== 'story' && x.kind !== 'reel').length} handle={handle} place={place} zone={zone} hidden={p.slot !== selected} time={times[p.slot] ?? ''}
               setTime={(t) => { setTimes((s) => ({ ...s, [p.slot]: t })); setPostErrors((s) => { const { [p.id]: _gone, ...rest } = s; return rest; }); }}
               error={postErrors[p.id]} onDirty={onDirty} onSaved={reload} />
           ))}
@@ -253,15 +300,15 @@ function Review({ d, connections, reload }: { d: RunDetail; connections: Connect
           <p className="muted rv-zone">{zoneLabel(zone)}</p>
 
           <ul className="rv-list" aria-label="Posts in this batch">
-            {posts.map((p, i) => {
+            {posts.map((p) => {
               const settled = !pending.includes(p);
               return (
                 <li key={p.slot}>
                   <button type="button" className={`rv-item ${p.slot === selected ? 'is-selected' : ''} ${postErrors[p.id] ? 'has-error' : ''}`} aria-pressed={p.slot === selected} onClick={() => setSelected(p.slot)}>
-                    <span className="rv-item-thumb">{p.images[0] ? <img src={p.images[0]} alt="" /> : <span className="sk" />}{p.kind === 'carousel' && <span className="rv-item-badge">{I.stack()}</span>}</span>
+                    <span className="rv-item-thumb">{p.images[0] ? <img src={p.images[0]} alt="" /> : p.kind === 'reel' ? <span className="rv-item-video">{videoIcon(26)}</span> : <span className="sk" />}{p.kind === 'carousel' && <span className="rv-item-badge">{I.stack()}</span>}</span>
                     <span className="rv-item-text">
-                      <span className="rv-item-title">{POST_NAMES[i] ?? `Post ${p.slot}`}{dirty[p.slot] && <span className="rv-unsaved"> · unsaved</span>}</span>
-                      <span className="muted">{p.kind === 'carousel' ? 'Carousel' : 'Single photo'}</span>
+                      <span className="rv-item-title">{POST_NAMES[p.slot - 1] ?? `Post ${p.slot}`}{dirty[p.slot] && <span className="rv-unsaved"> · unsaved</span>}</span>
+                      <span className="muted">{p.kind === 'story' ? 'Up for 24 hours' : p.kind === 'reel' ? 'Video' : KIND_SHORT[p.kind] ?? 'Post'}</span>
                       <span className="rv-item-time">{settled ? (p.delivery?.status === 'confirmed' ? 'Published' : 'Publishing now') : times[p.slot] ? timeText(times[p.slot]) : 'No time set'}</span>
                     </span>
                     {I.right()}
@@ -270,6 +317,10 @@ function Review({ d, connections, reload }: { d: RunDetail; connections: Connect
               );
             })}
           </ul>
+
+          {!finished && run.campaignId && posts.length > 0 && !posts.some((p) => p.kind === 'reel' && p.delivery && ['confirmed', 'publishing', 'unknown'].includes(p.delivery.status)) && (
+            <ReelUpload campaignId={run.campaignId} has={posts.some((p) => p.kind === 'reel')} onDone={reload} />
+          )}
 
           <div className="rv-how">
             <button type="button" className="rv-how-head" aria-expanded={how} onClick={() => setHow((h) => !h)}><span>How approval works</span><span className={`chev ${how ? 'is-open' : ''}`}>{I.chevron()}</span></button>
@@ -283,13 +334,13 @@ function Review({ d, connections, reload }: { d: RunDetail; connections: Connect
           </div>
           <p className="muted">Each post will publish at its listed time.</p>
 
-          {livePosts.length > 0 && pending.length > 0 && <p className="note">Post {livePosts.map((p) => p.slot).join(' and ')} {livePosts.length === 1 ? 'is' : 'are'} already live and will not be published again.</p>}
+          {livePosts.length > 0 && pending.length > 0 && <p className="note">{livePosts.map((p) => POST_NAMES[p.slot - 1] ?? `Post ${p.slot}`).join(', ')} {livePosts.length === 1 ? 'is' : 'are'} already live and will not be published again.</p>}
           {blocker && <p className={`note ${!conn ? 'note-red' : 'note-amber'}`} role="status">{blocker}</p>}
           <ErrorNote error={act.error} onReload={() => void reload().then(() => { act.setError(null); setPostErrors({}); })}>
             {act.error instanceof ApiError && act.error.extra.repair === 'reconnect' && <Link className="btn btn-small" to="/settings#instagram">Open Settings</Link>}
           </ErrorNote>
           <button type="button" className="btn btn-primary btn-block btn-large" disabled={!!blocker || !!act.busy} onClick={approve}>
-            {act.busy ? 'Scheduling…' : `Approve and schedule ${pending.length || 3} ${pending.length === 1 ? 'post' : 'posts'}`}
+            {act.busy ? 'Scheduling…' : `Approve and schedule ${pending.length || posts.length} ${pending.length === 1 ? 'post' : 'posts'}`}
           </button>
         </aside>
       </div>

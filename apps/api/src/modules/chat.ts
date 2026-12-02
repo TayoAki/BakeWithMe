@@ -256,7 +256,7 @@ async function act(ws: string, userId: string, threadId: string, intent: Intent,
       const run = await withWorkspace(ws, (db) => createLaunchRun(db, ws, userId, listingId, threadId));
       const status = await withWorkspace(ws, (db) => one(db, 'select status from workflow_runs where id = $1', [run.runId]));
       const reply = !run.created ? `A launch for ${title} is already in progress. Here it is.`
-        : status.status === 'needs_input' ? `I've started a launch for ${title}. First confirm the listing facts and photo rights, then I'll draft the three posts.`
+        : status.status === 'needs_input' ? `I've started a launch for ${title}. First confirm the listing facts and photo rights, then I'll draft the posts and a story.`
         : `On it. I'm drafting three Instagram posts for ${title}: two photos and a carousel. I'll tell you when they're ready to review.`;
       return { reply, card: { type: 'run', runId: run.runId, ...(status.status === 'needs_input' ? { action: 'verify', listingId } : {}) }, runId: run.runId };
     }

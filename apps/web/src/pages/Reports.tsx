@@ -3,13 +3,15 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import { useAction, useAnnounce, useQuery } from '../hooks';
 import { Empty, ErrorNote, Handle, Icon, PageHeader, PageState, usd } from '../ui';
+import { fmtN, KIND_LABEL, StatsRow, type PostStats, type StatTotals } from '../Stats';
 
 interface ReportData {
   weekStart: string; showings?: number;
   posts: { published: number; scheduledAhead: number };
   inbox: { received: number; replied: number; medianReplyMinutes: number | null };
   leads: { total: number; won: number; open: number; bySource: { source: string; n: number }[] };
-  content?: { title: string; kind: string; slot: number; permalink: string | null; publishedAt: string; image: string | null; conversations: number }[];
+  content?: { title: string; kind: string; slot: number; permalink: string | null; publishedAt: string; image: string | null; conversations: number; stats?: PostStats | null }[];
+  engagement?: StatTotals;
   conversationsByListing?: { title: string; n: number }[];
   nextSeries?: { name: string; at: string } | null;
   prior?: { published: number; received: number; leads: number; showings: number };
@@ -44,14 +46,26 @@ function ReportView({ r }: { r: Report }) {
         <Kpi icon="capture" label="New leads" value={d.leads.total} prior={p?.leads} />
         <Kpi icon="plan" label="Showing requests" value={d.showings ?? 0} prior={p?.showings} />
       </div>
+      {d.engagement && d.engagement.measured > 0 && (
+        <section className="card eng" aria-labelledby="eng-title">
+          <h2 id="eng-title">Engagement on this week's posts</h2>
+          <dl className="eng-grid">
+            {!(d.engagement.partial && !d.engagement.reach) && <><div><dt>Accounts reached</dt><dd>{fmtN(d.engagement.reach)}</dd></div><div><dt>Views</dt><dd>{fmtN(d.engagement.views)}</dd></div></>}
+            <div><dt>Likes</dt><dd>{fmtN(d.engagement.likes)}</dd></div>
+            <div><dt>Comments</dt><dd>{fmtN(d.engagement.comments)}</dd></div>
+            {!(d.engagement.partial && !d.engagement.reach) && <><div><dt>Saves</dt><dd>{fmtN(d.engagement.saves)}</dd></div><div><dt>Shares</dt><dd>{fmtN(d.engagement.shares)}</dd></div></>}
+          </dl>
+          <p className="muted small">From Instagram, for the {d.engagement.measured} {d.engagement.measured === 1 ? 'post' : 'posts'} published this week, as of when this report was written.{d.engagement.partial ? ' Some numbers are missing because the connection lacks the insights permission.' : ''}</p>
+        </section>
+      )}
       <div className="split split-report">
         <section className="card" aria-labelledby="rc-title">
-          <h2 id="rc-title">Content that started conversations</h2>
+          <h2 id="rc-title">{d.engagement?.measured ? 'Top content this week' : 'Content that started conversations'}</h2>
           {content.length === 0 ? <p className="muted">Nothing was published this week. Posts appear here with the comments they started.</p> : (
             <ul className="rc-list">{content.map((c, n) => (
               <li key={n}>
                 {c.image ? <img src={c.image} alt="" /> : <span className="rc-ph" aria-hidden="true"><Icon name="review" size={24} /></span>}
-                <span className="rc-main"><strong>{c.title} · post {c.slot}</strong><span className="muted">{date(c.publishedAt)} · {c.kind === 'carousel' ? 'Carousel' : 'Photo'}</span>{c.permalink && <a href={c.permalink} target="_blank" rel="noreferrer" className="small">View on Instagram</a>}</span>
+                <span className="rc-main"><strong>{c.title} · {c.kind === 'story' || c.kind === 'reel' ? KIND_LABEL[c.kind] : `post ${c.slot}`}</strong><span className="muted">{date(c.publishedAt)} · {KIND_LABEL[c.kind] ?? 'Photo'}</span><StatsRow stats={c.stats} compact />{c.permalink && <a href={c.permalink} target="_blank" rel="noreferrer" className="small">View on Instagram</a>}</span>
                 <span className="rc-stat"><strong>{c.conversations} {c.conversations === 1 ? 'conversation' : 'conversations'}</strong></span>
               </li>
             ))}</ul>

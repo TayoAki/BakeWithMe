@@ -166,7 +166,7 @@ function PhotoManager({ listing, reload, onOpen, head }: { listing: Listing; rel
   return (
     <section className="card" aria-labelledby="photos-title">
       {head}
-      <p className="muted">The first photos are used for the three posts, and the first one is the cover. JPEG, PNG or WebP, up to 15 MB each, up to 10 at a time.</p>
+      <p className="muted">The first photos are used for the posts and the story, and the first one is the cover. JPEG, PNG or WebP, up to 15 MB each, up to 10 at a time.</p>
       {photos.length > 0 && (
         <p className="pm-missing" role="status">
           {missing > 0

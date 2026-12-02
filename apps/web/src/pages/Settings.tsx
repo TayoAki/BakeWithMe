@@ -97,6 +97,7 @@ function ConnectionCard() {
                 <div><dt>Can read</dt><dd>{yesNo(c.canRead)}</dd></div>
                 <div><dt>Can publish</dt><dd>{yesNo(c.canPublish)}</dd></div>
                 <div><dt>Inbox</dt><dd>{yesNo(!!c.canInbox)}</dd></div>
+                <div><dt>Insights</dt><dd>{yesNo(!!c.canInsights)}</dd></div>
               </dl>
               <p className="muted small">{c.lastVerifiedAt ? `Last checked ${fmtInstant(c.lastVerifiedAt, workspace.timezone)}` : 'Not checked yet'}{c.expiresAt ? ` · Access expires ${fmtInstant(c.expiresAt, workspace.timezone)}` : ''}</p>
             </div>

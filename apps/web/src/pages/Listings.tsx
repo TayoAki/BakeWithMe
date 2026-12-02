@@ -64,7 +64,7 @@ export function ListingsPage() {
       <PageState q={q}>{(rows) => rows.length === 0 ? (
         !adding ? (
           <Empty title="No listings yet">
-            <p className="muted">Paste a listing link or enter the facts yourself. Once a listing is confirmed, Shebly can draft its three posts.</p>
+            <p className="muted">Paste a listing link or enter the facts yourself. Once a listing is confirmed, Shebly can draft its posts and story.</p>
             <div className="row center"><button type="button" className="btn btn-primary" onClick={() => setAdding(true)}>Add your first listing</button></div>
           </Empty>
         ) : null

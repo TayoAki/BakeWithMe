@@ -78,10 +78,10 @@ export async function advanceRun(ws: string, runId: string) {
     await refreshRunStatus(db, ws, runId);
     if (first) return;
     await db.query(`insert into step_runs(workspace_id, run_id, step, status, finished_at) values ($1,$2,'ready_for_review','done',now())`, [ws, runId]);
-    await notify(db, ws, { kind: 'review_needed', subjectType: 'run', subjectId: runId, title: `Three posts for ${run.title} are ready to review`, body: 'Approve them together to schedule.', link: `/runs/${runId}/review` });
+    await notify(db, ws, { kind: 'review_needed', subjectType: 'run', subjectId: runId, title: `Posts for ${run.title} are ready to review`, body: 'Approve them together to schedule.', link: `/runs/${runId}/review` });
     if (run.thread_id) {
       const m = await one(db, `insert into messages(workspace_id, thread_id, role, content, card) values ($1,$2,'assistant',$3,$4) returning id`,
-        [ws, run.thread_id, `The three posts for ${run.title} are drafted. Review them and pick the times.`, { type: 'run', runId, action: 'review' }]);
+        [ws, run.thread_id, `The posts and story for ${run.title} are drafted. Review them and pick the times.`, { type: 'run', runId, action: 'review' }]);
       await emit(db, ws, 'message.created', { messageId: m.id }, { threadId: run.thread_id, runId });
     }
   });
@@ -106,7 +106,7 @@ export async function refreshRunStatus(db: Db, ws: string, runId: string) {
     return notify(db, ws, { kind: 'campaign_published', subjectType: 'run', subjectId: runId, title: `Every post for ${l?.title ?? 'your listing'} is live`, body: 'Links are saved on the run.', link: `/runs/${runId}` });
   }
   if (live.length === posts.n) return setRun(db, ws, runId, 'scheduled', 'publishing', count('confirmed') ? `${count('confirmed')} of ${posts.n} published` : null);
-  return setRun(db, ws, runId, 'needs_review', 'review', live.length ? 'Some posts need a new approval' : 'Review and schedule the three posts');
+  return setRun(db, ws, runId, 'needs_review', 'review', live.length ? 'Some posts need a new approval' : 'Review and schedule the posts');
 }
 
 export async function pauseRun(db: Db, ws: string, userId: string, runId: string, paused: boolean) {
@@ -147,7 +147,8 @@ export async function cancelRun(db: Db, ws: string, userId: string, runId: strin
 export async function runSummaries(db: Db, where = 'true', params: unknown[] = []) {
   return many(db, `select r.id, r.status, r.stage, r.next_action, r.paused, r.created_at, r.updated_at, r.listing_id, l.title as listing_title,
       (select count(*)::int from deliveries d where d.run_id = r.id and d.status = 'confirmed') as published,
-      (select min(d.due_at) from deliveries d where d.run_id = r.id and d.status = 'scheduled') as next_due
+      (select min(d.due_at) from deliveries d where d.run_id = r.id and d.status = 'scheduled') as next_due,
+      (select count(*)::int from post_versions p join campaigns c on c.id = p.campaign_id where c.run_id = r.id and p.is_current) as total
     from workflow_runs r left join listings l on l.id = r.listing_id where ${where} order by r.updated_at desc limit 100`, params);
 }
 

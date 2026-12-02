@@ -89,7 +89,7 @@ export function DailyPlanPage() {
                       {ready.map((r) => (
                         <li key={r.id} className="ready-item">
                           <Thumb src={r.cover} size="cover" />
-                          <div className="ready-main"><strong>{r.listing_title ?? 'Listing'}</strong><span className="muted">Three posts · Draft</span><Link to={`/runs/${r.id}/review`} className="btn btn-small">Review posts</Link></div>
+                          <div className="ready-main"><strong>{r.listing_title ?? 'Listing'}</strong><span className="muted">Posts and story · Draft</span><Link to={`/runs/${r.id}/review`} className="btn btn-small">Review posts</Link></div>
                         </li>
                       ))}
                     </ul>

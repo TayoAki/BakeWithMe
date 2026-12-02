@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { api, type Post, type RunDetail, type RunSummary } from '../api';
 import { useAction, useAnnounce, useQuery, useSession } from '../hooks';
 import { Chip, ErrorNote, Field, Icon, IconTile, PageState, fmtInstant, fmtLocal, statusLabel, zoneLabel } from '../ui';
+import { StatsNote, StatsRow } from '../Stats';
 import { Lightbox } from '../Lightbox';
 import { PostPreview } from '../PostPreview';
 
@@ -14,11 +15,11 @@ export function runNext(run: RunSummary, zone: string): { text: string; action: 
   if (run.paused && !['completed', 'cancelled'].includes(run.status)) return { text: 'Paused. Nothing new publishes until you resume this run.', action: open };
   switch (run.status) {
     case 'needs_input': return { text: run.next_action ?? 'Confirm the listing facts and photo rights.', action: run.listing_id ? { label: 'Verify listing', to: `/listings/${run.listing_id}` } : open };
-    case 'needs_review': return { text: run.next_action ?? 'Review and schedule the three posts.', action: { label: 'Review posts', to: `/runs/${run.id}/review` } };
+    case 'needs_review': return { text: run.next_action ?? 'Review and schedule the posts.', action: { label: 'Review posts', to: `/runs/${run.id}/review` } };
     case 'needs_attention': return { text: run.next_action ?? 'Something needs your attention.', action: open };
-    case 'running': return { text: run.stage === 'rendering' ? 'Shebly is rendering the post images.' : 'Shebly is drafting three posts.', action: open };
+    case 'running': return { text: run.stage === 'rendering' ? 'Shebly is rendering the post images.' : 'Shebly is drafting the posts.', action: open };
     case 'scheduled': return { text: [run.next_action, run.next_due ? `Next post publishes ${fmtInstant(run.next_due, zone)}.` : 'Posts are approved and waiting for their times.'].filter(Boolean).join('. ').replace('..', '.'), action: open };
-    case 'completed': return { text: 'All three posts are live. Links are saved on the run.', action: open };
+    case 'completed': return { text: 'Every post is live. Links are saved on the run.', action: open };
     default: return { text: 'This run was cancelled.', action: open };
   }
 }
@@ -55,7 +56,8 @@ function PostCard({ post, runId, zone, onChanged, focusRepair, detail }: { post:
             <img src={post.images[0]} alt={post.altText} loading="lazy" />
             {post.kind === 'carousel' && post.images.length > 1 && <span className="thumb-count">{post.images.length} images</span>}
           </button>
-        ) : <div className="post-thumb"><div className="thumb-placeholder">Rendering image</div></div>}
+        ) : post.kind === 'reel' && post.video ? <div className="post-thumb"><video src={post.video} controls playsInline preload="metadata" aria-label={post.altText} /></div>
+          : <div className="post-thumb"><div className="thumb-placeholder">Rendering image</div></div>}
         {post.images.length > 1 && (
           <ul className="post-slides" aria-label={`Slides in post ${post.slot}`}>
             {post.images.map((src, i) => (
@@ -69,11 +71,11 @@ function PostCard({ post, runId, zone, onChanged, focusRepair, detail }: { post:
       </div>
       <div className="post-body">
         <div className="post-head">
-          <span className="eyebrow">Post {post.slot} · {post.kind === 'carousel' ? 'Carousel' : 'Photo'}</span>
+          <span className="eyebrow">{post.kind === 'story' ? 'Story' : post.kind === 'reel' ? 'Reel' : `Post ${post.slot} · ${post.kind === 'carousel' ? 'Carousel' : 'Photo'}`}</span>
           <Chip status={status} />
         </div>
-        <p className="post-caption">{post.caption}</p>
-        <div className="row"><button type="button" className="btn btn-small" onClick={() => setPreview(true)}>View post</button></div>
+        {post.kind === 'story' ? <p className="post-caption muted">Published as a story, without a caption. Visible for 24 hours.</p> : <p className="post-caption">{post.caption}</p>}
+        {post.kind !== 'reel' && post.kind !== 'story' && <div className="row"><button type="button" className="btn btn-small" onClick={() => setPreview(true)}>View post</button></div>}
         {preview && <PostPreview post={post} detail={detail} onClose={() => setPreview(false)} />}
         {d && d.status !== 'cancelled' && (
           <p className="post-when">
@@ -89,6 +91,7 @@ function PostCard({ post, runId, zone, onChanged, focusRepair, detail }: { post:
         {d?.status === 'confirmed' && d.permalink && (
           <p><a className="live-link" href={d.permalink} target="_blank" rel="noreferrer">View live post<Icon name="external" size={15} /><span className="sr-only"> (opens in a new tab)</span></a></p>
         )}
+        {d?.status === 'confirmed' && <><StatsRow stats={d.stats} /><StatsNote stats={d.stats} kind={post.kind} /></>}
         {d?.status === 'needs_attention' && (
           <div className="repair">
             <p className="error-text">{d.error ?? 'This post could not be published.'}</p>
@@ -186,13 +189,13 @@ export function RunView({ runId }: { runId: string }) {
       } else if (run.status === 'needs_input') {
         next = { tone: 'amber', title: 'Confirm the listing', text: 'Shebly starts drafting as soon as the facts and photo rights are confirmed.', primary: run.listing_id ? <Link className="btn btn-primary" to={`/listings/${run.listing_id}`}>Verify listing</Link> : null };
       } else if (run.status === 'needs_review') {
-        next = { tone: 'amber', title: run.next_action ?? 'Review and schedule the three posts', text: 'Check each caption and image, pick the times, then approve the batch once.', primary: <Link className="btn btn-primary" to={`/runs/${runId}/review`}>Review posts</Link> };
+        next = { tone: 'amber', title: run.next_action ?? 'Review and schedule the posts', text: 'Check each caption and image, pick the times, then approve the batch once.', primary: <Link className="btn btn-primary" to={`/runs/${runId}/review`}>Review posts</Link> };
       } else if (run.status === 'running') {
-        next = { tone: 'calm', title: run.stage === 'rendering' ? 'Shebly is rendering the images' : 'Shebly is drafting three posts', text: 'Nothing is needed from you right now. This page updates by itself.', primary: null };
+        next = { tone: 'calm', title: run.stage === 'rendering' ? 'Shebly is rendering the images' : 'Shebly is drafting the posts', text: 'Nothing is needed from you right now. This page updates by itself.', primary: null };
       } else if (run.status === 'scheduled') {
         next = { tone: 'calm', title: run.next_due ? `Next post publishes ${fmtInstant(run.next_due, zone)}` : 'Posts are approved and scheduled', text: `${run.published} of ${posts.length} published. Nothing is needed from you. Times are in ${zoneLabel(zone)}.`, primary: <Link className="btn" to="/profile">See the plan on Profile</Link> };
       } else if (run.status === 'completed') {
-        next = { tone: 'calm', title: 'All three posts are live', text: 'The live links are saved on each post below.', primary: <Link className="btn" to="/profile">Open Profile</Link> };
+        next = { tone: 'calm', title: 'Every post is live', text: 'The live links are saved on each post below.', primary: <Link className="btn" to="/profile">Open Profile</Link> };
       } else {
         next = { tone: 'calm', title: 'This run was cancelled', text: 'Posts that were already published stay up. Start a new launch from the listing when you are ready.', primary: run.listing_id ? <Link className="btn" to={`/listings/${run.listing_id}`}>Open listing</Link> : null };
       }

@@ -367,7 +367,7 @@ export async function weeklyReports(now = new Date()) {
 /** Saved reports, with fresh short-lived image links for the posts they mention. */
 export async function listReports(db: Db) {
   const rows = await many(db, `select id, to_char(week_start, 'YYYY-MM-DD') as "weekStart", data, summary, created_at as "createdAt" from reports order by week_start desc limit 26`);
-  for (const r of rows) for (const c of r.data.content ?? []) { c.image = c.imageKey ? await storage.signedUrl(c.imageKey, 3600).catch(() => null) : null; delete c.imageKey; }
+  for (const r of rows) for (const c of r.data.content ?? []) { c.image = c.imageKey && c.kind !== 'reel' ? await storage.signedUrl(c.imageKey, 3600).catch(() => null) : null; delete c.imageKey; }
   const conn = await one(db, `select handle from connections where state = 'active' order by created_at limit 1`);
   return { handle: conn?.handle ?? null, reports: rows };
 }

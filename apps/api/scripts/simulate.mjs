@@ -53,7 +53,7 @@ async function agent(n) {
     catch (e) { results.push({ user: n, flow, step: name, ok: false, ms: Date.now() - t, error: String(e.message).slice(0, 220) }); return null; }
   };
   const need = (v, msg) => { if (!v) throw new Error(msg); return v; };
-  const imports = n % 10 === 0, team = n % 5 === 0, guide = n % 3 === 0;
+  const imports = n % 10 === 0, team = n % 5 === 0, guide = n % 3 === 0, reel = n % 4 === 0;
 
   // F01 workspace
   await step('F01', 'sign up', () => c.call('POST', '/api/auth/signup', { email: `sim${tag}@example.com`, password: 'simulated-pass-1', name: `Agent ${n}` }));
@@ -76,13 +76,19 @@ async function agent(n) {
   // F05 drafts
   S.run = await step('F05', 'launch the listing', async () => (await c.call('POST', '/api/runs', { listingId: S.listing })).runId);
   if (!S.run) return;
-  const detail = await step('F05', 'three posts drafted and rendered', async () => {
-    for (let i = 0; i < 150; i++) { const d = await c.call('GET', `/api/runs/${S.run}`); if (d.run.status === 'needs_review') { need(d.posts.length === 3 && d.posts.every((p) => p.images.length > 0 && p.caption.length > 20), 'posts incomplete'); return d; } if (d.run.status === 'needs_attention') throw new Error(`run failed: ${d.steps.find((s) => s.error)?.error}`); await sleep(2000); }
+  const detail = await step('F05', 'three posts and a story drafted and rendered', async () => {
+    for (let i = 0; i < 150; i++) { const d = await c.call('GET', `/api/runs/${S.run}`); if (d.run.status === 'needs_review') { need(d.posts.length === 4 && d.posts[3].kind === 'story' && d.posts.every((p) => p.images.length > 0 && p.caption.length > 20), 'posts incomplete'); return d; } if (d.run.status === 'needs_attention') throw new Error(`run failed: ${d.steps.find((s) => s.error)?.error}`); await sleep(2000); }
     throw new Error('drafts not ready after 5 minutes');
   });
   if (!detail) return;
   await step('F05', 'edit a caption', async () => { const p = detail.posts[0]; await c.call('PATCH', `/api/posts/${p.id}`, { expectedVersion: p.version, caption: `${p.caption} Message me for details.` }); });
   await step('F05', 'open a post design', async () => need((await c.call('GET', `/api/posts/${(await c.call('GET', `/api/runs/${S.run}`)).posts[1].id}/design`)).design?.pages?.length, 'no design'));
+  if (reel) await step('F05', 'add an uploaded video as a Reel', async () => {
+    const f = form('video', Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypisom'), Buffer.alloc(4096, n)]), 'tour.mp4', 'video/mp4'); f.append('rightsConfirmed', 'true');
+    await c.call('POST', `/api/campaigns/${detail.run.campaignId}/reel`, f);
+    const d = await c.call('GET', `/api/runs/${S.run}`); need(d.posts.length === 5 && d.posts[4].video, 'reel missing'); S.reel = true;
+  });
+  const expected = S.reel ? 5 : 4;
   // F23 pause and resume
   await step('F23', 'pause and resume the run', async () => { await c.call('POST', `/api/runs/${S.run}/pause`); await c.call('POST', `/api/runs/${S.run}/resume`); });
   // F06 approve
@@ -139,7 +145,6 @@ async function agent(n) {
   await step('F16', 'weekly report', async () => need((await c.call('POST', '/api/reports', {})).summary?.length > 10, 'no summary'));
   await step('F24', 'request a data export', async () => need((await c.call('POST', '/api/privacy/requests', { kind: 'export' })).id, 'no request'));
   await step('F25', 'usage is metered', async () => { const u = await c.call('GET', '/api/usage'); need(Array.isArray(u.byKind) && u.byKind.length >= 1, 'no usage recorded'); });
-  await step('F27', 'notifications arrive and can be cleared', async () => { const l = await c.call('GET', '/api/notifications'); need(l.length >= 1, 'no notifications'); await c.call('POST', '/api/notifications/read-all', {}); });
   await step('F28', 'change plan (no payment exists)', async () => need((await c.call('PUT', '/api/plan', { plan: 'growth' })).limit === 5, 'plan not changed'));
   // Tenant isolation: reach for another agent's records.
   if (globalThis.__prev) await step('ISO', "cannot read another workspace's listing or enter it", async () => {
@@ -150,11 +155,14 @@ async function agent(n) {
   globalThis.__prev = { listing: S.listing, ws: c.ws, tx: S.tx };
 
   // F07 publish: wait for the three scheduled posts.
-  await step('F07', 'all three posts publish once, with links', async () => {
-    for (let i = 0; i < 240; i++) { const d = await c.call('GET', `/api/runs/${S.run}`); const st = d.posts.map((p) => p.delivery?.status); if (st.every((s) => s === 'confirmed')) { need(d.posts.every((p) => p.delivery.permalink), 'missing permalink'); need(d.run.status === 'completed', `run is ${d.run.status}`); return; } if (st.some((s) => s === 'needs_attention')) throw new Error(`delivery needs attention: ${d.posts.map((p) => p.delivery?.error).filter(Boolean)[0]}`); await sleep(3000); }
+  await step('F07', 'every post, the story and the Reel publish once, with links', async () => {
+    for (let i = 0; i < 240; i++) { const d = await c.call('GET', `/api/runs/${S.run}`); const st = d.posts.map((p) => p.delivery?.status); if (st.length === expected && st.every((s) => s === 'confirmed') && d.run.status === 'completed') { need(d.posts.every((p) => p.delivery.permalink), 'missing permalink'); return; } if (st.some((s) => s === 'needs_attention')) throw new Error(`delivery needs attention: ${d.posts.map((p) => p.delivery?.error).filter(Boolean)[0]}`); await sleep(3000); }
     throw new Error('not published after 12 minutes');
   });
-  await step('F08', 'published posts appear on the profile grid', async () => need((await c.call('GET', '/api/profile')).tiles.filter((t) => t.state === 'published').length === 3, 'grid incomplete'));
+  await step('F08', 'published posts appear on the profile grid', async () => need((await c.call('GET', '/api/profile')).tiles.filter((t) => t.state === 'published').length === expected, 'grid incomplete'));
+  await step('F16', 'engagement numbers are read for every published post', async () => { const r = await c.call('POST', '/api/stats/refresh', {}); need(r.updated === expected, `updated ${r.updated} of ${expected}`); const p = await c.call('GET', '/api/content/published'); need(p.last7.measured === expected && p.last7.reach > 0, 'totals missing'); const d = await c.call('GET', `/api/runs/${S.run}`); need(d.posts.every((x) => x.delivery.stats), 'a post has no numbers'); });
+  await step('F16', 'weekly report includes engagement', async () => need((await c.call('POST', '/api/reports', {})).data?.engagement?.measured === expected, 'report has no engagement'));
+  await step('F27', 'notifications arrive and can be cleared', async () => { const l = await c.call('GET', '/api/notifications'); need(l.length >= 1, 'no notifications'); await c.call('POST', '/api/notifications/read-all', {}); });
   if (S.change) await step('F14', 'accept the price change and get fresh drafts', async () => { const r = await c.call('POST', `/api/listing-changes/${S.change}/redraft`, {}); need(r.runId, 'no new run'); });
   if (S.guide) await step('F11', 'guide form unlocks the remaining pages', async () => { const r = await fetch(`${BASE}/p/${S.guide}/lead`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': `10.3.${n % 250}.${n}` }, body: JSON.stringify({ name: 'Sam', instagram: `reader${n}`, consent: true }) }); const j = await r.json(); need(j.token, `no token (${r.status})`); const locked = await fetch(`${BASE}/p/${S.guide}/g/4`); const openp = await fetch(`${BASE}/p/${S.guide}/g/4?t=${encodeURIComponent(j.token)}`); need(locked.status === 404 && openp.status === 200, `gate wrong: ${locked.status}/${openp.status}`); });
 }

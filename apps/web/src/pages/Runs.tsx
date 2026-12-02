@@ -32,7 +32,7 @@ export function RunsPage() {
         if (runs.length === 0) {
           return (
             <Empty title="No runs yet">
-              <p className="muted">A run starts when you launch a listing. It drafts three posts, waits for your review, then publishes them at the times you approve.</p>
+              <p className="muted">A run starts when you launch a listing. It drafts three posts and a story, waits for your review, then publishes them at the times you approve.</p>
               <div className="row wrap center"><Link className="btn btn-primary" to="/listings">Choose a listing</Link><Link className="btn" to="/chat">Ask Shebly</Link></div>
             </Empty>
           );
@@ -69,7 +69,7 @@ export function RunsPage() {
                       <div className="run-row-main">
                         <Link to={`/runs/${r.id}`} className="run-row-title">{r.listing_title ?? 'Listing'}</Link>
                         <p className="muted">{next.text}</p>
-                        <p className="muted small runs-meta">{r.published} of 3 published · Updated {fmtInstant(r.updated_at, zone)}</p>
+                        <p className="muted small runs-meta">{r.published} of {r.total || 4} published · Updated {fmtInstant(r.updated_at, zone)}</p>
                       </div>
                       <div className="run-row-side">
                         <Chip status={r.paused && !['completed', 'cancelled'].includes(r.status) ? 'paused' : r.status} />

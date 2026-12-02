@@ -46,14 +46,15 @@ export interface RunSummary {
   id: string; status: RunStatus; stage: string; next_action: string | null; paused: boolean;
   created_at: string; updated_at: string; listing_id: string | null; listing_title: string | null;
   published: number; next_due: string | null; cover?: string | null;
-}
+ total?: number }
 export interface Delivery {
   id: string; status: DeliveryStatus; dueAt: string; dueLocal: string; zone: string; permalink: string | null;
   error: string | null; hold: string | null; confirmedAt: string | null; handle: string | null;
+  stats?: import('./Stats').PostStats | null; statsAt?: string | null;
 }
 export interface Post {
-  id: string; slot: number; version: number; kind: 'photo' | 'carousel'; caption: string; altText: string;
-  warnings: string[]; headline: string; sub: string; images: string[]; delivery: Delivery | null;
+  id: string; slot: number; version: number; kind: 'photo' | 'carousel' | 'story' | 'reel'; caption: string; altText: string;
+  warnings: string[]; headline: string; sub: string; images: string[]; video?: string | null; delivery: Delivery | null;
 }
 export interface Step { step: string; status: string; attempt: number; error: string | null; started_at: string; finished_at: string | null }
 export interface RunEvent { id: string | number; kind: string; payload: Record<string, any>; created_at: string }
@@ -87,7 +88,7 @@ export interface Listing {
 export interface ListingPhoto { id: string; altText: string | null; url: string; width: number; height: number }
 
 export interface Connection {
-  id: string; provider: string; handle: string; state: string; canRead: boolean; canPublish: boolean; canInbox?: boolean;
+  id: string; provider: string; handle: string; state: string; canRead: boolean; canPublish: boolean; canInbox?: boolean; canInsights?: boolean;
   scopes: string[] | null; expiresAt: string | null; lastVerifiedAt: string | null;
 }
 export interface Thread { id: string; title: string; updated_at: string }
@@ -102,7 +103,7 @@ export interface Message { id: string; role: 'user' | 'assistant'; content: stri
 export interface Notification { id: string; kind: string; title: string; body: string | null; link: string | null; state: string; created_at: string }
 export interface ProfileTile {
   id: string; state: 'published' | 'planned'; at: string; atLocal: string; image: string | null; caption: string;
-  kind: string; permalink: string | null; runId: string | null;
+  kind: string; permalink: string | null; runId: string | null; video?: string | null; stats?: import('./Stats').PostStats | null;
 }
 export interface Profile { account: Connection | null; synced: boolean; timezone: string; tiles: ProfileTile[] }
 export interface WorkspaceSettings {

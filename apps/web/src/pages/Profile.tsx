@@ -3,14 +3,16 @@ import { Link, useSearchParams } from 'react-router-dom';
 import type { Profile, ProfileTile } from '../api';
 import { useAnnounce, useQuery } from '../hooks';
 import { Empty, Icon, PageHeader, PageState, fmtLocal, nowLocalIn, zoneLabel } from '../ui';
+import { KIND_LABEL, StatsRow } from '../Stats';
 
 function Tile({ tile }: { tile: ProfileTile }) {
   const planned = tile.state === 'planned';
   const when = fmtLocal(tile.atLocal, { weekday: false });
   const inner = (
     <>
-      {tile.image ? <img src={tile.image} alt="" loading="lazy" /> : <span className="tile-text">{tile.caption.slice(0, 90)}</span>}
-      {tile.kind === 'carousel' && <span className="tile-kind">Carousel</span>}
+      {tile.image ? <img src={tile.image} alt="" loading="lazy" /> : tile.video ? <video src={tile.video} muted playsInline preload="metadata" /> : <span className="tile-text">{tile.caption.slice(0, 90)}</span>}
+      {tile.kind !== 'photo' && KIND_LABEL[tile.kind] && <span className="tile-kind">{KIND_LABEL[tile.kind]}</span>}
+      {!planned && tile.stats && <span className="tile-stats"><StatsRow stats={tile.stats} compact only={tile.kind === 'story' ? ['views', 'replies'] : tile.kind === 'reel' ? ['views', 'likes'] : ['likes', 'comments']} /></span>}
       {planned && <span className="tile-planned"><span className="tile-planned-label">Planned</span>{when}</span>}
     </>
   );
@@ -139,6 +141,7 @@ export function ProfilePage() {
     <div className="page">
       <PageHeader title="Profile" />
       <PageState q={q}>{(p) => {
+        // A story leaves the profile after a day, so it is counted and shown on the calendar but not in the grid.
         const published = p.tiles.filter((t) => t.state === 'published');
         const planned = p.tiles.filter((t) => t.state === 'planned');
         const tiles = view === 'published' ? published : p.tiles;
@@ -174,7 +177,7 @@ export function ProfilePage() {
                 <div className="row center"><Link className="btn" to="/chat"><Icon name="chat" size={16} />Ask Shebly to launch a listing</Link></div>
               </Empty>
             ) : (
-              <ul className="tiles">{tiles.map((t) => <li key={t.id}><Tile tile={t} /></li>)}</ul>
+              <ul className="tiles">{tiles.filter((t) => t.kind !== 'story' || t.state === 'planned').map((t) => <li key={t.id}><Tile tile={t} /></li>)}</ul>
             )}
           </>
         );
