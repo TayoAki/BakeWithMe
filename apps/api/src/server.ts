@@ -265,9 +265,41 @@ export async function buildServer() {
 
   // ---------- today, profile, notifications, usage, privacy ----------
   app.get('/api/today', W, (req) => tx(req, async (db) => {
-    const runs = await runSummaries(db, `r.status <> 'cancelled' and (r.status <> 'completed' or r.updated_at > now() - interval '7 days')`);
+    const w = await one(db, 'select timezone, kill_switch from workspaces where id = $1', [req.ws]);
+    const zone = w.timezone as string;
+    const runs = await runSummaries(db, `r.definition = 'listing_launch' and r.status <> 'cancelled' and (r.status <> 'completed' or r.updated_at > now() - interval '7 days')`);
+    // Most urgent first: something failed, then something to approve, then something to confirm. Oldest wait first within each.
+    const rank: Record<string, number> = { needs_attention: 0, needs_review: 1, needs_input: 2 };
+    const needsYou = runs.filter((r) => r.status in rank).sort((a, b) => rank[a.status] - rank[b.status] || new Date(a.updated_at).getTime() - new Date(b.updated_at).getTime());
     const g = (s: string[]) => runs.filter((r) => s.includes(r.status));
-    return { needsYou: g(['needs_attention', 'needs_review', 'needs_input']), running: g(['running', 'scheduled']), done: g(['completed']) };
+
+    const days = await many(db, `with b as (select date_trunc('week', now() at time zone $1)::date as mon)
+      select to_char(d, 'YYYY-MM-DD') as date, to_char(d, 'Dy') as label, (d::date = (now() at time zone $1)::date) as "isToday",
+        (select count(*)::int from deliveries where status = 'confirmed' and (confirmed_at at time zone $1)::date = d::date) as published,
+        (select count(*)::int from deliveries where status = 'scheduled' and (due_at at time zone $1)::date = d::date) as scheduled
+      from b, generate_series(b.mon::timestamp, b.mon + interval '6 days', interval '1 day') d order by d`, [zone]);
+    const last = await one(db, `select count(*)::int as n from deliveries where status = 'confirmed'
+      and (confirmed_at at time zone $1)::date >= date_trunc('week', now() at time zone $1)::date - 7
+      and (confirmed_at at time zone $1)::date < date_trunc('week', now() at time zone $1)::date`, [zone]);
+    const upcoming = await many(db, `select d.id, d.run_id as "runId", d.due_at as "dueAt", d.hold_reason as hold, p.slot, p.kind, l.title as "listingTitle"
+      from deliveries d join post_versions p on p.id = d.post_version_id join workflow_runs r on r.id = d.run_id left join listings l on l.id = r.listing_id
+      where d.status = 'scheduled' and d.publisher_owner = 'new' order by d.due_at limit 6`);
+    const conn = await one(db, `select handle, state, can_publish, provider from connections where state <> 'revoked' order by (state = 'active' and can_publish) desc, created_at limit 1`);
+    const policy = await one(db, `select paused, mode from workflow_policies where workflow = 'listing_launch'`);
+    const held = await one(db, `select count(*)::int as n from deliveries where status = 'scheduled' and hold_reason is not null and publisher_owner = 'new'`);
+    const listings = await many(db, `select l.id, l.title, l.status,
+        (select json_build_object('id', r.id, 'status', r.status, 'paused', r.paused) from workflow_runs r
+          where r.listing_id = l.id and r.definition = 'listing_launch' and r.status <> 'cancelled' order by r.created_at desc limit 1) as run
+      from listings l where l.status <> 'archived' order by l.updated_at desc limit 12`);
+    const total = await one(db, `select count(*)::int as n from listings where status <> 'archived'`);
+    return {
+      timezone: zone, needsYou, running: g(['running', 'scheduled']), done: g(['completed']),
+      week: { days, publishedThisWeek: days.reduce((n, d) => n + d.published, 0), scheduledThisWeek: days.reduce((n, d) => n + d.scheduled, 0), publishedLastWeek: last.n },
+      upcoming: upcoming.map((u) => ({ ...u, dueLocal: toLocal(u.dueAt, zone) })),
+      setup: { listings: total.n, connection: conn ? { handle: conn.handle, state: conn.state, canPublish: conn.can_publish, simulated: conn.provider === 'sandbox' } : null,
+        publishingPaused: Boolean(policy?.paused) || policy?.mode !== 'approve', killSwitch: w.kill_switch, held: held.n },
+      listings,
+    };
   }));
   app.get('/api/profile', W, (req) => tx(req, async (db) => {
     const w = await one(db, 'select timezone from workspaces where id = $1', [req.ws]);

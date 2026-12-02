@@ -61,7 +61,16 @@ export interface RunDetail {
   run: RunSummary & { timezone: string; campaignId: string | null; staleFacts: boolean };
   posts: Post[]; proposedSlots: string[]; steps: Step[]; events: RunEvent[];
 }
-export interface Today { needsYou: RunSummary[]; running: RunSummary[]; done: RunSummary[] }
+export interface TodayDay { date: string; label: string; isToday: boolean; published: number; scheduled: number }
+export interface TodayUpcoming { id: string; runId: string; dueAt: string; dueLocal: string; hold: string | null; slot: number; kind: 'photo' | 'carousel'; listingTitle: string | null }
+export interface TodayListing { id: string; title: string; status: string; run: { id: string; status: RunStatus; paused: boolean } | null }
+export interface Today {
+  timezone: string; needsYou: RunSummary[]; running: RunSummary[]; done: RunSummary[];
+  week: { days: TodayDay[]; publishedThisWeek: number; scheduledThisWeek: number; publishedLastWeek: number };
+  upcoming: TodayUpcoming[];
+  setup: { listings: number; connection: { handle: string; state: string; canPublish: boolean; simulated: boolean } | null; publishingPaused: boolean; killSwitch: boolean; held: number };
+  listings: TodayListing[];
+}
 
 export interface Facts {
   address?: string; city?: string; state?: string; zip?: string; price?: number; beds?: number; baths?: number;

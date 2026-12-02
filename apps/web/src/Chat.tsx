@@ -101,7 +101,13 @@ export function ChatPane({ threads, threadId, setThreadId, onNew, inputRef, chat
   const listings = useQuery<ListingRow[]>('/api/listings', ['listing.updated']);
   const thread = useQuery<{ thread: Thread; messages: Message[] }>(threadId ? `/api/threads/${threadId}` : null, ['message.created'], (e) => e.data.threadId === threadId);
 
-  const [text, setText] = useState('');
+  // What you were typing survives a reload or coming back later.
+  const [text, setTextState] = useState(() => { try { return localStorage.getItem('composer-draft') ?? ''; } catch { return ''; } });
+  const setText = useCallback((v: string | ((cur: string) => string)) => setTextState((cur) => {
+    const next = typeof v === 'function' ? v(cur) : v;
+    try { if (next) localStorage.setItem('composer-draft', next); else localStorage.removeItem('composer-draft'); } catch { /* storage unavailable */ }
+    return next;
+  }), []);
   const [sending, setSending] = useState<{ threadId: string | null; text: string; base: number } | null>(null);
   const [progress, setProgress] = useState<string | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
