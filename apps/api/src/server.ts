@@ -15,7 +15,7 @@ import { isZone, toLocal } from './lib/time.js';
 import { approveBatch, cancelDelivery, markPublished, releaseHeld, retryDelivery } from './modules/delivery.js';
 import { editPost } from './modules/campaign.js';
 import { handleMessage } from './modules/chat.js';
-import { addPhoto, createManual, getListing, importFromUrl, updateFacts, verifyListing } from './modules/listings.js';
+import { addPhoto, createManual, getListing, importListing, updateFacts, verifyListing } from './modules/listings.js';
 import { cancelRun, createLaunchRun, pauseRun, retryRun, runDetail, runSummaries } from './modules/runs.js';
 import { adapterFor, toProviderConnection } from './providers/index.js';
 import { authorizeUrl, exchangeCode } from './providers/instagram.js';
@@ -215,7 +215,7 @@ export async function buildServer() {
   }));
   app.post('/api/listings', W, async (req) => {
     const b = req.body as Record<string, unknown>;
-    if (typeof b?.url === 'string' && b.url) return tx(req, (db) => importFromUrl(db, req.ws, req.userId, b.url as string));
+    if (typeof b?.url === 'string' && b.url) return importListing(req.ws, req.userId, b.url as string);
     return tx(req, (db) => createManual(db, req.ws, req.userId, b ?? {}));
   });
   app.get('/api/listings/:id', W, (req) => tx(req, (db) => getListing(db, id(req))));

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createServer, type Server } from 'node:http';
 import { closePools, one, withWorkspace } from '../db.js';
-import { getListing, importFromUrl } from '../modules/listings.js';
+import { getListing, importListing } from '../modules/listings.js';
 import { makeWorkspace, photo } from './helpers.js';
 
 let server: Server, base: string;
@@ -24,23 +24,23 @@ describe('listing import by link', () => {
   it('refuses private addresses unless explicitly allowed', async () => {
     const w = await makeWorkspace();
     delete process.env.ALLOW_PRIVATE_FETCH;
-    await expect(withWorkspace(w.ws, (db) => importFromUrl(db, w.ws, w.userId, `${base}/listing/48`))).rejects.toThrow(/cannot be reached/);
-    await expect(withWorkspace(w.ws, (db) => importFromUrl(db, w.ws, w.userId, 'file:///etc/passwd'))).rejects.toThrow(/http and https/);
+    await expect(importListing(w.ws, w.userId, `${base}/listing/48`)).rejects.toThrow(/cannot be reached/);
+    await expect(importListing(w.ws, w.userId, 'file:///etc/passwd')).rejects.toThrow(/http and https/);
   });
   it('imports facts and photos once, records the source, and meters the fetch', async () => {
     const w = await makeWorkspace();
     process.env.ALLOW_PRIVATE_FETCH = '1';
-    const r = await withWorkspace(w.ws, (db) => importFromUrl(db, w.ws, w.userId, `${base}/listing/48`));
+    const r = await importListing(w.ws, w.userId, `${base}/listing/48`);
     expect(r).toMatchObject({ created: true, photos: 1, missing: [] });
     const l = await withWorkspace(w.ws, (db) => getListing(db, r.listingId));
     expect(l).toMatchObject({ title: '48 Birch Lane', status: 'draft', facts: { price: 910000, beds: 4, baths: 3, sqft: 2400 } });
     expect(l.provenance._source).toBe(`${base}/listing/48`);
     expect(l.photos[0].rights).toBe('unconfirmed');
-    const again = await withWorkspace(w.ws, (db) => importFromUrl(db, w.ws, w.userId, `${base}/listing/48/`));
+    const again = await importListing(w.ws, w.userId, `${base}/listing/48/`);
     expect(again).toMatchObject({ listingId: r.listingId, created: false });
     const usage = await withWorkspace(w.ws, (db) => one(db, `select count(*)::int as n from usage_entries where kind = 'source_fetch'`));
     expect(usage.n).toBe(1);
-    await expect(withWorkspace(w.ws, (db) => importFromUrl(db, w.ws, w.userId, `${base}/gone`))).rejects.toThrow(/answered with 404/);
+    await expect(importListing(w.ws, w.userId, `${base}/gone`)).rejects.toThrow(/answered with 404/);
     delete process.env.ALLOW_PRIVATE_FETCH;
   });
 });

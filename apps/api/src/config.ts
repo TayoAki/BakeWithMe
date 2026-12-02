@@ -24,6 +24,7 @@ export const config = {
   instagramAppId: env('INSTAGRAM_APP_ID'),
   instagramAppSecret: env('INSTAGRAM_APP_SECRET'),
   openrouterKey: env('OPENROUTER_API_KEY'),
+  firecrawlKey: env('FIRECRAWL_API_KEY'),
   fastModel: env('FAST_MODEL', 'google/gemini-2.5-flash-lite'),
   escalationModel: env('ESCALATION_MODEL', 'google/gemini-2.5-flash'),
   storageDriver: env('STORAGE_DRIVER', 'local') as 'local' | 's3',

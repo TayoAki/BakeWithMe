@@ -47,7 +47,7 @@ export async function normalizePhoto(input: Buffer): Promise<{ body: Buffer; wid
   if (input.length > 15 * 1024 * 1024) throw new Error('Photo is larger than 15 MB.');
   const meta = await sharp(input).metadata().catch(() => null);
   if (!meta?.width || !meta.height || !['jpeg', 'png', 'webp', 'heif', 'avif'].includes(meta.format ?? '')) throw new Error('That file is not a supported photo (JPEG, PNG, WebP or HEIC).');
-  if (meta.width < 600 || meta.height < 600) throw new Error('Photo is too small. Use one at least 600px on each side.');
+  if (meta.width < 400 || meta.height < 400) throw new Error('Photo is too small. Use one at least 400px on each side.');
   const { data, info } = await sharp(input).rotate().resize(2160, 2160, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 90 }).toBuffer({ resolveWithObject: true });
   return { body: data, width: info.width, height: info.height };
 }

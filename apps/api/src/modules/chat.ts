@@ -4,7 +4,7 @@ import { emit, many, one, withWorkspace, type Db } from '../db.js';
 import { completeJson } from '../lib/ai.js';
 import { HttpError } from '../lib/http.js';
 import { recordUsage } from '../lib/usage.js';
-import { importFromUrl } from './listings.js';
+import { importListing } from './listings.js';
 import { createLaunchRun, pauseRun, runSummaries } from './runs.js';
 
 type Intent = { intent: 'launch' | 'import' | 'status' | 'pause' | 'resume' | 'help' | 'unsupported'; query: string; url?: string };
@@ -96,7 +96,7 @@ async function act(ws: string, userId: string, threadId: string, intent: Intent)
       let listingId: string, title: string;
       if (intent.url) {
         await withWorkspace(ws, (db) => emit(db, ws, 'assistant.progress', { text: 'Reading the listing page' }, { threadId }));
-        const imp = await withWorkspace(ws, (db) => importFromUrl(db, ws, userId, intent.url!));
+        const imp = await importListing(ws, userId, intent.url!);
         listingId = imp.listingId;
         title = (await withWorkspace(ws, (db) => one(db, 'select title from listings where id = $1', [listingId]))).title;
         if (intent.intent === 'import') {

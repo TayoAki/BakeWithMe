@@ -1,27 +1,28 @@
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import { parse } from 'node-html-parser';
-import { audit, emit, enqueue, many, one, type Db } from '../db.js';
+import { audit, emit, enqueue, many, one, withWorkspace, type Db } from '../db.js';
 import { sha256 } from '../lib/crypto.js';
 import { normalizePhoto } from '../lib/render.js';
 import { storage } from '../lib/storage.js';
 import { recordUsage, PRICES } from '../lib/usage.js';
 import { HttpError } from '../lib/http.js';
+import { FIRECRAWL_USD_PER_CREDIT, firecrawlEnabled, scrapeListing } from '../lib/firecrawl.js';
 import { notify } from '../lib/notify.js';
 import { invalidateSlot } from './delivery.js';
 
 export interface Facts {
   address?: string; city?: string; state?: string; zip?: string;
   price?: number; beds?: number; baths?: number; sqft?: number;
-  propertyType?: string; description?: string; listingStatus?: string;
+  propertyType?: string; description?: string; listingStatus?: string; mlsNumber?: string; listedBy?: string;
 }
-export const FACT_KEYS = ['address', 'city', 'state', 'zip', 'price', 'beds', 'baths', 'sqft', 'propertyType', 'description', 'listingStatus'] as const;
+export const FACT_KEYS = ['address', 'city', 'state', 'zip', 'price', 'beds', 'baths', 'sqft', 'propertyType', 'description', 'listingStatus', 'mlsNumber', 'listedBy'] as const;
 
 function cleanFacts(input: Record<string, unknown>): Facts {
   const f: Facts = {};
   const str = (k: keyof Facts, max: number) => { const v = input[k]; if (typeof v === 'string' && v.trim()) (f as any)[k] = v.trim().slice(0, max); };
   const num = (k: keyof Facts) => { const v = Number(String(input[k] ?? '').replace(/[$,\s]/g, '')); if (Number.isFinite(v) && v > 0) (f as any)[k] = v; };
-  str('address', 200); str('city', 80); str('state', 40); str('zip', 12); str('propertyType', 60); str('listingStatus', 40); str('description', 2000);
+  str('address', 200); str('city', 80); str('state', 40); str('zip', 12); str('propertyType', 60); str('listingStatus', 40); str('description', 2000); str('mlsNumber', 40); str('listedBy', 160);
   num('price'); num('beds'); num('baths'); num('sqft');
   return f;
 }
@@ -114,27 +115,62 @@ export async function addPhoto(db: Db, ws: string, listingId: string, input: Buf
   return a.id as string;
 }
 
-export async function importFromUrl(db: Db, ws: string, userId: string, rawUrl: string) {
+const MAX_IMPORT_PHOTOS = 20;
+
+/**
+ * Reads a listing page: facts, where each came from, and the photos. No database work happens here, so the
+ * slow network part never holds a transaction open.
+ */
+export async function readListingPage(rawUrl: string) {
   const url = await assertPublicUrl(rawUrl);
-  const key = `url:${url.hostname.replace(/^www\./, '')}${url.pathname.replace(/\/$/, '')}`.toLowerCase();
-  const known = await one(db, 'select id from listings where source_key = $1', [key]);
-  if (known) return { listingId: known.id as string, created: false, photos: 0, missing: [] as string[] };
-  const page = await fetchCapped(url, 3 * 1024 * 1024, 'text/html');
-  await recordUsage(db, ws, { stage: 'listing_import', kind: 'source_fetch', units: 1, costUsd: PRICES.source_fetch });
-  const { facts, provenance, images } = parseListingHtml(page.body.toString('utf8'), url.toString());
-  const { id } = await upsertListing(db, ws, key, facts, { ...provenance, _source: url.toString() }, url.toString());
-  let photos = 0;
-  for (const img of images) {
-    try {
-      const u = await assertPublicUrl(img);
-      const { body } = await fetchCapped(u, 15 * 1024 * 1024, 'image/*');
-      await addPhoto(db, ws, id, body); photos++;
-    } catch { /* a photo that fails is skipped; the agent can upload it */ }
+  let facts: Facts, provenance: Record<string, string>, images: string[], cost: { units: number; usd: number };
+  if (firecrawlEnabled() && process.env.ALLOW_PRIVATE_FETCH !== '1') {
+    const s = await scrapeListing(url.toString());
+    facts = cleanFacts(s.facts);
+    provenance = Object.fromEntries(Object.keys(facts).map((k) => [k, `read from ${url.hostname.replace(/^www\./, '')}`]));
+    images = s.images;
+    cost = { units: s.credits, usd: s.credits * FIRECRAWL_USD_PER_CREDIT };
+  } else {
+    const page = await fetchCapped(url, 3 * 1024 * 1024, 'text/html');
+    ({ facts, provenance, images } = parseListingHtml(page.body.toString('utf8'), url.toString()));
+    cost = { units: 1, usd: PRICES.source_fetch };
   }
-  await audit(db, ws, { type: 'user', id: userId }, 'listing.imported', id, { source: url.toString(), photos });
-  await emit(db, ws, 'listing.updated', { listingId: id });
+  // Photos are fetched a few at a time; one that fails is skipped and can be uploaded by hand.
+  const photos: Buffer[] = [];
+  const queue = images.slice(0, MAX_IMPORT_PHOTOS).map((src, i) => ({ src, i }));
+  const got: (Buffer | null)[] = [];
+  await Promise.all(Array.from({ length: 4 }, async () => {
+    for (let job = queue.shift(); job; job = queue.shift()) {
+      try { got[job.i] = (await fetchCapped(await assertPublicUrl(job.src), 15 * 1024 * 1024, 'image/*')).body; } catch { got[job.i] = null; }
+    }
+  }));
+  for (const b of got) if (b) photos.push(b);
+  return { url, facts, provenance, photos, cost };
+}
+
+export const sourceKeyFor = (url: URL) => `url:${url.hostname.replace(/^www\./, '')}${url.pathname.replace(/\/$/, '')}`.toLowerCase();
+
+export async function saveImported(db: Db, ws: string, userId: string, page: Awaited<ReturnType<typeof readListingPage>>) {
+  const { url, facts, provenance } = page;
+  const { id, created } = await upsertListing(db, ws, sourceKeyFor(url), facts, { ...provenance, _source: url.toString() }, url.toString());
+  let photos = 0;
+  if (created) {
+    await recordUsage(db, ws, { stage: 'listing_import', kind: 'source_fetch', units: page.cost.units, costUsd: page.cost.usd });
+    for (const body of page.photos) { try { await addPhoto(db, ws, id, body); photos++; } catch { /* unusable image */ } }
+    await audit(db, ws, { type: 'user', id: userId }, 'listing.imported', id, { source: url.toString(), photos });
+    await emit(db, ws, 'listing.updated', { listingId: id });
+  }
   const missing = ['address', 'price', 'beds', 'baths'].filter((k) => (facts as any)[k] === undefined);
-  return { listingId: id, created: true, photos, missing };
+  return { listingId: id, created, photos, missing };
+}
+
+/** Import a listing by link. Already-imported links return the existing listing without fetching again. */
+export async function importListing(ws: string, userId: string, rawUrl: string) {
+  const url = await assertPublicUrl(rawUrl);
+  const known = await withWorkspace(ws, (db) => one(db, 'select id from listings where source_key = $1', [sourceKeyFor(url)]));
+  if (known) return { listingId: known.id as string, created: false, photos: 0, missing: [] as string[] };
+  const page = await readListingPage(rawUrl);
+  return withWorkspace(ws, (db) => saveImported(db, ws, userId, page));
 }
 
 export async function createManual(db: Db, ws: string, userId: string, input: Record<string, unknown>) {
