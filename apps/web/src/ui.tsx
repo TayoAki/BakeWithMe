@@ -206,3 +206,10 @@ export function ZoneSelect({ id, value, onChange }: { id: string; value: string;
     </div>
   );
 }
+
+/** A small listing or post image. Decorative: the name is always beside it. Falls back to an icon tile. */
+export function Thumb({ src, size = 'm', icon = 'listings' }: { src?: string | null; size?: 's' | 'm' | 'l' | 'cover'; icon?: string }) {
+  return src
+    ? <img className={`thumb thumb-${size}`} src={src} alt="" loading="lazy" />
+    : <span className={`thumb thumb-${size} thumb-empty`} aria-hidden="true"><Icon name={icon} size={size === 'cover' ? 26 : 18} /></span>;
+}

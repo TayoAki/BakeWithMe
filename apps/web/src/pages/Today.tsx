@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { Notification, RunSummary, Today, TodayListing } from '../api';
 import { useQuery, useSession } from '../hooks';
-import { Chip, Empty, Icon, IconTile, PageHeader, PageState, fmtInstant, fmtLocal } from '../ui';
+import { Chip, Empty, Icon, IconTile, PageHeader, PageState, Thumb, fmtInstant, fmtLocal } from '../ui';
 import { runNext } from './Run';
 
 /** How long something has been waiting, in plain words. A day or more counts as late. */
@@ -21,6 +21,7 @@ function RunRow({ run, zone, showWait }: { run: RunSummary; zone: string; showWa
   const w = waiting(run.updated_at);
   return (
     <li className="run-row">
+      <Thumb src={run.cover} size="m" />
       <div className="run-row-main">
         <Link to={next.action?.to ?? `/runs/${run.id}`} className="run-row-title">{run.listing_title ?? 'Listing'}</Link>
         <p className="muted">{next.text}</p>
@@ -113,7 +114,7 @@ function UpNext({ items, zone }: { items: Today['upcoming']; zone: string }) {
           {items.slice(0, 4).map((u) => (
             <li key={u.id}>
               <Link to={`/runs/${u.runId}`} className="upnext-row">
-                <span className="icon-tile" aria-hidden="true"><Icon name={u.kind === 'carousel' ? 'profile' : 'review'} size={17} /></span>
+                <Thumb src={u.image} size="s" icon={u.kind === 'carousel' ? 'profile' : 'review'} />
                 <span className="upnext-main"><span className="upnext-title">{u.listingTitle ?? 'Listing'}</span><span className="muted small">Post {u.slot} · {u.kind === 'carousel' ? 'carousel' : 'photo'}</span></span>
                 <span className="upnext-time">{u.hold ? <Chip tone="amber" label="On hold" /> : fmtLocal(u.dueLocal)}</span>
               </Link>
@@ -156,9 +157,12 @@ function ListingsWidget({ listings, total }: { listings: TodayListing[]; total: 
             return (
               <li key={l.id}>
                 <Link to={l.run ? `/runs/${l.run.id}` : `/listings/${l.id}`} className="ltile">
-                  <span className={`ltile-tag ltile-${s.tone}`} aria-hidden="true" />
-                  <span className="ltile-title">{l.title}</span>
-                  <span className="ltile-state muted small">{s.label}</span>
+                  <Thumb src={l.cover} size={view === 'grid' ? 'cover' : 's'} />
+                  <span className="ltile-body">
+                    <span className={`ltile-tag ltile-${s.tone}`} aria-hidden="true" />
+                    <span className="ltile-title">{l.title}</span>
+                    <span className="ltile-state muted small">{s.label}</span>
+                  </span>
                 </Link>
               </li>
             );
@@ -234,7 +238,7 @@ export function TodayPage() {
             <Alerts d={d} />
             {top && next && w ? (
               <section className="hero" aria-labelledby="hero-title">
-                <IconTile name={top.status === 'needs_attention' ? 'alert' : top.status === 'needs_review' ? 'review' : 'listings'} tone={top.status === 'needs_attention' ? 'red' : 'warm'} />
+                {top.cover ? <Thumb src={top.cover} size="l" /> : <IconTile name={top.status === 'needs_attention' ? 'alert' : top.status === 'needs_review' ? 'review' : 'listings'} tone={top.status === 'needs_attention' ? 'red' : 'warm'} />}
                 <div className="hero-main">
                   <p className="eyebrow">Current priority</p>
                   <h2 id="hero-title">{top.listing_title ?? 'Listing'}</h2>
@@ -260,9 +264,11 @@ export function TodayPage() {
 
             <div className="widgets">
               <WeekWidget week={d.week} />
-              <UpNext items={d.upcoming} zone={zone} />
+              <div className="widget-stack">
+                <UpNext items={d.upcoming} zone={zone} />
+                <NotificationsWidget zone={zone} />
+              </div>
               <ListingsWidget listings={d.listings} total={d.setup.listings} />
-              <NotificationsWidget zone={zone} />
             </div>
 
             <Group title="Needs attention" runs={by('needs_attention')} zone={zone} showWait />

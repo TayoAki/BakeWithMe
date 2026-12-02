@@ -197,10 +197,22 @@ export async function buildServer() {
     return handleMessage(req.ws, req.userId, id(req), b.text);
   });
 
+  /** First photo of each listing, as a short-lived URL. Used wherever a listing is shown small. */
+  const covers = async (db: Db, listingIds: (string | null)[]) => {
+    const ids = [...new Set(listingIds.filter(Boolean))] as string[];
+    if (!ids.length) return new Map<string, string>();
+    const rows = await many(db, `select distinct on (listing_id) listing_id, object_key from assets where kind = 'photo' and listing_id = any($1) order by listing_id, position`, [ids]);
+    return new Map(await Promise.all(rows.map(async (r) => [r.listing_id as string, await storage.signedUrl(r.object_key, 3600)] as const)));
+  };
+
   // ---------- listings ----------
-  app.get('/api/listings', W, (req) => tx(req, (db) => many(db, `select l.id, l.title, l.status, l.updated_at, r.facts,
-    (select count(*)::int from assets a where a.listing_id = l.id and a.kind = 'photo') as photos
-    from listings l join listing_revisions r on r.id = l.current_revision_id where l.status <> 'archived' order by l.updated_at desc`)));
+  app.get('/api/listings', W, (req) => tx(req, async (db) => {
+    const rows = await many(db, `select l.id, l.title, l.status, l.updated_at, r.facts,
+      (select count(*)::int from assets a where a.listing_id = l.id and a.kind = 'photo') as photos
+      from listings l join listing_revisions r on r.id = l.current_revision_id where l.status <> 'archived' order by l.updated_at desc`);
+    const c = await covers(db, rows.map((r) => r.id));
+    return rows.map((r) => ({ ...r, cover: c.get(r.id) ?? null }));
+  }));
   app.post('/api/listings', W, async (req) => {
     const b = req.body as Record<string, unknown>;
     if (typeof b?.url === 'string' && b.url) return tx(req, (db) => importFromUrl(db, req.ws, req.userId, b.url as string));
@@ -281,7 +293,8 @@ export async function buildServer() {
     const last = await one(db, `select count(*)::int as n from deliveries where status = 'confirmed'
       and (confirmed_at at time zone $1)::date >= date_trunc('week', now() at time zone $1)::date - 7
       and (confirmed_at at time zone $1)::date < date_trunc('week', now() at time zone $1)::date`, [zone]);
-    const upcoming = await many(db, `select d.id, d.run_id as "runId", d.due_at as "dueAt", d.hold_reason as hold, p.slot, p.kind, l.title as "listingTitle"
+    const upcoming = await many(db, `select d.id, d.run_id as "runId", d.due_at as "dueAt", d.hold_reason as hold, p.slot, p.kind, l.title as "listingTitle",
+        (select a.object_key from assets a where a.id = p.asset_ids[1]) as image_key
       from deliveries d join post_versions p on p.id = d.post_version_id join workflow_runs r on r.id = d.run_id left join listings l on l.id = r.listing_id
       where d.status = 'scheduled' and d.publisher_owner = 'new' order by d.due_at limit 6`);
     const conn = await one(db, `select handle, state, can_publish, provider from connections where state <> 'revoked' order by (state = 'active' and can_publish) desc, created_at limit 1`);
@@ -292,13 +305,15 @@ export async function buildServer() {
           where r.listing_id = l.id and r.definition = 'listing_launch' and r.status <> 'cancelled' order by r.created_at desc limit 1) as run
       from listings l where l.status <> 'archived' order by l.updated_at desc limit 12`);
     const total = await one(db, `select count(*)::int as n from listings where status <> 'archived'`);
+    const cover = await covers(db, [...runs.map((r) => r.listing_id), ...listings.map((l) => l.id)]);
+    const withCover = (rs: any[]) => rs.map((r) => ({ ...r, cover: cover.get(r.listing_id) ?? null }));
     return {
-      timezone: zone, needsYou, running: g(['running', 'scheduled']), done: g(['completed']),
+      timezone: zone, needsYou: withCover(needsYou), running: withCover(g(['running', 'scheduled'])), done: withCover(g(['completed'])),
       week: { days, publishedThisWeek: days.reduce((n, d) => n + d.published, 0), scheduledThisWeek: days.reduce((n, d) => n + d.scheduled, 0), publishedLastWeek: last.n },
-      upcoming: upcoming.map((u) => ({ ...u, dueLocal: toLocal(u.dueAt, zone) })),
+      upcoming: await Promise.all(upcoming.map(async ({ image_key, ...u }) => ({ ...u, dueLocal: toLocal(u.dueAt, zone), image: image_key ? await storage.signedUrl(image_key, 3600) : null }))),
       setup: { listings: total.n, connection: conn ? { handle: conn.handle, state: conn.state, canPublish: conn.can_publish, simulated: conn.provider === 'sandbox' } : null,
         publishingPaused: Boolean(policy?.paused) || policy?.mode !== 'approve', killSwitch: w.kill_switch, held: held.n },
-      listings,
+      listings: listings.map((l) => ({ ...l, cover: cover.get(l.id) ?? null })),
     };
   }));
   app.get('/api/profile', W, (req) => tx(req, async (db) => {

@@ -45,7 +45,7 @@ export type DeliveryStatus = 'scheduled' | 'publishing' | 'unknown' | 'confirmed
 export interface RunSummary {
   id: string; status: RunStatus; stage: string; next_action: string | null; paused: boolean;
   created_at: string; updated_at: string; listing_id: string | null; listing_title: string | null;
-  published: number; next_due: string | null;
+  published: number; next_due: string | null; cover?: string | null;
 }
 export interface Delivery {
   id: string; status: DeliveryStatus; dueAt: string; dueLocal: string; zone: string; permalink: string | null;
@@ -62,8 +62,8 @@ export interface RunDetail {
   posts: Post[]; proposedSlots: string[]; steps: Step[]; events: RunEvent[];
 }
 export interface TodayDay { date: string; label: string; isToday: boolean; published: number; scheduled: number }
-export interface TodayUpcoming { id: string; runId: string; dueAt: string; dueLocal: string; hold: string | null; slot: number; kind: 'photo' | 'carousel'; listingTitle: string | null }
-export interface TodayListing { id: string; title: string; status: string; run: { id: string; status: RunStatus; paused: boolean } | null }
+export interface TodayUpcoming { id: string; runId: string; dueAt: string; dueLocal: string; hold: string | null; image: string | null; slot: number; kind: 'photo' | 'carousel'; listingTitle: string | null }
+export interface TodayListing { id: string; title: string; status: string; cover: string | null; run: { id: string; status: RunStatus; paused: boolean } | null }
 export interface Today {
   timezone: string; needsYou: RunSummary[]; running: RunSummary[]; done: RunSummary[];
   week: { days: TodayDay[]; publishedThisWeek: number; scheduledThisWeek: number; publishedLastWeek: number };
@@ -76,7 +76,7 @@ export interface Facts {
   address?: string; city?: string; state?: string; zip?: string; price?: number; beds?: number; baths?: number;
   sqft?: number; propertyType?: string; description?: string; listingStatus?: string;
 }
-export interface ListingRow { id: string; title: string; status: string; updated_at: string; facts: Facts; photos: number }
+export interface ListingRow { id: string; title: string; status: string; cover?: string | null; updated_at: string; facts: Facts; photos: number }
 export interface Listing {
   id: string; title: string; status: string; source_url: string | null; version: number; facts: Facts;
   provenance: Record<string, string>; verified_at: string | null; rights_confirmed: boolean | null;

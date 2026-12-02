@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, type ListingRow } from '../api';
 import { useAction, useQuery } from '../hooks';
-import { Chip, Empty, ErrorNote, Field, Icon, PageHeader, PageState, money } from '../ui';
+import { Chip, Empty, ErrorNote, Field, Icon, PageHeader, PageState, money, Thumb } from '../ui';
 
 function AddListing({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
@@ -71,6 +71,7 @@ export function ListingsPage() {
         <ul className="card list">
           {rows.map((l) => (
             <li key={l.id} className="run-row">
+              <Thumb src={l.cover} size="m" />
               <div className="run-row-main">
                 <Link to={`/listings/${l.id}`} className="run-row-title">{l.title}</Link>
                 <p className="muted">{[[l.facts.city, l.facts.state].filter(Boolean).join(', '), money(l.facts.price), l.facts.beds && `${l.facts.beds} bed`, l.facts.baths && `${l.facts.baths} bath`, `${l.photos} ${l.photos === 1 ? 'photo' : 'photos'}`].filter(Boolean).join(' · ')}</p>
