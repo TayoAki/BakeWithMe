@@ -17,6 +17,7 @@ const NAV: { to: string; label: string; mobileLabel?: string; icon: string; mobi
   { to: '/content', label: 'Content', icon: 'content', match: (p: string) => p.startsWith('/content') || p.startsWith('/profile') || p.startsWith('/runs') },
   { to: '/reports', label: 'Reports', icon: 'reports', match: (p: string) => p.startsWith('/reports') },
   { to: '/automations', label: 'Automations', icon: 'bolt', match: (p: string) => p.startsWith('/automations') },
+  { to: '/clients', label: 'Clients', icon: 'leads', match: (p: string) => p.startsWith('/clients') },
   { to: '/settings', label: 'Settings', icon: 'settings', match: (p: string) => p.startsWith('/settings') },
 ];
 
@@ -131,6 +132,13 @@ export function Shell() {
       { id: 'content', group: 'Go to', label: 'Content', sub: 'Posts, calendar and recurring series', icon: 'content', detail: 'Every post, the publishing calendar and the series that repeat.', run: () => navigate('/content') },
       { id: 'automations', group: 'Go to', label: 'Automations', sub: 'Auto-send templates', icon: 'bolt', detail: 'Pick the replies that may go out without review when a message matches a keyword.', run: () => navigate('/automations') },
       { id: 'changes', group: 'Go to', label: 'Listing changes', sub: 'Price and status changes at the source', icon: 'listings', detail: 'Changes noticed on the original listing pages, and the posts they affect.', run: () => navigate('/listings/changes') },
+      { id: 'clients', group: 'Go to', label: 'Clients overview', sub: 'Follow-ups, showings and deadlines this week', icon: 'leads', detail: 'Your client work at a glance.', run: () => navigate('/clients') },
+      { id: 'crm', group: 'Go to', label: 'CRM nurture', sub: 'Contacts and the next touch for each', icon: 'leads', detail: 'Follow-ups drafted for you and sent when you approve them.', run: () => navigate('/clients/nurture') },
+      { id: 'packs', group: 'Go to', label: 'Seller packs', sub: 'Listing presentations with your comparables', icon: 'doc', detail: 'The home, a range from your comparables, the marketing plan and a checklist.', run: () => navigate('/clients/packs') },
+      { id: 'showings', group: 'Go to', label: 'Buyer showings', sub: 'Tours, confirmations and itineraries', icon: 'plan', detail: 'Plan a tour, confirm each stop and share the itinerary.', run: () => navigate('/clients/showings') },
+      { id: 'transactions', group: 'Go to', label: 'Transactions', sub: 'Contract to close', icon: 'content', detail: 'Deadlines, documents and people for every deal.', run: () => navigate('/clients/transactions') },
+      { id: 'postclose', group: 'Go to', label: 'Post-close follow-up', sub: 'Care plans for past clients', icon: 'review', detail: 'Welcome home, check-ins, a review request and the home anniversary.', run: () => navigate('/clients/post-close') },
+      { id: 'team', group: 'Go to', label: 'Team & roles', sub: 'Members, roles and permissions', icon: 'capture', detail: 'Invite people and decide what each can see and do.', run: () => navigate('/clients/team') },
       { id: 'reports', group: 'Go to', label: 'Reports', sub: 'Weekly summary', icon: 'reports', detail: 'Posts, messages and leads for each week, with a short written summary.', run: () => navigate('/reports') },
       { id: 'runs', group: 'Go to', label: 'Runs', sub: `${rs.length} ${rs.length === 1 ? 'run' : 'runs'} in the history`, icon: 'history', detail: 'Every Instagram launch, with its status, what it needs next and how many posts are published.', stats: [['Need you', String(needs)], ['Running', String(live)], ['All runs', String(rs.length)]], run: () => navigate('/runs') },
       { id: 'notifications-page', group: 'Go to', label: 'Notifications', sub: unread ? `${unread} unread` : 'Everything Shebly has flagged', icon: 'bell', detail: 'The full inbox of notifications, including the ones already handled.', run: () => navigate('/notifications') },

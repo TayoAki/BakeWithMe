@@ -134,7 +134,7 @@ export async function draftTouch(ws: string, userId: string, touchId: string, fo
   const r = await completeJson({
     tier: 'fast',
     system: `You write a short personal email from a real estate agent to one of their contacts. Warm, specific, under 110 words, first person, plain text, one clear question or next step, signed with the agent's name.
-Use only facts given in the data. Never invent prices, market statistics, appointments, incentives or promises; where a number would help, offer to send it instead.
+Use only facts given in the data. Never invent prices, market statistics, appointments, incentives or promises, and make no claims about how the market is doing; where a number or market view would help, offer to send it instead.
 Never mention or imply anything about race, religion, national origin, family status, disability, sex or age, and do not steer toward or away from any area.`,
     task: 'Reply with {"subject":"...","body":"..."}.',
     data: { purpose: t.label, relationship: c.stage.replace('_', ' '), contactName: c.name, theirHome: c.address || null, closedOn: c.closed_on, notes: String(c.notes).slice(0, 400), buyerBrief: c.profile,

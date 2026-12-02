@@ -247,5 +247,5 @@ export function Tabs<T extends string>({ label, tabs, value, onChange }: { label
 export function Handle({ handle }: { handle?: string | null }) {
   return handle ? <p className="handle"><Icon name="instagram" size={20} />@{handle}</p> : <p className="handle"><Icon name="instagram" size={20} /><Link to="/settings#instagram">Connect Instagram</Link></p>;
 }
-export const initials = (name: string) => name.replace(/^@/, '').split(/[\s._]+/).filter(Boolean).slice(0, 2).map((p) => p[0]!.toUpperCase()).join('') || '?';
+export const initials = (name: string) => { const p = name.replace(/^@/, '').split(/[\s._&]+/).filter((w) => /^[\p{L}\p{N}]/u.test(w)); return ((p[0]?.[0] ?? '?') + (p.length > 1 ? p[p.length - 1][0] : '')).toUpperCase(); };
 export function Avatar({ name, size = 'm' }: { name: string; size?: 's' | 'm' | 'l' }) { return <span className={`avatar avatar-${size}`} aria-hidden="true">{initials(name)}</span>; }

@@ -21,6 +21,18 @@ import { ProfilePage } from './pages/Profile';
 import { SettingsPage } from './pages/Settings';
 import { RunsPage } from './pages/Runs';
 import { NotificationsPage } from './pages/Notifications';
+import { ClientsOverviewPage } from './pages/clients/Overview';
+import { NurturePage } from './pages/clients/Nurture';
+import { PostClosePage } from './pages/clients/PostClose';
+import { ShowingsPage } from './pages/clients/Showings';
+import { TransactionPage, TransactionsPage } from './pages/clients/Transactions';
+import { PackPage, PacksPage } from './pages/clients/Packs';
+import { TeamPage } from './pages/clients/Team';
+
+// An invitation link is remembered across sign-in or sign-up, then accepted once an account is signed in.
+const invited = location.pathname.match(/^\/invite\/([\w-]{10,})/);
+if (invited) { try { sessionStorage.setItem('invite', invited[1]); } catch { /* storage unavailable */ } }
+const pendingInvite = () => { try { return sessionStorage.getItem('invite'); } catch { return null; } };
 
 function RunPage() {
   const { id } = useParams();
@@ -38,6 +50,17 @@ export function App() {
     }
   }, []);
   useEffect(() => { void reload(); }, [reload]);
+  const [inviteNote, setInviteNote] = useState<string | null>(null);
+  const signedIn = Boolean(me);
+  useEffect(() => {
+    const token = pendingInvite();
+    if (!signedIn || !token) return;
+    try { sessionStorage.removeItem('invite'); } catch { /* storage unavailable */ }
+    api<{ workspaceId: string }>('/api/invites/accept', { body: { token } }).then(
+      (r) => { try { localStorage.setItem('workspace', r.workspaceId); } catch { /* storage unavailable */ } window.location.replace('/clients/team'); },
+      (e) => { setInviteNote(errorText(e)); window.history.replaceState(null, '', '/'); },
+    );
+  }, [signedIn]);
 
   const workspace = useMemo(() => {
     if (!me?.workspaces.length) return null;
@@ -55,6 +78,7 @@ export function App() {
   if (me === null) {
     return (
       <Announcer>
+        {pendingInvite() && <p className="note note-green invite-note" role="status">You have been invited to a workspace. Sign in, or create an account, with the email address the invitation was sent to.</p>}
         <Routes>
           <Route path="/login" element={<Login onDone={reload} />} />
           <Route path="/signup" element={<Signup onDone={reload} />} />
@@ -77,6 +101,7 @@ export function App() {
     <SessionContext.Provider value={{ me, workspace, reload }}>
       <Announcer>
         <EventStream workspaceId={workspace.id} />
+        {inviteNote && <p className="note note-red invite-note" role="alert"><span>{inviteNote}</span><button type="button" className="btn btn-small" onClick={() => setInviteNote(null)}>Dismiss</button></p>}
         <Routes>
           <Route element={<Shell />}>
             <Route index element={<DailyPlanPage />} />
@@ -88,6 +113,16 @@ export function App() {
             <Route path="notifications" element={<NotificationsPage />} />
             <Route path="runs/:id" element={<RunPage />} />
             <Route path="runs/:id/review" element={<ReviewPage />} />
+            <Route path="clients" element={<ClientsOverviewPage />} />
+            <Route path="clients/nurture" element={<NurturePage />} />
+            <Route path="clients/post-close" element={<PostClosePage />} />
+            <Route path="clients/showings" element={<ShowingsPage />} />
+            <Route path="clients/transactions" element={<TransactionsPage />} />
+            <Route path="clients/transactions/:id" element={<TransactionPage />} />
+            <Route path="clients/packs" element={<PacksPage />} />
+            <Route path="clients/packs/:id" element={<PackPage />} />
+            <Route path="clients/team" element={<TeamPage />} />
+            <Route path="invite/:token" element={<Navigate to="/" replace />} />
             <Route path="inbox" element={<InboxPage />} />
             <Route path="drafts" element={<DraftsPage />} />
             <Route path="content" element={<ContentPage />} />

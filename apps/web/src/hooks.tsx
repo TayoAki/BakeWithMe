@@ -26,7 +26,7 @@ export function Announcer({ children }: { children: ReactNode }) {
 
 // ---------- event stream ----------
 export const EVENT_NAMES = ['run.updated', 'step.updated', 'delivery.updated', 'message.created', 'post.updated',
-  'notification.created', 'listing.updated', 'assistant.progress', 'campaign.drafted', 'inbox.updated', 'lead.created', 'lead.updated', 'page.updated', 'report.updated'] as const;
+  'notification.created', 'listing.updated', 'assistant.progress', 'campaign.drafted', 'inbox.updated', 'lead.created', 'lead.updated', 'page.updated', 'report.updated', 'contact.updated', 'showing.updated', 'transaction.updated', 'pack.updated'] as const;
 export type LiveEvent = { name: string; data: Record<string, any> };
 type Handler = (e: LiveEvent) => void;
 const handlers = new Set<Handler>();

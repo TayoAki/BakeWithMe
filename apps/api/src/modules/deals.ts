@@ -414,7 +414,7 @@ ${sel.length ? `<table style="margin-top:16px"><thead><tr><th>Address</th><th>St
 <p class="note">This range is an estimate drawn from the comparable properties chosen by your agent. It is not an appraisal.</p></section>
 <section><h2>Marketing plan</h2>${(p.plan as any[]).map((s) => `<h3>${esc(s.title)}</h3><p>${esc(s.body)}</p>`).join('')}</section>
 <section><h2>Seller preparation checklist</h2><ul>${(p.checklist as any[]).map((c) => `<li>${c.done ? '☑' : '☐'} ${esc(c.text)}</li>`).join('')}</ul></section>
-<p class="note" style="text-align:center">Equal Housing Opportunity</p></main></body></html>`;
+<p class="note" style="text-align:center">Equal Housing Opportunity</p></main><script>if(location.hash==='#print')window.addEventListener('load',function(){setTimeout(function(){window.print()},400)})</script></body></html>`;
 }
 
 // ---------- overview ----------
