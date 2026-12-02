@@ -24,7 +24,7 @@ describe('sending from a member\'s own mailbox', () => {
     const calls: { url: string; body: any }[] = [];
     vi.stubGlobal('fetch', vi.fn(async (url: string, init: any) => { calls.push({ url: String(url), body: JSON.parse(init.body) }); return new Response(JSON.stringify({ successful: true, data: { id: 'm1' } }), { status: 200 }); }));
     const r = await sendTouch(w.ws, w.userId, touch.id);
-    expect(r).toEqual({ emailed: true, mailto: null });
+    expect(r).toMatchObject({ sent: true, emailed: true, mailto: null, manual: null });
     expect(calls).toHaveLength(1);
     expect(calls[0].url).toContain('/tools/execute/GMAIL_SEND_EMAIL');
     expect(calls[0].body).toMatchObject({ connected_account_id: 'ca_1', user_id: `${w.ws}:${w.userId}`, arguments: { recipient_email: 'jordan@example.com', is_html: false } });
