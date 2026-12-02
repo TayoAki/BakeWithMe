@@ -28,6 +28,10 @@ import { decryptToken } from './lib/crypto.js';
 import { registerGrowthRoutes } from './growthRoutes.js';
 import { registerClientRoutes } from './clientRoutes.js';
 import { requirePerm } from './modules/team.js';
+import { alert } from './lib/alerts.js';
+
+// A stray rejection from a library must not take every agent's session down with it. It is logged and alerted instead.
+process.on('unhandledRejection', (e) => { void alert('unhandled_rejection', { error: String((e as Error)?.stack ?? e).slice(0, 600) }); });
 
 declare module 'fastify' { interface FastifyRequest { userId: string; ws: string; role: string } }
 
