@@ -74,14 +74,16 @@ export interface Today {
 
 export interface Facts {
   address?: string; city?: string; state?: string; zip?: string; price?: number; beds?: number; baths?: number;
-  sqft?: number; propertyType?: string; description?: string; listingStatus?: string;
+  sqft?: number; propertyType?: string; description?: string; listingStatus?: string; mlsNumber?: string; listedBy?: string;
 }
 export interface ListingRow { id: string; title: string; status: string; cover?: string | null; updated_at: string; facts: Facts; photos: number }
 export interface Listing {
   id: string; title: string; status: string; source_url: string | null; version: number; facts: Facts;
   provenance: Record<string, string>; verified_at: string | null; rights_confirmed: boolean | null;
-  photos: { id: string; altText: string | null; url: string; width: number; height: number }[];
+  photos: ListingPhoto[];
+  runs?: { id: string; status: RunStatus; paused: boolean; created_at: string; updated_at: string }[];
 }
+export interface ListingPhoto { id: string; altText: string | null; url: string; width: number; height: number }
 
 export interface Connection {
   id: string; provider: string; handle: string; state: string; canRead: boolean; canPublish: boolean;
@@ -109,3 +111,4 @@ export interface WorkspaceSettings {
 }
 export interface Usage { month: string; totalUsd: number; postsPublished: number; byKind: { kind: string; units: number; cost: number }[] }
 export interface PrivacyRequest { id: string; kind: 'export' | 'delete'; status: string; created_at: string; completed_at: string | null }
+export interface ActivityRow { id: string | number; actor_type: 'user' | 'system' | 'operator'; action: string; subject: string | null; created_at: string; actor_name: string | null }

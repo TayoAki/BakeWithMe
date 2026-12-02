@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { api, type ListingRow, type Notification, type RunSummary, type Thread } from './api';
 import { useAnnounce, useLiveEvent, useMedia, useQuery, useSession } from './hooks';
 import { ChatPane, ThreadList } from './Chat';
@@ -18,6 +18,7 @@ const NAV: { to: string; label: string; mobileLabel?: string; icon: string; mobi
 function backFor(path: string): { to: string; label: string } | null {
   if (/^\/runs\/[^/]+\/review/.test(path)) return { to: path.replace(/\/review.*$/, ''), label: 'Run' };
   if (path.startsWith('/runs/')) return { to: '/today', label: 'Today' };
+  if (path === '/runs') return { to: '/today', label: 'Today' };
   if (path.startsWith('/listings/')) return { to: '/listings', label: 'Listings' };
   return null;
 }
@@ -57,6 +58,13 @@ export function Shell() {
   const unread = notes.data?.filter((n) => n.state === 'unread').length ?? 0;
   useLiveEvent((e) => { if (e.name === 'notification.created' && e.data.title) announce(`New notification: ${e.data.title}`); });
   useEffect(() => { setOpen(false); }, [pathname]);
+  // The notifications page marks things read; keep the bell count in step with it.
+  const reloadNotes = notes.reload;
+  useEffect(() => {
+    const on = () => void reloadNotes();
+    window.addEventListener('notifications-changed', on);
+    return () => window.removeEventListener('notifications-changed', on);
+  }, [reloadNotes]);
   useEffect(() => {
     if (!open) return;
     panelRef.current?.focus();
@@ -111,6 +119,8 @@ export function Shell() {
       { id: 'home', group: 'Go to', label: 'Home', sub: 'Just the chat with Shebly', icon: 'home', detail: 'Closes the app panel and gives the chat the whole stage.', run: () => navigate('/chat') },
       { id: 'today', group: 'Go to', label: 'Today', sub: needs ? `${needs} ${needs === 1 ? 'needs' : 'need'} you` : 'What needs you, what is running', icon: 'today', detail: 'Your current priority, runs in progress and what finished this week.', stats: [['Need you', String(needs)], ['Running', String(live)], ['All runs', String(rs.length)]], run: () => navigate('/today') },
       { id: 'listings', group: 'Go to', label: 'Listings', sub: `${ls.length} ${ls.length === 1 ? 'listing' : 'listings'}`, icon: 'listings', detail: 'Every listing with its facts, photos and confirmation status.', stats: [['Confirmed', String(ls.filter((l) => l.status === 'verified').length)], ['Waiting to confirm', String(ls.filter((l) => l.status !== 'verified').length)]], run: () => navigate('/listings') },
+      { id: 'runs', group: 'Go to', label: 'Runs', sub: `${rs.length} ${rs.length === 1 ? 'run' : 'runs'} in the history`, icon: 'history', detail: 'Every Instagram launch, with its status, what it needs next and how many posts are published.', stats: [['Need you', String(needs)], ['Running', String(live)], ['All runs', String(rs.length)]], run: () => navigate('/runs') },
+      { id: 'notifications-page', group: 'Go to', label: 'Notifications', sub: unread ? `${unread} unread` : 'Everything Shebly has flagged', icon: 'bell', detail: 'The full inbox of notifications, including the ones already handled.', run: () => navigate('/notifications') },
       { id: 'profile', group: 'Go to', label: 'Profile', sub: 'Published and upcoming posts', icon: 'profile', detail: 'Your Instagram grid, with upcoming posts marked at their scheduled time.', run: () => navigate('/profile') },
       { id: 'settings', group: 'Go to', label: 'Settings', sub: 'Workspace, Instagram, publishing', icon: 'settings', detail: 'Brand, the Instagram connection, pausing, notifications, usage and privacy.', run: () => navigate('/settings') },
       { id: 'new-chat', group: 'Actions', label: 'New chat', sub: 'Start fresh with Shebly', icon: 'chat', detail: 'Opens an empty chat and puts the cursor in the composer.', run: newChat },
@@ -212,7 +222,7 @@ export function Shell() {
               </li>
             ))}
           </ul>
-          <p className="notif-foot"><Kbd>Esc</Kbd> to close</p>
+          <p className="notif-foot"><Link to="/notifications" className="notif-all">See all notifications</Link><span><Kbd>Esc</Kbd> to close</span></p>
         </div>
       )}
       {palette && <Palette commands={commands} onClose={() => setPalette(false)} />}

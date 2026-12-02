@@ -12,6 +12,8 @@ import { RunView } from './pages/Run';
 import { ReviewPage } from './pages/Review';
 import { ProfilePage } from './pages/Profile';
 import { SettingsPage } from './pages/Settings';
+import { RunsPage } from './pages/Runs';
+import { NotificationsPage } from './pages/Notifications';
 
 function RunPage() {
   const { id } = useParams();
@@ -75,6 +77,8 @@ export function App() {
             <Route path="chat" element={<TodayPage />} />
             <Route path="listings" element={<ListingsPage />} />
             <Route path="listings/:id" element={<ListingDetailPage />} />
+            <Route path="runs" element={<RunsPage />} />
+            <Route path="notifications" element={<NotificationsPage />} />
             <Route path="runs/:id" element={<RunPage />} />
             <Route path="runs/:id/review" element={<ReviewPage />} />
             <Route path="profile" element={<ProfilePage />} />

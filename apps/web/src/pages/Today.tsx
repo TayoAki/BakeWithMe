@@ -36,11 +36,14 @@ function RunRow({ run, zone, showWait }: { run: RunSummary; zone: string; showWa
   );
 }
 
-function Group({ title, runs, zone, empty, showWait }: { title: string; runs: RunSummary[]; zone: string; empty?: string; showWait?: boolean }) {
+function Group({ title, runs, zone, empty, showWait, all }: { title: string; runs: RunSummary[]; zone: string; empty?: string; showWait?: boolean; all?: boolean }) {
   if (!runs.length && !empty) return null;
   return (
     <section className="group" aria-label={title}>
-      <h2 className="section-title">{title} <span className="count">{runs.length}</span></h2>
+      <div className="section-head">
+        <h2 className="section-title">{title} <span className="count">{runs.length}</span></h2>
+        {all && <Link to="/runs" className="section-link">See all runs</Link>}
+      </div>
       {runs.length === 0 ? <p className="muted">{empty}</p> : <ul className="card list">{runs.map((r) => <RunRow key={r.id} run={r} zone={zone} showWait={showWait} />)}</ul>}
     </section>
   );
@@ -274,8 +277,8 @@ export function TodayPage() {
             <Group title="Needs attention" runs={by('needs_attention')} zone={zone} showWait />
             <Group title="Needs review" runs={by('needs_review')} zone={zone} showWait />
             <Group title="Waiting for you to confirm" runs={by('needs_input')} zone={zone} showWait />
-            <Group title="Running" runs={d.running} zone={zone} empty="No runs are drafting or scheduled." />
-            <Group title="Done this week" runs={d.done} zone={zone} empty="Nothing has finished in the last 7 days." />
+            <Group title="Running" runs={d.running} zone={zone} empty="No runs are drafting or scheduled." all />
+            <Group title="Done this week" runs={d.done} zone={zone} empty="Nothing has finished in the last 7 days." all />
           </>
         );
       }}</PageState>
