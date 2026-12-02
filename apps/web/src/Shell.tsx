@@ -6,9 +6,9 @@ import { ChatPane, ThreadList } from './Chat';
 import { Palette, type Command } from './Palette';
 import { Icon, Kbd, fmtInstant } from './ui';
 
-const isToday = (p: string) => p === '/' || p.startsWith('/today') || p.startsWith('/runs');
+const isToday = (p: string) => p.startsWith('/today') || p.startsWith('/runs');
 const NAV: { to: string; label: string; mobileLabel?: string; icon: string; mobileIcon?: string; match: (p: string) => boolean }[] = [
-  { to: '/chat', label: 'Home', mobileLabel: 'Chat', icon: 'home', mobileIcon: 'chat', match: (p: string) => p === '/chat' },
+  { to: '/chat', label: 'Home', mobileLabel: 'Chat', icon: 'home', mobileIcon: 'chat', match: (p: string) => p === '/chat' || p === '/' },
   { to: '/today', label: 'Today', icon: 'today', match: isToday },
   { to: '/listings', label: 'Listings', icon: 'listings', match: (p: string) => p.startsWith('/listings') },
   { to: '/profile', label: 'Profile', icon: 'profile', match: (p: string) => p.startsWith('/profile') },
@@ -94,13 +94,14 @@ export function Shell() {
   const back = backFor(pathname);
   const bellLabel = unread ? `Notifications, ${unread} unread` : 'Notifications';
   const initials = me.user.name.split(/\s+/).map((s) => s[0]).slice(0, 2).join('').toUpperCase() || '?';
-  const onChat = pathname === '/chat';
+  // The app pane is closed on the landing page: a new session starts with just the chat.
+  const onChat = pathname === '/chat' || pathname === '/';
   const showChat = !mobile || onChat;
-  const showMain = !mobile || !onChat;
+  const showMain = !onChat;
   const list = <ThreadList threads={threads} threadId={threadId} onSelect={selectThread} onNew={newChat} onClose={wide ? undefined : () => setChatsDrawer(false)} />;
 
   return (
-    <div className={`shell ${wide && chatsPinned ? 'with-chats' : ''}`}>
+    <div className={`shell ${wide && chatsPinned ? 'with-chats' : ''} ${!mobile && onChat ? 'chat-only' : ''}`}>
       <a href="#main" className="skip-link">Skip to content</a>
       <nav className="rail" aria-label="Main">
         <div className="rail-mark" aria-hidden="true">R</div>
@@ -144,7 +145,7 @@ export function Shell() {
 
       {showChat && (
         <div className="col-chat">
-          <ChatPane threads={threads} threadId={threadId} setThreadId={setThreadId} onNew={newChat} inputRef={inputRef} chatsOpen={chatsOpen} toggleChats={toggleChats} />
+          <ChatPane threads={threads} threadId={threadId} setThreadId={setThreadId} onNew={newChat} inputRef={inputRef} chatsOpen={chatsOpen} toggleChats={toggleChats} onCollapse={!mobile && !onChat ? () => navigate('/chat') : undefined} />
         </div>
       )}
 

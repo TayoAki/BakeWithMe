@@ -96,10 +96,10 @@ export function ThreadList({ threads, threadId, onSelect, onNew, onClose }: { th
 // ---------- chat pane ----------
 interface ChatProps {
   threads: Query<Thread[]>; threadId: string | null; setThreadId: (id: string | null) => void; onNew: () => void;
-  inputRef: RefObject<HTMLTextAreaElement>; chatsOpen: boolean; toggleChats: () => void;
+  inputRef: RefObject<HTMLTextAreaElement>; chatsOpen: boolean; toggleChats: () => void; onCollapse?: () => void;
 }
 
-export function ChatPane({ threads, threadId, setThreadId, onNew, inputRef, chatsOpen, toggleChats }: ChatProps) {
+export function ChatPane({ threads, threadId, setThreadId, onNew, inputRef, chatsOpen, toggleChats, onCollapse }: ChatProps) {
   const { me } = useSession();
   const runs = useQuery<RunSummary[]>('/api/runs', ['run.updated', 'delivery.updated', 'step.updated']);
   const listings = useQuery<ListingRow[]>('/api/listings', ['listing.updated']);
@@ -147,20 +147,21 @@ export function ChatPane({ threads, threadId, setThreadId, onNew, inputRef, chat
 
   const submit = (e?: FormEvent) => { e?.preventDefault(); if (!text.trim() || sending) return; const t = text; setText(''); void send(t); };
   const chips = [
-    { label: 'Launch a listing', run: () => { setText('Launch '); inputRef.current?.focus(); } },
-    { label: 'What needs me?', run: () => void send('What needs me?') },
-    { label: 'Paste a listing link', run: () => { setPlaceholder('Paste the listing link here'); inputRef.current?.focus(); } },
+    { label: 'Launch a listing', icon: 'listings', run: () => { setText('Launch '); inputRef.current?.focus(); } },
+    { label: 'What needs me?', icon: 'today', run: () => void send('What needs me?') },
+    { label: 'Paste a listing link', icon: 'external', run: () => { setPlaceholder('Paste the listing link here'); inputRef.current?.focus(); } },
   ];
   const empty = !threadId || (thread.data !== undefined && count === 0 && !sending);
   const title = threadId ? thread.data?.thread.title ?? threads.data?.find((t) => t.id === threadId)?.title ?? 'Chat' : 'New chat';
 
   return (
     <Ctx.Provider value={{ runs: runs.data, listings: listings.data, send: (t) => void send(t), busy: !!sending }}>
-      <section className="chat" aria-label="Chat with Shebly">
+      <section className={`chat ${empty && !showPending ? 'is-empty' : ''}`} aria-label="Chat with Shebly">
         <header className="chat-head">
           <button type="button" className="icon-btn" aria-label={chatsOpen ? 'Hide previous chats' : 'Show previous chats'} aria-expanded={chatsOpen} onClick={toggleChats}><Icon name="sidebar" /></button>
           <h2 className="chat-title">{title}</h2>
           <button type="button" className="icon-btn" aria-label="New chat" title="New chat" onClick={onNew}><Icon name="plus" /></button>
+          {onCollapse && <button type="button" className="icon-btn" aria-label="Close the app panel and show only the chat" title="Show only the chat" onClick={onCollapse}><Icon name="close" /></button>}
         </header>
 
         <div className="chat-scroll">
@@ -198,7 +199,7 @@ export function ChatPane({ threads, threadId, setThreadId, onNew, inputRef, chat
               onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); } }} />
             <div className="composer-row">
               <div className="composer-chips" role="group" aria-label="Suggestions">
-                {chips.map((c) => <button key={c.label} type="button" className="chip-btn" disabled={!!sending} onClick={c.run}>{c.label}</button>)}
+                {chips.map((c) => <button key={c.label} type="button" className="chip-btn" disabled={!!sending} onClick={c.run}><Icon name={c.icon} size={15} />{c.label}</button>)}
               </div>
               <button type="submit" className="send-btn" aria-label="Send message" disabled={!!sending || !text.trim()}><Icon name="send" size={18} /></button>
             </div>
