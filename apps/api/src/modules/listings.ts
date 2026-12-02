@@ -121,7 +121,7 @@ const MAX_IMPORT_PHOTOS = 20;
  * Reads a listing page: facts, where each came from, and the photos. No database work happens here, so the
  * slow network part never holds a transaction open.
  */
-export async function readListingPage(rawUrl: string, opts: { photos?: boolean } = {}) {
+export async function readListingPage(rawUrl: string, opts: { photos?: boolean; maxPhotos?: number } = {}) {
   const url = await assertPublicUrl(rawUrl);
   let facts: Facts, provenance: Record<string, string>, images: string[], cost: { units: number; usd: number };
   if (firecrawlEnabled() && process.env.ALLOW_PRIVATE_FETCH !== '1') {
@@ -137,7 +137,7 @@ export async function readListingPage(rawUrl: string, opts: { photos?: boolean }
   }
   // Photos are fetched a few at a time; one that fails is skipped and can be uploaded by hand.
   const photos: Buffer[] = [];
-  const queue = (opts.photos === false ? [] : images.slice(0, MAX_IMPORT_PHOTOS)).map((src, i) => ({ src, i }));
+  const queue = (opts.photos === false ? [] : images.slice(0, opts.maxPhotos ?? MAX_IMPORT_PHOTOS)).map((src, i) => ({ src, i }));
   const got: (Buffer | null)[] = [];
   await Promise.all(Array.from({ length: 4 }, async () => {
     for (let job = queue.shift(); job; job = queue.shift()) {

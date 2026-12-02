@@ -25,6 +25,8 @@ import { authorizeUrl, exchangeCode } from './providers/instagram.js';
 import { accountStatus, composioAdapter, composioEnabled, packToken, removeAccount, startLink } from './providers/composio.js';
 import { decryptToken } from './lib/crypto.js';
 import { registerGrowthRoutes } from './growthRoutes.js';
+import { registerClientRoutes } from './clientRoutes.js';
+import { requirePerm } from './modules/team.js';
 
 declare module 'fastify' { interface FastifyRequest { userId: string; ws: string; role: string } }
 
@@ -340,6 +342,7 @@ export async function buildServer() {
       items: z.array(z.object({ postVersionId: z.string().uuid(), version: z.number().int(), scheduledLocal: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/) })).min(1).max(3) }).parse(req.body);
     const key = req.headers['idempotency-key'];
     return tx(req, async (db) => {
+      await requirePerm(db, req.userId, 'approve_posts');
       if (typeof key === 'string') { const seen = await one(db, 'select response from idempotency_keys where key = $1', [key]); if (seen) return seen.response; }
       const out = { scheduled: await approveBatch(db, req.ws, req.userId, id(req), b) };
       if (typeof key === 'string') await db.query('insert into idempotency_keys(workspace_id, key, response) values ($1,$2,$3)', [req.ws, key.slice(0, 100), JSON.stringify(out)]);
@@ -550,6 +553,7 @@ export async function buildServer() {
     return reply.type('text/html').send(`<!doctype html><meta charset="utf-8"><title>Sandbox post</title><body style="font:16px system-ui;max-width:480px;margin:40px auto;padding:0 16px"><p><b>Simulated Instagram post</b> on ${esc(m.account_id)}<br><small>${new Date(m.published_at).toISOString()}</small></p><p style="white-space:pre-wrap">${esc(m.caption ?? '')}</p></body>`);
   });
   registerGrowthRoutes(app, { W, tx, id });
+  registerClientRoutes(app, { W, A: { preHandler: authed }, tx, id });
   app.get('/health', async () => ({ ok: true }));
   // The embedded design editor (Forme) is served from this origin, with its fonts and art at /art.
   const forme = resolve(ROOT, 'apps/forme/dist');

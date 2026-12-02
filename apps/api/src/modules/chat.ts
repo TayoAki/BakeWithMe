@@ -26,6 +26,9 @@ const PAGES: Record<string, { to: string; label: string }> = {
   inbox: { to: '/inbox', label: 'Inbox' }, messages: { to: '/inbox', label: 'Inbox' }, leads: { to: '/leads?tab=leads', label: 'Leads' }, pages: { to: '/leads', label: 'Lead capture pages' },
   drafts: { to: '/drafts', label: 'Reply drafts' }, content: { to: '/content', label: 'Content' }, series: { to: '/content?tab=recurring', label: 'Recurring content' }, recurring: { to: '/content?tab=recurring', label: 'Recurring content' },
   automations: { to: '/automations', label: 'Auto-send' }, autosend: { to: '/automations', label: 'Auto-send' }, changes: { to: '/listings/changes', label: 'Listing changes' },
+  clients: { to: '/clients', label: 'Clients overview' }, crm: { to: '/clients/nurture', label: 'CRM nurture' }, contacts: { to: '/clients/nurture', label: 'CRM nurture' }, nurture: { to: '/clients/nurture', label: 'CRM nurture' },
+  packs: { to: '/clients/packs', label: 'Seller packs' }, showings: { to: '/clients/showings', label: 'Buyer showings' }, transactions: { to: '/clients/transactions', label: 'Transactions' },
+  postclose: { to: '/clients/post-close', label: 'Post-close follow-up' }, team: { to: '/clients/team', label: 'Team & roles' },
   reports: { to: '/reports', label: 'Reports' }, report: { to: '/reports', label: 'Reports' }, plan: { to: '/today', label: 'Today' },
   activity: { to: '/settings#activity', label: 'Activity' }, privacy: { to: '/settings#privacy', label: 'Privacy' },
 };
@@ -130,7 +133,7 @@ Intents:
 - "status": the agent asks what needs them or what is in progress across the workspace.
 - "pause", "resume", "cancel", "retry": about a launch. Set "listingId" if you can tell which.
 - "rewrite": change a drafted caption. Put the requested change in "instruction", the post number in "slot" if given.
-- "open": go to a page. "target" is one of today, inbox, drafts, leads, pages, content, series, automations, changes, reports, listings, profile, calendar, settings, notifications, usage, runs, activity. Questions about Instagram messages or comments waiting, leads, buyer pages or the weekly report are an "answer" from the workspace data (inboxWaiting, openLeads, buyerPages), followed by the page to open as a suggestion. Replies to buyers are drafted in the Inbox and sent there by the agent; you do not send them from chat.
+- "open": go to a page. "target" is one of clients, crm, packs, showings, transactions, postclose, team, today, inbox, drafts, leads, pages, content, series, automations, changes, reports, listings, profile, calendar, settings, notifications, usage, runs, activity. Questions about Instagram messages or comments waiting, leads, buyer pages or the weekly report are an "answer" from the workspace data (inboxWaiting, openLeads, buyerPages), followed by the page to open as a suggestion. Replies to buyers are drafted in the Inbox and sent there by the agent; you do not send them from chat.
 - "usage", "notifications", "connect" (Instagram account), "help".
 - "unsupported": the agent wants something done that this workspace cannot do yet (sending messages to people, booking, contracts, money, anything on another service). Write a one or two sentence "reply" that says so plainly and, if it is a real task, that you have left it for them. A question you simply cannot answer from the data (the weather, general knowledge) is an "answer" saying you only know this workspace.
 Rules: never invent facts, prices, features, schools or neighborhood claims. Never describe the kind of person who should live in a home. If the data does not contain the answer, say so plainly. You cannot approve, publish or confirm a listing yourself; point to where the agent does it. No emoji. Plain sentences, no markdown.`;
