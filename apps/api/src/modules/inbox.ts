@@ -98,7 +98,9 @@ export async function draftReply(ws: string, itemId: string, force = false) {
     if (auto) {
       await withWorkspace(ws, (db) => db.query(`update inbox_items set template_id = $2, draft_reply = $3, intent = $4, priority = 2, status = 'drafted', reason = 'Matched one of your auto-send templates.' where id = $1`,
         [itemId, auto.templateId, auto.text, auto.kind === 'thanks' ? 'praise' : 'details']));
-      try { return await sendReply(ws, null, itemId, auto.text); } catch { return withWorkspace(ws, (db) => one(db, 'select * from inbox_items where id = $1', [itemId])); }
+      // A link in a comment reply cannot be tapped. When the connection can, a guide or quiz link goes by direct message.
+      const byDm = item.kind === 'comment' && ['guide', 'quiz'].includes(auto.kind) && Boolean(item.author_ref) && Boolean(inboxFor(String((await withWorkspace(ws, (db) => one(db, 'select provider from connections where id = $1', [item.connection_id])))?.provider ?? ''))?.privateReply);
+      try { return await sendReply(ws, null, itemId, auto.text, byDm ? 'dm' : 'public'); } catch { return withWorkspace(ws, (db) => one(db, 'select * from inbox_items where id = $1', [itemId])); }
     }
   }
   const t = ctx.draftOthers || force ? await triage(ws, item, ctx.listings, ctx.agent) : { ...triageByRules(item, ctx.listings, ctx.agent), reply: '', reason: undefined };
@@ -119,14 +121,15 @@ export async function draftReply(ws: string, itemId: string, force = false) {
 }
 
 /** Sends a reply to Instagram. The row is claimed first, so two clicks or two workers cannot send twice. */
-export async function sendReply(ws: string, userId: string | null, itemId: string, text: string) {
+export async function sendReply(ws: string, userId: string | null, itemId: string, text: string, via: 'public' | 'dm' = 'public') {
   text = text.trim();
   if (!text) throw new HttpError(400, 'Write a reply first.');
   const claim = await withWorkspace(ws, async (db) => {
     const item = await one(db, `update inbox_items set status = 'sending', last_error = null where id = $1 and status in ('new','drafted','failed') returning *`, [itemId]);
     if (!item) throw new HttpError(409, 'This message was already answered or is being sent.');
-    const limit = item.kind === 'comment' ? 300 : 1000;
-    if (text.length > limit) throw new HttpError(422, `Keep ${item.kind === 'comment' ? 'comment replies' : 'messages'} under ${limit} characters.`);
+    if (via === 'dm' && item.kind !== 'comment') throw new HttpError(422, 'Only a comment can be answered in a direct message this way.');
+    const limit = item.kind === 'comment' && via === 'public' ? 300 : 1000;
+    if (text.length > limit) throw new HttpError(422, `Keep ${limit === 300 ? 'comment replies' : 'messages'} under ${limit} characters.`);
     const conn = await one(db, `select * from connections where id = $1 and state = 'active'`, [item.connection_id]);
     if (!conn) throw new HttpError(409, 'Reconnect Instagram before replying.');
     return { item, conn };
@@ -134,7 +137,10 @@ export async function sendReply(ws: string, userId: string | null, itemId: strin
   const adapter = inboxFor(claim.conn.provider);
   try {
     if (!adapter) throw new ProviderError('This connection cannot send replies.', 'definite', { permanent: true });
-    await adapter.reply(toProviderConnection(claim.conn), { kind: claim.item.kind, externalId: claim.item.external_id, externalRef: claim.item.external_ref }, text);
+    if (via === 'dm') {
+      if (!adapter.privateReply) throw new ProviderError('This connection cannot answer a comment in a direct message. Reply in public instead.', 'definite', { permanent: true });
+      await adapter.privateReply(toProviderConnection(claim.conn), { externalId: claim.item.external_id, authorRef: claim.item.author_ref }, text);
+    } else await adapter.reply(toProviderConnection(claim.conn), { kind: claim.item.kind, externalId: claim.item.external_id, externalRef: claim.item.external_ref }, text);
   } catch (e: any) {
     // An unknown outcome may have been delivered: it is not offered for an automatic resend.
     const unknown = e instanceof ProviderError && e.outcome === 'unknown';
@@ -146,9 +152,9 @@ export async function sendReply(ws: string, userId: string | null, itemId: strin
     throw new HttpError(502, message);
   }
   return withWorkspace(ws, async (db) => {
-    const u = await one(db, `update inbox_items set status = 'replied', reply_text = $2, replied_at = now(), replied_by = $3, auto_replied = $4 where id = $1 returning *`, [itemId, text, userId, userId === null]);
+    const u = await one(db, `update inbox_items set status = 'replied', reply_text = $2, replied_at = now(), replied_by = $3, auto_replied = $4, reply_via = $5 where id = $1 returning *`, [itemId, text, userId, userId === null, via]);
     await clearNotifications(db, itemId, ['inbox_reply']);
-    await audit(db, ws, userId ? { type: 'user', id: userId } : { type: 'system' }, 'inbox.replied', itemId, { kind: claim.item.kind, auto: userId === null });
+    await audit(db, ws, userId ? { type: 'user', id: userId } : { type: 'system' }, 'inbox.replied', itemId, { kind: claim.item.kind, auto: userId === null, via });
     await emit(db, ws, 'inbox.updated', { itemId });
     return u;
   });
@@ -178,13 +184,22 @@ export async function syncWorkspaceInbox(ws: string): Promise<{ added: number; a
     await withWorkspace(ws, (db) => db.query('update connections set can_inbox = false where id = $1', [conn.id]));
     return { added: 0, available: false, reason: e instanceof ProviderError && (e.opts.reconnect || e.opts.permanent) ? 'Instagram has not granted access to messages and comments for this connection.' : 'Instagram could not be reached. It will be tried again shortly.' };
   }
-  const fresh = await withWorkspace(ws, async (db) => {
+  const fresh = await storeInbound(ws, conn, items);
+  for (const id of fresh) { try { await draftReply(ws, id); } catch { /* stays new; the agent can still answer by hand */ } }
+  return { added: fresh.length, available: true };
+}
+
+/** Stores inbound items once each and returns the ids of the new ones. */
+async function storeInbound(ws: string, conn: any, items: InboundItem[]): Promise<string[]> {
+  return withWorkspace(ws, async (db) => {
     if (!conn.can_inbox) await db.query('update connections set can_inbox = true where id = $1', [conn.id]);
     const ids: string[] = [];
     for (const i of items.slice(0, 50)) {
-      const r = await one(db, `insert into inbox_items(workspace_id, connection_id, kind, external_id, external_ref, from_handle, body, context, received_at)
-        values ($1,$2,$3,$4,$5,$6,$7,$8,$9) on conflict (workspace_id, kind, external_id) do nothing returning id`,
-        [ws, conn.id, i.kind, i.externalId, i.externalRef, i.fromHandle.slice(0, 60), i.body.slice(0, 2000), i.context, i.receivedAt]);
+      const r = await one(db, `insert into inbox_items(workspace_id, connection_id, kind, external_id, external_ref, from_handle, body, context, received_at, author_ref)
+        values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) on conflict (workspace_id, kind, external_id) do nothing returning id`,
+        [ws, conn.id, i.kind, i.externalId, i.externalRef, i.fromHandle.slice(0, 60), i.body.slice(0, 2000), i.context, i.receivedAt, i.authorRef ?? null]);
+      // The same comment can arrive twice (an event, then the poll). Whichever knows more fills in the gaps.
+      if (!r && (i.authorRef || i.externalRef)) await db.query(`update inbox_items set author_ref = coalesce(author_ref, $3), external_ref = coalesce(external_ref, $4) where workspace_id = $1 and kind = $5 and external_id = $2`, [ws, i.externalId, i.authorRef ?? null, i.externalRef, i.kind]);
       if (r) {
         ids.push(r.id);
         // Someone already in the CRM wrote in: remember their Instagram id (it is what a DM is addressed to) and tell the agent.
@@ -198,8 +213,15 @@ export async function syncWorkspaceInbox(ws: string): Promise<{ added: number; a
     }
     return ids;
   });
-  for (const id of fresh) { try { await draftReply(ws, id); } catch { /* stays new; the agent can still answer by hand */ } }
-  return { added: fresh.length, available: true };
+}
+/** Items that arrived as events rather than through a poll: stored, then triaged and drafted like any other. */
+export async function ingestInbound(ws: string, connectionId: string, items: InboundItem[]): Promise<number> {
+  const conn = await withWorkspace(ws, (db) => one(db, `select * from connections where id = $1 and state = 'active'`, [connectionId]));
+  const mode = (await withWorkspace(ws, (db) => one(db, 'select reply_mode from workspaces limit 1')))?.reply_mode;
+  if (!conn || mode === 'off') return 0;
+  const fresh = await storeInbound(ws, conn, items);
+  for (const id of fresh) { try { await draftReply(ws, id); } catch { /* stays new */ } }
+  return fresh.length;
 }
 
 /** Cron: every workspace with an active connection. One failing workspace does not stop the rest. */
@@ -214,7 +236,7 @@ export async function listInbox(db: Db, filter: 'open' | 'done' | 'all') {
   const where = filter === 'open' ? `i.status in ('new','drafted','failed','sending')` : filter === 'done' ? `i.status in ('replied','dismissed')` : 'true';
   const rows = await many(db, `select i.id, i.kind, i.from_handle as "from", i.body, i.context, i.received_at as "receivedAt", i.intent, i.priority, i.simple, i.status, i.reason,
       i.draft_reply as "draftReply", i.reply_text as "replyText", i.replied_at as "repliedAt", i.auto_replied as "autoReplied", i.last_error as "lastError",
-      i.listing_id as "listingId", l.title as "listingTitle", r.facts, t.kind as "templateKind",
+      i.listing_id as "listingId", l.title as "listingTitle", r.facts, t.kind as "templateKind", i.reply_via as "replyVia", (i.kind = 'comment' and i.author_ref is not null) as "hasAuthor",
       (select a.object_key from assets a where a.listing_id = l.id and a.kind = 'photo' order by a.position limit 1) as cover_key,
       (select ld.id from leads ld where ld.inbox_item_id = i.id limit 1) as "leadId",
       (select c.id from contacts c where i.from_handle <> '' and lower(c.ig_handle) = lower(i.from_handle) limit 1) as "contactId"
@@ -227,7 +249,7 @@ export async function listInbox(db: Db, filter: 'open' | 'done' | 'all') {
   const w = await one(db, 'select reply_mode, auto_send from workspaces limit 1');
   const counts = await one(db, `select count(*) filter (where status in ('new','drafted','failed'))::int as open, count(*) filter (where status in ('new','drafted','failed') and draft_reply is not null)::int as drafts,
     count(*) filter (where status = 'replied')::int as replied from inbox_items`);
-  return { items, counts, replyMode: w.reply_mode, autoSend: w.auto_send, connection: conn ? { handle: conn.handle, simulated: conn.provider === 'sandbox', canInbox: conn.can_inbox || conn.provider === 'sandbox' } : null };
+  return { items, counts, replyMode: w.reply_mode, autoSend: w.auto_send, connection: conn ? { handle: conn.handle, simulated: conn.provider === 'sandbox', canInbox: conn.can_inbox || conn.provider === 'sandbox', canPrivateReply: Boolean(inboxFor(conn.provider)?.privateReply) } : null };
 }
 
 /** Saves the agent's edit of a suggested reply without sending it. */

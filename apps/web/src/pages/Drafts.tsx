@@ -7,7 +7,7 @@ import { INBOX_EVENTS, intentOf, type Inbox, type InboxItem } from './Inbox';
 
 const TOPIC: Record<string, string> = { showing: 'Showing request', price: 'Price question', details: 'Question about the home', availability: 'Availability', praise: 'Kind words', other: 'General message', spam: 'Spam' };
 
-function DraftCard({ item, onChanged, onNext }: { item: InboxItem; onChanged: () => Promise<void>; onNext: () => void }) {
+function DraftCard({ item, canDm, onChanged, onNext }: { item: InboxItem; canDm?: boolean; onChanged: () => Promise<void>; onNext: () => void }) {
   const [text, setText] = useState(item.draftReply ?? '');
   const [why, setWhy] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -15,12 +15,14 @@ function DraftCard({ item, onChanged, onNext }: { item: InboxItem; onChanged: ()
   const announce = useAnnounce();
   const id = useId();
   useEffect(() => { setText(item.draftReply ?? ''); setSaved(false); }, [item.id, item.draftReply]);
-  const limit = item.kind === 'comment' ? 300 : 1000;
+  const [via, setVia] = useState<'public' | 'dm'>('public');
+  const dmOk = item.kind === 'comment' && !!canDm && !!item.hasAuthor;
+  const limit = item.kind === 'comment' && via === 'public' ? 300 : 1000;
   const dirty = text !== (item.draftReply ?? '');
   const tone = (t: 'shorter' | 'warmer') => void act.run(t, async () => { const r = await api<{ reply: string }>(`/api/inbox/${item.id}/draft`, { body: { tone: t, text } }); setText(r.reply); await onChanged(); });
   const regenerate = () => void act.run('regen', async () => { const r = await api<{ draft_reply: string | null }>(`/api/inbox/${item.id}/draft`, { body: {} }); setText(r.draft_reply ?? ''); await onChanged(); });
   const save = () => void act.run('save', async () => { await api(`/api/inbox/${item.id}`, { method: 'PATCH', body: { draftReply: text } }); setSaved(true); await onChanged(); });
-  const send = () => void act.run('send', async () => { await api(`/api/inbox/${item.id}/reply`, { body: { text } }); announce(`Reply sent to ${item.from}.`); onNext(); await onChanged(); });
+  const send = () => void act.run('send', async () => { await api(`/api/inbox/${item.id}/reply`, { body: { text, via: dmOk ? via : 'public' } }); announce(`Reply sent to ${item.from}.`); onNext(); await onChanged(); });
   const discard = () => void act.run('discard', async () => { await api(`/api/inbox/${item.id}/dismiss`, { body: {} }); announce('Draft discarded. The conversation is marked resolved.'); onNext(); await onChanged(); });
   const intent = intentOf(item);
   return (
@@ -45,6 +47,15 @@ function DraftCard({ item, onChanged, onNext }: { item: InboxItem; onChanged: ()
         <button type="button" className="why-head" aria-expanded={why} onClick={() => setWhy((w) => !w)}><span className={`chev ${why ? 'is-open' : ''}`}><Icon name="down" size={16} /></span>Why this reply?</button>
         {why && <p className="muted">{item.reason ?? 'Shebly wrote this from the message and your confirmed listing facts. It never states a price or availability that is not on the listing.'}</p>}
       </div>
+      {dmOk && (
+        <div className="via">
+          <div className="segmented" role="group" aria-label="Where to reply">
+            <button type="button" aria-pressed={via === 'public'} onClick={() => setVia('public')}>Reply under the post</button>
+            <button type="button" aria-pressed={via === 'dm'} onClick={() => setVia('dm')}>Send as a DM</button>
+          </div>
+          {via === 'dm' && <p className="muted small">Instagram allows one private message per comment, within 7 days of it. If they answer, the conversation continues in your inbox.</p>}
+        </div>
+      )}
       {item.lastError && <p className="note note-red" role="alert">{item.lastError}</p>}
       <ErrorNote error={act.error} />
       <footer className="draft-foot">
@@ -89,7 +100,7 @@ export function DraftsPage() {
               <Empty title="No drafts to review"><p className="muted">When a message or comment comes in, Shebly drafts a reply and it waits here for you.</p><div className="row center"><Link className="btn" to="/inbox">Open the inbox</Link></div></Empty>
             ) : (
               <div className="split split-drafts">
-                <DraftCard key={current.id} item={current} onChanged={q.reload} onNext={() => pick(null)} />
+                <DraftCard key={current.id} item={current} canDm={d.connection?.canPrivateReply} onChanged={q.reload} onNext={() => pick(null)} />
                 <div className="stack-l">
                   <section className="card" aria-labelledby="ctx-title">
                     <h2 id="ctx-title">Conversation context</h2>

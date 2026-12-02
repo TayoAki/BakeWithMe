@@ -187,7 +187,7 @@ export const outstandInbox: InboxAdapter = {
           const at = c.created_at ?? c.createdAt;
           if (!c?.id || !c.text || who === conn.handle || !at || new Date(at).getTime() <= sinceMs) continue;
           if ((c.replies ?? []).some((r: any) => String(r.author_username ?? r.author?.username ?? r.author ?? '').replace(/^@/, '') === conn.handle)) continue;
-          out.push({ kind: 'comment', externalId: String(c.id), externalRef: String(p.id), fromHandle: who, body: String(c.text), context: p.containers?.[0]?.content ? String(p.containers[0].content).slice(0, 300) : null, receivedAt: new Date(at).toISOString() });
+          out.push({ kind: 'comment', externalId: String(c.id), externalRef: String(p.id), authorRef: c.author_id ?? c.author?.id ?? null, fromHandle: who, body: String(c.text), context: p.containers?.[0]?.content ? String(p.containers[0].content).slice(0, 300) : null, receivedAt: new Date(at).toISOString() });
         }
       }
     } catch (e) { failures++; lastError = e; }
@@ -200,7 +200,23 @@ export const outstandInbox: InboxAdapter = {
     await sendMessage(item.externalRef, text);
   },
   async message(_conn, recipientId, text) { await sendMessage(recipientId, text); },
+  // Instagram lets a business open a conversation only this way: one private reply to a comment, within seven days.
+  async privateReply(conn, item, text) {
+    if (!item.authorRef) throw new ProviderError('Instagram did not say who wrote this comment, so it can only be answered in public.', 'definite', { permanent: true });
+    try { await http('POST', '/v1/conversations', { social_account_id: conn.accountId, content: text.slice(0, 1000), instagram: { comment_id: item.externalId, author_id: item.authorRef } }, { write: true }); }
+    catch (e) {
+      if (e instanceof ProviderError && e.outcome === 'definite' && /already|private repl|7 days|seven days|window|expired/i.test(e.message)) throw new ProviderError('Instagram allows one private message per comment, within seven days of it. Reply in public instead.', 'definite', { permanent: true });
+      throw e;
+    }
+  },
 };
+/** A comment event from Outstand, as an inbox item. Live-broadcast comments and the account's own comments are left out. */
+export function commentFromEvent(data: any, ownHandle: string): InboundItem | null {
+  if (!data?.commentId || !data.text || data.isLive || data.network !== 'instagram') return null;
+  const who = String(data.authorUsername ?? '').replace(/^@/, '');
+  if (who && who.toLowerCase() === ownHandle.toLowerCase()) return null;
+  return { kind: 'comment', externalId: String(data.commentId), externalRef: data.postId ? String(data.postId) : null, authorRef: data.authorId ? String(data.authorId) : null, fromHandle: who, body: String(data.text), context: null, receivedAt: new Date().toISOString() };
+}
 /** Sends a direct message into a conversation. Outstand checks Instagram's 24-hour window before it accepts the message. */
 async function sendMessage(conversationId: string, text: string) {
   try { await http('POST', `/v1/conversations/${encodeURIComponent(conversationId)}/messages`, { content: text.slice(0, 1000) }, { write: true }); }

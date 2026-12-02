@@ -1,6 +1,6 @@
-# RealtorOS hero film · v1
+# RealtorOS hero film · v2
 
-Product Film, 16:9, 1920×1080, 60 fps, 47 s, silent. Destination: the site hero ("Watch the demo") and feed posts.
+Product Film, 16:9, 1920×1080, 60 fps, 47 s, with a music bed. Destination: the site hero ("Watch the demo") and feed posts.
 
 ## Structure (Demo2Win)
 
@@ -36,9 +36,27 @@ Product Film, 16:9, 1920×1080, 60 fps, 47 s, silent. Destination: the site hero
 - **Simulated Instagram.** Nothing in the film was published to, or sent through, a real Instagram account.
 - **Claims.** "Start free" is true while there is no billing. No user counts or performance numbers are shown.
 
-## Sound
+## Sound (v2)
 
-None. The film reads muted. A music bed can be added later if one is supplied or licensed.
+Music bed: "Three-Hit Bass 1" (supplied by the team), 99 BPM, from 42.65 s into the file, at about -16 LUFS. The cut is
+timed to its measured bass hits:
+
+| Film time | Hit lands on |
+|---|---|
+| 3.85 | "Paste a listing." |
+| 10.25 | The imported listing arrives |
+| 14.53 | "Approve once." |
+| 19.42 | The approval: rows turn Scheduled |
+| 23.27 | "Turn followers into leads." |
+| 26.77 | The follower taps the quiz link |
+| 30.71 | The first lead lands (the track's biggest hit) |
+| 33.15 | "Answer every one." |
+| 38.91 | The recap board |
+| 42.88 | The logo |
+
+The other two supplied tracks have the same tempo but fewer clear hits and no break before the ending, so they were
+only laid over the same picture for comparison, not cut to. Check that the generator's plan grants commercial rights
+before the film is published. The film still reads with the sound off.
 
 ## Not in v1
 

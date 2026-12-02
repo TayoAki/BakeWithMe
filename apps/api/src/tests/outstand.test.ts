@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { config } from '../config.js';
-import { outstandAdapter, outstandInbox, tenantOf, verifyOutstandSignature, workspaceAccounts } from '../providers/outstand.js';
+import { commentFromEvent, outstandAdapter, outstandInbox, tenantOf, verifyOutstandSignature, workspaceAccounts } from '../providers/outstand.js';
 import { ProviderError } from '../providers/types.js';
 
 // Outstand is stood in for by a function that answers each request, and records what was asked.
@@ -114,5 +114,19 @@ describe('Outstand accounts, inbox and webhooks', () => {
     expect(verifyOutstandSignature(body, undefined)).toBe(false);
     (config as any).outstandWebhookSecret = '';
     expect(verifyOutstandSignature(body, good)).toBe(false); // no secret configured: nothing is accepted
+  });
+
+  it('answers a comment in a direct message, addressed to the commenter', async () => {
+    answer = () => ({ status: 201, json: { success: true } });
+    await outstandInbox.privateReply!(conn, { externalId: 'K1', authorRef: '17841400000000000' }, 'Here is the guide: https://app.example/p/guide');
+    expect(calls[0]).toMatchObject({ method: 'POST', path: '/v1/conversations', body: { social_account_id: 'acctA', content: 'Here is the guide: https://app.example/p/guide', instagram: { comment_id: 'K1', author_id: '17841400000000000' } } });
+    await expect(outstandInbox.privateReply!(conn, { externalId: 'K1', authorRef: null }, 'x')).rejects.toThrow(/only be answered in public/);
+    answer = () => ({ status: 422, json: { error: 'This comment already received a private reply' } });
+    await expect(outstandInbox.privateReply!(conn, { externalId: 'K1', authorRef: '1' }, 'x')).rejects.toThrow(/one private message per comment/);
+    const ev = { network: 'instagram', accountId: 'acctA', postId: 'P1', commentId: 'K7', authorId: '178', authorUsername: 'jane.doe', text: 'GUIDE please', isLive: false };
+    expect(commentFromEvent(ev, 'dana.rivera.homes')).toMatchObject({ kind: 'comment', externalId: 'K7', externalRef: 'P1', authorRef: '178', fromHandle: 'jane.doe', body: 'GUIDE please' });
+    expect(commentFromEvent({ ...ev, isLive: true }, 'dana.rivera.homes')).toBeNull();
+    expect(commentFromEvent({ ...ev, authorUsername: 'Dana.Rivera.Homes' }, 'dana.rivera.homes')).toBeNull();
+    expect(commentFromEvent({ ...ev, postId: null }, 'x')).toMatchObject({ externalRef: null });
   });
 });

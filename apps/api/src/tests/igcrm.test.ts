@@ -1,7 +1,9 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { closePools, many, one, ownerPool, withWorkspace } from '../db.js';
 import { contactActivity, createContact, draftTouch, listContacts, resolveTouch, saveTouch, sendTouch } from '../modules/crm.js';
-import { contactFromItem, listInbox, syncWorkspaceInbox } from '../modules/inbox.js';
+import { contactFromItem, ingestInbound, listInbox, sendReply, syncWorkspaceInbox } from '../modules/inbox.js';
+import { getAutomations, updateTemplate } from '../modules/automations.js';
+import { createPage, updatePage } from '../modules/pages.js';
 import { makeWorkspace } from './helpers.js';
 
 afterAll(closePools);
@@ -85,5 +87,40 @@ describe('Instagram-first CRM', () => {
     const d = await draftTouch(w.ws, w.userId, both.next.id);
     expect(d.subject).not.toBe('');
     expect((await sendTouch(w.ws, w.userId, both.next.id)).mailto).toContain('mailto:both%40example.com');
+  });
+
+  it('answers a comment in a direct message when asked, and sends a quiz link that way on its own', async () => {
+    const w = await makeWorkspace();
+    await inbound(w.accountId, 'comment', 'jon_and_priya', 'Love this kitchen. What is the asking price?');
+    await inbound(w.accountId, 'dm', 'maya.keller', 'Is it still available?');
+    await syncWorkspaceInbox(w.ws);
+    const box = await withWorkspace(w.ws, (db) => listInbox(db, 'all'));
+    expect(box.connection).toMatchObject({ canPrivateReply: true });
+    const comment = box.items.find((i: any) => i.kind === 'comment')!, dm = box.items.find((i: any) => i.kind === 'dm')!;
+    expect(comment.hasAuthor).toBe(true);
+    await expect(sendReply(w.ws, w.userId, dm.id, 'Yes', 'dm')).rejects.toMatchObject({ status: 422 });
+    const long = 'x'.repeat(400); // too long for a public comment reply, fine for a message
+    await expect(sendReply(w.ws, w.userId, comment.id, long)).rejects.toMatchObject({ status: 422 });
+    await sendReply(w.ws, w.userId, comment.id, long, 'dm');
+    const row = await withWorkspace(w.ws, (db) => one(db, 'select status, reply_via from inbox_items where id = $1', [comment.id]));
+    expect(row).toMatchObject({ status: 'replied', reply_via: 'dm' });
+    expect((await ownerPool.query(`select reply from sandbox_inbox where account_id = $1 and kind = 'comment'`, [w.accountId])).rows[0].reply).toMatch(/^\[sent as a direct message\]/);
+    await expect(sendReply(w.ws, w.userId, comment.id, 'again', 'dm')).rejects.toMatchObject({ status: 409 });
+
+    // "Comment QUIZ and I will send it to you": the link goes by message, where it can be tapped.
+    const quiz = await createPage(w.ws, w.userId, { kind: 'quiz', topic: 'Buyer quiz' });
+    await withWorkspace(w.ws, (db) => updatePage(db, w.ws, w.userId, quiz.id, { published: true }));
+    const auto = await withWorkspace(w.ws, (db) => getAutomations(db, w.ws));
+    const t = auto.templates.find((x: any) => x.kind === 'quiz')!;
+    await withWorkspace(w.ws, async (db) => { await updateTemplate(db, w.ws, w.userId, t.id, { enabled: true, keywords: 'quiz', pageId: quiz.id }); await db.query('update workspaces set auto_send = true'); });
+    const connId = (await withWorkspace(w.ws, (db) => one(db, 'select id from connections limit 1'))).id as string;
+    await inbound(w.accountId, 'comment', 'sam.okafor', 'QUIZ');
+    const got = (await ownerPool.query(`select id from sandbox_inbox where account_id = $1 and from_handle = 'sam.okafor'`, [w.accountId])).rows[0].id as string;
+    expect(await ingestInbound(w.ws, connId, [{ kind: 'comment', externalId: got, externalRef: null, authorRef: 'igsid_sam.okafor', fromHandle: 'sam.okafor', body: 'QUIZ', context: null, receivedAt: new Date().toISOString() }])).toBe(1);
+    const sent = await withWorkspace(w.ws, (db) => one(db, `select status, reply_via, auto_replied, reply_text from inbox_items where external_id = $1`, [got]));
+    expect(sent).toMatchObject({ status: 'replied', reply_via: 'dm', auto_replied: true });
+    expect(sent.reply_text).toContain('/p/');
+    // The same comment arriving again by the poll is not stored or answered twice.
+    expect(await ingestInbound(w.ws, connId, [{ kind: 'comment', externalId: got, externalRef: null, fromHandle: 'sam.okafor', body: 'QUIZ', context: null, receivedAt: new Date().toISOString() }])).toBe(0);
   });
 });

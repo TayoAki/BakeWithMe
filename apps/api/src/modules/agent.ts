@@ -49,7 +49,7 @@ export const TOOLS: Tool[] = [
   t('inbox_sync', 'POST', '/api/inbox/sync', 'Fetch new Instagram messages and comments now.'),
   t('inbox_draft', 'POST', '/api/inbox/:id/draft', 'Draft or redraft a reply for an inbox item. Optional tone.', { body: '{tone?:"shorter"|"warmer"}', doing: 'Drafting a reply' }),
   t('inbox_save_draft', 'PATCH', '/api/inbox/:id', 'Save your own wording as the draft reply.', { body: '{draftReply}' }),
-  t('inbox_reply', 'POST', '/api/inbox/:id/reply', 'Send a reply to the person on Instagram.', { body: '{text}', confirm: 'Send this reply on Instagram?' }),
+  t('inbox_reply', 'POST', '/api/inbox/:id/reply', 'Send a reply to the person on Instagram. A comment is answered in public unless via is "dm", which sends one private message to the commenter (only when the inbox says the connection can).', { body: '{text, via?:"public"|"dm"}', confirm: 'Send this reply on Instagram?' }),
   t('inbox_dismiss', 'POST', '/api/inbox/:id/dismiss', 'Mark an inbox item as not needing a reply.'),
   t('inbox_to_lead', 'POST', '/api/inbox/:id/lead', 'Save the person behind an inbox item as a lead.'),
   t('inbox_to_contact', 'POST', '/api/inbox/:id/contact', 'Add the person behind an inbox item to the CRM.'),

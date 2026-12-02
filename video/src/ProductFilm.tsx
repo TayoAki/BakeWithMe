@@ -1,7 +1,7 @@
 // RealtorOS hero film. Every frame is a pure function of the frame number: no timers, no randomness, no network.
 // The surfaces are recreations of the real product, with made-up people and homes. See STORYBOARD.md.
 import React from 'react';
-import { AbsoluteFill, Easing, Img, interpolate, staticFile, useCurrentFrame, useVideoConfig } from 'remotion';
+import { AbsoluteFill, Audio, Easing, Img, interpolate, staticFile, useCurrentFrame, useVideoConfig } from 'remotion';
 import { B, FONT, SERIF } from './brand';
 
 // ---------- time helpers ----------
@@ -228,11 +228,11 @@ const Magnet: React.FC<{ t: number }> = ({ t }) => {
           </div>
         </div>
         <div style={{ position: 'absolute', left: 420, top: 52, width: 400, textAlign: 'center', fontFamily: FONT, fontSize: 21, fontWeight: 600, color: B.muted }}>{t < done ? 'A follower taps the link in your bio' : 'They finish the quiz and see their result'}</div>
-        <div style={{ ...card, position: 'absolute', left: 930, top: 190, width: 720, height: 700, padding: 30, fontFamily: FONT, opacity: arrive(t, 4.6, 0.5) }}>
+        <div style={{ ...card, position: 'absolute', left: 930, top: 190, width: 720, height: 700, padding: 30, fontFamily: FONT, opacity: arrive(t, 4.8, 0.5) }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}><div style={{ fontSize: 30, fontWeight: 700, color: B.ink }}>Leads</div><div style={{ fontSize: 20, color: B.muted }}>From “What kind of buyer are you?”</div></div>
           <div style={{ display: 'grid', gap: 14, marginTop: 24 }}>
             {LEADS.map((l, i) => (
-              <div key={l.n} style={{ display: 'flex', gap: 18, alignItems: 'center', padding: 16, border: `1px solid ${B.line}`, borderRadius: 18, ...rise(t, 5.2 + i * 0.32, 26) }}>
+              <div key={l.n} style={{ display: 'flex', gap: 18, alignItems: 'center', padding: 16, border: `1px solid ${B.line}`, borderRadius: 18, ...rise(t, 5.44 + i * 0.32, 26) }}>
                 <Avatar text={l.i} size={58} />
                 <div style={{ flex: 1, display: 'grid', gap: 2 }}><b style={{ fontSize: 23, color: B.ink }}>{l.n}</b><span style={{ fontSize: 19, color: B.muted }}>{l.h} · Buyer quiz</span></div>
                 <span style={{ padding: '7px 14px', borderRadius: 999, background: B.warm, color: '#8f4a12', fontSize: 18, fontWeight: 650 }}>{l.r}</span>
@@ -308,13 +308,15 @@ const Close: React.FC<{ t: number }> = ({ t }) => (
 
 // ---------- the timeline ----------
 export const BEATS = [
-  { id: 'hook', len: 3.6 }, { id: 't1', len: 2.3 }, { id: 'paste', len: 8.3 }, { id: 't2', len: 1.9 }, { id: 'review', len: 6.4 },
-  { id: 't3', len: 2.2 }, { id: 'magnet', len: 8.0 }, { id: 't4', len: 2.0 }, { id: 'replies', len: 8.2 }, { id: 'close', len: 4.2 },
+  // Cut to the music's measured bass hits (see STORYBOARD.md): each words beat, the imported listing, the approval,
+  // the first lead, the recap board and the logo land on one.
+  { id: 'hook', len: 3.85 }, { id: 't1', len: 2.35 }, { id: 'paste', len: 8.33 }, { id: 't2', len: 2.54 }, { id: 'review', len: 6.2 },
+  { id: 't3', len: 2.0 }, { id: 'magnet', len: 7.88 }, { id: 't4', len: 1.56 }, { id: 'replies', len: 8.17 }, { id: 'close', len: 4.2 },
 ] as const;
 export const TOTAL = BEATS.reduce((n, b) => n + b.len, 0);
 export const startOf = (id: string) => { let s = 0; for (const b of BEATS) { if (b.id === id) return s; s += b.len; } return 0; };
 
-export const ProductFilm: React.FC = () => {
+export const ProductFilm: React.FC<{ music?: boolean }> = ({ music = true }) => {
   const frame = useCurrentFrame(), { fps } = useVideoConfig();
   const T = frame / fps;
   let s = 0, beat: (typeof BEATS)[number] = BEATS[0];
@@ -326,5 +328,7 @@ export const ProductFilm: React.FC = () => {
     : beat.id === 't2' ? <Type t={t} len={beat.len} a="Approve" b="once." /> : beat.id === 'review' ? <Review t={t} />
     : beat.id === 't3' ? <Type t={t} len={beat.len} a="Turn followers" b="into leads." /> : beat.id === 'magnet' ? <Magnet t={t} />
     : beat.id === 't4' ? <Type t={t} len={beat.len} a="Answer" b="every one." /> : beat.id === 'replies' ? <Replies t={t} /> : <Close t={t} />;
-  return <AbsoluteFill style={{ background: B.paper }}><AbsoluteFill style={{ opacity: beat.id === 'hook' && t < 0.2 ? 1 : edge }}>{scene}</AbsoluteFill></AbsoluteFill>;
+  // The bed: in quickly at the top, out under the final hold.
+  const volume = (f: number) => { const at = f / fps; return 0.9 * Math.min(1, at / 0.12) * Math.max(0, Math.min(1, (TOTAL - 0.2 - at) / 1.6)); };
+  return <AbsoluteFill style={{ background: B.paper }}><AbsoluteFill style={{ opacity: beat.id === 'hook' && t < 0.2 ? 1 : edge }}>{scene}</AbsoluteFill>{music && <Audio src={staticFile('audio/music.wav')} volume={volume} />}</AbsoluteFill>;
 };

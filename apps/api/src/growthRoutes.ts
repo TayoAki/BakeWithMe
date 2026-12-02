@@ -54,7 +54,7 @@ export function registerGrowthRoutes(app: FastifyInstance, { W, tx, id }: Helper
   app.patch('/api/inbox/:id', W, async (req) => { await tx(req, (db) => saveDraft(db, req.ws, id(req), z.object({ draftReply: z.string().max(1000) }).parse(req.body).draftReply)); return { ok: true }; });
   app.post('/api/inbox/:id/lead', W, (req) => tx(req, (db) => leadFromItem(db, req.ws, id(req))));
   app.post('/api/inbox/:id/contact', W, (req) => tx(req, (db) => contactFromItem(db, req.ws, req.userId, id(req))));
-  app.post('/api/inbox/:id/reply', W, (req) => sendReply(req.ws, req.userId, id(req), z.object({ text: z.string().min(1).max(1000) }).parse(req.body).text));
+  app.post('/api/inbox/:id/reply', W, (req) => { const b = z.object({ text: z.string().min(1).max(1000), via: z.enum(['public', 'dm']).default('public') }).parse(req.body); return sendReply(req.ws, req.userId, id(req), b.text, b.via); });
   app.post('/api/inbox/:id/dismiss', W, async (req) => { await tx(req, (db) => dismissItem(db, req.ws, id(req))); return { ok: true }; });
   app.put('/api/inbox/mode', W, async (req) => {
     const b = z.object({ mode: z.enum(['off', 'draft']) }).parse(req.body);

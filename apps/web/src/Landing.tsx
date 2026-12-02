@@ -132,7 +132,7 @@ export function Landing() {
           <Reveal className="lp-film-frame" delay={80}>
             <video src="/landing/demo.mp4" poster="/landing/demo-poster.jpg" controls playsInline preload="none" aria-label="Product demo: paste a listing, approve posts, capture leads, answer messages" />
           </Reveal>
-          <Reveal delay={120}><p className="lp-note">No sound needed. The people and homes in it are made up.</p></Reveal>
+          <Reveal delay={120}><p className="lp-note">The people and homes in it are made up.</p></Reveal>
         </section>
 
         <section className="lp-sec lp-how" id="how" aria-labelledby="how-h">

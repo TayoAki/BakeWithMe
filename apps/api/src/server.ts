@@ -28,11 +28,11 @@ import { adapterFor, toProviderConnection } from './providers/index.js';
 import { authorizeUrl, exchangeCode } from './providers/instagram.js';
 import { accountStatus, composioAdapter, composioEnabled, packToken, removeAccount, startLink } from './providers/composio.js';
 import { decryptToken } from './lib/crypto.js';
-import { accountOfEvent, outstandEnabled, removeOutstandAccount, startOutstandLink, verifyOutstandSignature, workspaceAccounts } from './providers/outstand.js';
+import { accountOfEvent, commentFromEvent, outstandEnabled, removeOutstandAccount, startOutstandLink, verifyOutstandSignature, workspaceAccounts } from './providers/outstand.js';
 import { registerGrowthRoutes } from './growthRoutes.js';
 import { registerClientRoutes } from './clientRoutes.js';
 import { requirePerm } from './modules/team.js';
-import { syncWorkspaceInbox } from './modules/inbox.js';
+import { ingestInbound, syncWorkspaceInbox } from './modules/inbox.js';
 import { alert } from './lib/alerts.js';
 
 // A stray rejection from a library must not take every agent's session down with it. It is logged and alerted instead.
@@ -246,9 +246,13 @@ export async function buildServer() {
         if (body.data?.network === 'instagram' && body.data?.username) await ownerPool.query(`update connections set state = 'needs_reconnect' where provider = 'outstand' and lower(handle) = lower($1)`, [String(body.data.username).replace(/^@/, '')]);
       } else if (/^(message\.(received|failed)|comment\.received|conversation\.started)$/.test(event)) {
         const accountId = await accountOfEvent(event, body.data);
-        const conn = accountId ? await one(ownerPool, `select workspace_id from connections where provider = 'outstand' and account_id = $1 and state = 'active'`, [accountId]) : null;
+        const conn = accountId ? await one(ownerPool, `select id, workspace_id, handle from connections where provider = 'outstand' and account_id = $1 and state = 'active'`, [accountId]) : null;
         if (conn && event === 'message.failed') await alert('message_failed', { workspaceId: conn.workspace_id, error: String(body.data?.error ?? '').slice(0, 200) });
-        else if (conn) await syncWorkspaceInbox(conn.workspace_id);
+        else if (conn && event === 'comment.received') {
+          // The event carries the commenter's id, which the poll does not always report, and it is needed to answer in a DM.
+          const item = commentFromEvent(body.data, String(conn.handle));
+          if (item) await ingestInbound(conn.workspace_id, conn.id, [item]);
+        } else if (conn) await syncWorkspaceInbox(conn.workspace_id);
       }
     } catch (e) { app.log.error(e); }
     return { ok: true };

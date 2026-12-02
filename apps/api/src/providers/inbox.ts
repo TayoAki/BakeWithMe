@@ -13,6 +13,8 @@ export interface InboundItem {
   externalRef: string | null;
   fromHandle: string;
   body: string;
+  /** A comment: the commenter's Instagram id, which a private reply is addressed to. Not every provider reports it. */
+  authorRef?: string | null;
   /** What the person was looking at, e.g. the caption of the post they commented on. */
   context: string | null;
   receivedAt: string;
@@ -21,6 +23,8 @@ export interface InboxAdapter {
   /** New messages and comments from other people since the given time. Throws ProviderError with reconnect when access was not granted. */
   fetch(conn: ProviderConnection, since: Date): Promise<InboundItem[]>;
   reply(conn: ProviderConnection, item: { kind: 'dm' | 'comment'; externalId: string; externalRef: string | null }, text: string): Promise<void>;
+  /** Answers a comment in a direct message instead of in public. Instagram allows one per comment, within seven days of it. */
+  privateReply?(conn: ProviderConnection, item: { externalId: string; authorRef: string | null }, text: string): Promise<void>;
   /** Sends a direct message to someone who has written before. Instagram only delivers it within 24 hours of their last message. */
   message(conn: ProviderConnection, recipientId: string, text: string): Promise<void>;
 }
@@ -46,7 +50,7 @@ export async function simulateInbound(accountId: string, context: string | null,
 const sandboxInbox: InboxAdapter = {
   async fetch(conn, since) {
     const r = await ownerPool.query('select * from sandbox_inbox where account_id = $1 and created_at > $2 and reply is null order by created_at', [conn.accountId, since]);
-    return r.rows.map((m) => ({ kind: m.kind, externalId: m.id, externalRef: m.kind === 'dm' ? m.from_id : null, fromHandle: m.from_handle, body: m.body, context: m.context, receivedAt: new Date(m.created_at).toISOString() }));
+    return r.rows.map((m) => ({ kind: m.kind, externalId: m.id, externalRef: m.kind === 'dm' ? m.from_id : null, authorRef: m.kind === 'comment' ? `igsid_${m.from_handle}` : null, fromHandle: m.from_handle, body: m.body, context: m.context, receivedAt: new Date(m.created_at).toISOString() }));
   },
   async message(conn, recipientId, text) {
     await ownerPool.query(`insert into sandbox_inbox(id, account_id, kind, from_id, from_handle, body, reply) values ($1,$2,'sent',$3,$4,'',$5)`,
@@ -55,6 +59,10 @@ const sandboxInbox: InboxAdapter = {
   async reply(conn, item, text) {
     const r = await ownerPool.query('update sandbox_inbox set reply = $3 where id = $1 and account_id = $2 and reply is null', [item.externalId, conn.accountId, text]);
     if (!r.rowCount) throw new ProviderError('That message was already answered or no longer exists.', 'definite', { permanent: true });
+  },
+  async privateReply(conn, item, text) {
+    const r = await ownerPool.query(`update sandbox_inbox set reply = $3 where id = $1 and account_id = $2 and kind = 'comment' and reply is null`, [item.externalId, conn.accountId, `[sent as a direct message] ${text}`]);
+    if (!r.rowCount) throw new ProviderError('That comment was already answered or no longer exists.', 'definite', { permanent: true });
   },
 };
 

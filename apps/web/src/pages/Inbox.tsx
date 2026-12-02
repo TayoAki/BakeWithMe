@@ -7,10 +7,10 @@ import { Avatar, Chip, Empty, ErrorNote, Handle, Icon, PageHeader, PageState, Ta
 export interface InboxItem {
   id: string; kind: 'dm' | 'comment'; from: string; body: string; context: string | null; receivedAt: string; intent: string; priority: number; simple: boolean; reason: string | null;
   status: 'new' | 'drafted' | 'sending' | 'replied' | 'dismissed' | 'failed'; draftReply: string | null; replyText: string | null; repliedAt: string | null; autoReplied: boolean;
-  lastError: string | null; leadId: string | null; contactId: string | null; templateKind: string | null;
+  lastError: string | null; leadId: string | null; contactId: string | null; templateKind: string | null; replyVia?: 'public' | 'dm' | null; hasAuthor?: boolean;
   listing: { id: string; title: string; price: number | null; place: string; cover: string | null } | null;
 }
-export interface Inbox { items: InboxItem[]; counts: { open: number; drafts: number; replied: number }; replyMode: 'off' | 'draft'; autoSend: boolean; connection: { handle: string; simulated: boolean; canInbox: boolean } | null }
+export interface Inbox { items: InboxItem[]; counts: { open: number; drafts: number; replied: number }; replyMode: 'off' | 'draft'; autoSend: boolean; connection: { handle: string; simulated: boolean; canInbox: boolean; canPrivateReply?: boolean } | null }
 export const INTENT: Record<string, { label: string; long: string; tone: 'red' | 'amber' | 'accent' | 'neutral' | 'green' }> = {
   showing: { label: 'Showing interest', long: 'Potential showing request', tone: 'amber' }, price: { label: 'Price question', long: 'Asked about the price', tone: 'amber' },
   details: { label: 'Question', long: 'Asked about the home', tone: 'amber' }, availability: { label: 'Availability', long: 'Asked if it is still available', tone: 'amber' },
@@ -31,16 +31,18 @@ export function ListingMini({ listing }: { listing: NonNullable<InboxItem['listi
   );
 }
 
-function Conversation({ item, onBack, onChanged }: { item: InboxItem; onBack: () => void; onChanged: () => Promise<void> }) {
+function Conversation({ item, canDm, onBack, onChanged }: { item: InboxItem; canDm?: boolean; onBack: () => void; onChanged: () => Promise<void> }) {
   const [text, setText] = useState('');
   const act = useAction();
   const announce = useAnnounce();
   const id = useId();
   useEffect(() => { setText(''); act.setError(null); /* a new conversation starts with an empty box */ }, [item.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  const limit = item.kind === 'comment' ? 300 : 1000;
+  const [via, setVia] = useState<'public' | 'dm'>('public');
+  const dmOk = item.kind === 'comment' && !!canDm && !!item.hasAuthor;
+  const limit = item.kind === 'comment' && via === 'public' ? 300 : 1000;
   const open = ['new', 'drafted', 'failed'].includes(item.status);
   const intent = intentOf(item);
-  const send = () => void act.run('send', async () => { await api(`/api/inbox/${item.id}/reply`, { body: { text } }); announce(`Reply sent to ${item.from}.`); setText(''); await onChanged(); });
+  const send = () => void act.run('send', async () => { await api(`/api/inbox/${item.id}/reply`, { body: { text, via: dmOk ? via : 'public' } }); announce(`Reply sent to ${item.from}.`); setText(''); await onChanged(); });
   const draft = () => void act.run('draft', async () => {
     if (item.draftReply) { setText(item.draftReply); return; }
     const r = await api<{ draft_reply: string | null }>(`/api/inbox/${item.id}/draft`, { body: {} });
@@ -68,7 +70,16 @@ function Conversation({ item, onBack, onChanged }: { item: InboxItem; onBack: ()
       {item.status === 'sending' && <p className="muted" role="status">Sending your reply…</p>}
       {open && (
         <div className="reply-box">
-          <label htmlFor={id} className="reply-label">{item.kind === 'dm' ? 'Reply in DM' : 'Reply to comment'}</label>
+          <label htmlFor={id} className="reply-label">{item.kind === 'dm' ? 'Reply in DM' : via === 'dm' && dmOk ? 'Message the commenter' : 'Reply to comment'}</label>
+          {dmOk && (
+        <div className="via">
+          <div className="segmented" role="group" aria-label="Where to reply">
+            <button type="button" aria-pressed={via === 'public'} onClick={() => setVia('public')}>Reply under the post</button>
+            <button type="button" aria-pressed={via === 'dm'} onClick={() => setVia('dm')}>Send as a DM</button>
+          </div>
+          {via === 'dm' && <p className="muted small">Instagram allows one private message per comment, within 7 days of it. If they answer, the conversation continues in your inbox.</p>}
+        </div>
+      )}
           <div className="reply-field">
             <textarea id={id} rows={3} maxLength={limit} value={text} placeholder="Write a reply…" onChange={(e) => setText(e.target.value)} />
             <div className="reply-actions">
@@ -162,7 +173,7 @@ export function InboxPage() {
               )}
               {d.connection?.simulated && shown.length > 0 && tab === 'open' && <button type="button" className="btn btn-quiet btn-small" disabled={!!act.busy} onClick={() => sync('/api/inbox/simulate')}>Add sample messages</button>}
             </section>
-            {current ? <Conversation item={current} onBack={() => select(null)} onChanged={q.reload} /> : (
+            {current ? <Conversation item={current} canDm={d.connection?.canPrivateReply} onBack={() => select(null)} onChanged={q.reload} /> : (
               <section className="card convo convo-none"><Empty title="Choose a conversation"><p className="muted">Pick a message or comment on the left to read it and reply.</p></Empty></section>
             )}
           </div>
