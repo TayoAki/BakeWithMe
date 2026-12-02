@@ -5,7 +5,7 @@ import { config } from './config.js';
 import { audit, many, one, type Db } from './db.js';
 import { HttpError } from './lib/http.js';
 import { storage } from './lib/storage.js';
-import { dismissItem, draftReply, leadFromItem, listInbox, rewriteReply, saveDraft, sendReply, syncWorkspaceInbox } from './modules/inbox.js';
+import { contactFromItem, dismissItem, draftReply, leadFromItem, listInbox, rewriteReply, saveDraft, sendReply, syncWorkspaceInbox } from './modules/inbox.js';
 import { getAutomations, testTemplate, updateAutomations, updateTemplate } from './modules/automations.js';
 import { LEAD_STATUSES, createLead, deleteLead, draftFollowUp, listLeads, updateLead } from './modules/leads.js';
 import { PAGE_KINDS, createPage, deletePage, getPage, listPages, loadPreviewPage, loadPublicPage, publicPhotoKey, renderPublicPage, submitPublicLead, updatePage } from './modules/pages.js';
@@ -51,6 +51,7 @@ export function registerGrowthRoutes(app: FastifyInstance, { W, tx, id }: Helper
   });
   app.patch('/api/inbox/:id', W, async (req) => { await tx(req, (db) => saveDraft(db, req.ws, id(req), z.object({ draftReply: z.string().max(1000) }).parse(req.body).draftReply)); return { ok: true }; });
   app.post('/api/inbox/:id/lead', W, (req) => tx(req, (db) => leadFromItem(db, req.ws, id(req))));
+  app.post('/api/inbox/:id/contact', W, (req) => tx(req, (db) => contactFromItem(db, req.ws, req.userId, id(req))));
   app.post('/api/inbox/:id/reply', W, (req) => sendReply(req.ws, req.userId, id(req), z.object({ text: z.string().min(1).max(1000) }).parse(req.body).text));
   app.post('/api/inbox/:id/dismiss', W, async (req) => { await tx(req, (db) => dismissItem(db, req.ws, id(req))); return { ok: true }; });
   app.put('/api/inbox/mode', W, async (req) => {

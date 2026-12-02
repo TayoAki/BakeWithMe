@@ -19,7 +19,7 @@ const local = (iso: string, zone: string) => { const d = DateTime.fromISO(iso, {
 
 // ---------- buyer showings ----------
 const showingInput = z.object({
-  contactId: z.string().uuid().optional(), buyer: z.object({ name: z.string().min(1).max(100), email: z.string().optional(), phone: z.string().optional() }).optional(),
+  contactId: z.string().uuid().optional(), buyer: z.object({ name: z.string().min(1).max(100), igHandle: z.string().optional(), email: z.string().optional(), phone: z.string().optional() }).optional(),
   listingId: z.string().uuid().nullish(), address: z.string().trim().max(200).optional(), place: z.string().trim().max(120).optional(),
   price: z.number().positive().max(1e9).nullish(), beds: z.number().min(0).max(50).nullish(), baths: z.number().min(0).max(50).nullish(),
   startLocal: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/), minutes: z.number().int().min(10).max(240).default(30),

@@ -185,7 +185,16 @@ export async function syncWorkspaceInbox(ws: string): Promise<{ added: number; a
       const r = await one(db, `insert into inbox_items(workspace_id, connection_id, kind, external_id, external_ref, from_handle, body, context, received_at)
         values ($1,$2,$3,$4,$5,$6,$7,$8,$9) on conflict (workspace_id, kind, external_id) do nothing returning id`,
         [ws, conn.id, i.kind, i.externalId, i.externalRef, i.fromHandle.slice(0, 60), i.body.slice(0, 2000), i.context, i.receivedAt]);
-      if (r) ids.push(r.id);
+      if (r) {
+        ids.push(r.id);
+        // Someone already in the CRM wrote in: remember their Instagram id (it is what a DM is addressed to) and tell the agent.
+        const known = i.fromHandle ? await one(db, 'select id, name from contacts where lower(ig_handle) = lower($1)', [i.fromHandle]) : null;
+        if (known) {
+          if (i.kind === 'dm' && i.externalRef) await db.query('update contacts set ig_user_id = $2 where id = $1 and ig_user_id is distinct from $2', [known.id, i.externalRef]);
+          await notify(db, ws, { kind: 'contact_replied', subjectType: 'contact', subjectId: known.id, periodKey: r.id, title: `${known.name} ${i.kind === 'dm' ? 'messaged you' : 'commented'} on Instagram`, body: i.body.slice(0, 140), link: `/clients/nurture?contact=${known.id}` });
+          await emit(db, ws, 'contact.updated', { contactId: known.id });
+        }
+      }
     }
     return ids;
   });
@@ -207,7 +216,8 @@ export async function listInbox(db: Db, filter: 'open' | 'done' | 'all') {
       i.draft_reply as "draftReply", i.reply_text as "replyText", i.replied_at as "repliedAt", i.auto_replied as "autoReplied", i.last_error as "lastError",
       i.listing_id as "listingId", l.title as "listingTitle", r.facts, t.kind as "templateKind",
       (select a.object_key from assets a where a.listing_id = l.id and a.kind = 'photo' order by a.position limit 1) as cover_key,
-      (select ld.id from leads ld where ld.inbox_item_id = i.id limit 1) as "leadId"
+      (select ld.id from leads ld where ld.inbox_item_id = i.id limit 1) as "leadId",
+      (select c.id from contacts c where i.from_handle <> '' and lower(c.ig_handle) = lower(i.from_handle) limit 1) as "contactId"
     from inbox_items i left join listings l on l.id = i.listing_id left join listing_revisions r on r.id = l.current_revision_id left join auto_templates t on t.id = i.template_id
     where ${where} order by (i.status in ('replied','dismissed')), i.priority, i.received_at desc limit 100`);
   const signed = new Map<string, string>();
@@ -263,4 +273,18 @@ export async function leadFromItem(db: Db, ws: string, itemId: string) {
   await emit(db, ws, 'lead.created', { leadId: lead.id });
   await emit(db, ws, 'inbox.updated', { itemId });
   return { id: lead.id as string, created: true };
+}
+
+/** Adds the person behind a message or comment to the CRM, keyed by their Instagram handle. */
+export async function contactFromItem(db: Db, ws: string, userId: string, itemId: string) {
+  const item = await one(db, 'select * from inbox_items where id = $1', [itemId]);
+  if (!item) throw new HttpError(404, 'Message not found.');
+  if (!item.from_handle) throw new HttpError(422, 'Instagram did not say who sent this, so it cannot be added as a contact.');
+  const existing = await one(db, 'select id from contacts where lower(ig_handle) = lower($1)', [item.from_handle]);
+  if (existing) return { id: existing.id as string, created: false };
+  const { createContact } = await import('./crm.js');
+  const stage = item.intent === 'showing' || item.intent === 'price' || item.intent === 'availability' || item.intent === 'details' ? 'buyer_lead' : 'other';
+  const c = await createContact(db, ws, userId, { name: `@${item.from_handle}`, igHandle: item.from_handle, igUserId: item.kind === 'dm' ? item.external_ref ?? undefined : undefined, stage, listingId: item.listing_id, nextLabel: 'Follow up on their message', notes: `First reached out on Instagram: "${String(item.body).slice(0, 200)}"` });
+  await emit(db, ws, 'inbox.updated', { itemId });
+  return { id: c.id, created: true };
 }

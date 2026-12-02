@@ -1472,3 +1472,6 @@ table.rows tbody tr.is-bar th:first-child { border-left: 4px solid #b9661c; bord
   table.rows th, table.rows td { border: 0 !important; padding: 4px 6px; background: none !important; }
 }
 .pickers select { width: auto; }
+.touch-draft.is-dm { background: var(--surface); }
+.touch-channel { flex-wrap: wrap; }
+.manual-box { display: grid; gap: 10px; }

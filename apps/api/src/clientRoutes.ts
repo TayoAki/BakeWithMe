@@ -47,14 +47,14 @@ export function registerClientRoutes(app: FastifyInstance, { W, A, tx, id }: Hel
   app.post('/api/touches/:id/draft', W, async (req) => { await contacts(req); return draftTouch(req.ws, req.userId, id(req), (req.body as any)?.again === true); });
   app.patch('/api/touches/:id', W, async (req) => {
     await contacts(req);
-    const b = z.object({ subject: z.string().max(200).optional(), body: z.string().max(4000).optional(), dueAt: z.string().datetime().optional(), label: z.string().max(80).optional() }).parse(req.body);
+    const b = z.object({ subject: z.string().max(200).optional(), body: z.string().max(4000).optional(), dueAt: z.string().datetime().optional(), label: z.string().max(80).optional(), channel: z.enum(['dm', 'email']).optional() }).parse(req.body);
     await tx(req, (db) => saveTouch(db, req.ws, id(req), b));
     return { ok: true };
   });
   app.post('/api/touches/:id/send', W, async (req) => { await contacts(req); return sendTouch(req.ws, req.userId, id(req)); });
   app.post('/api/touches/:id/:action', W, async (req) => {
     await contacts(req);
-    const action = z.enum(['log', 'snooze', 'skip']).parse((req.params as any).action);
+    const action = z.enum(['log', 'snooze', 'skip', 'done']).parse((req.params as any).action);
     await tx(req, (db) => resolveTouch(db, req.ws, req.userId, id(req), action, z.string().max(500).optional().parse((req.body as any)?.note)));
     return { ok: true };
   });

@@ -1,22 +1,22 @@
 import { useEffect, useId, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { api, type ListingRow } from '../../api';
 import { useAction, useAnnounce, useQuery } from '../../hooks';
-import { Avatar, Empty, ErrorNote, Field, Icon, PageHeader, PageState, Tabs, Thumb } from '../../ui';
+import { Avatar, Empty, ErrorNote, Field, Handle, Icon, PageHeader, PageState, Tabs, Thumb } from '../../ui';
 import { ClientNav, TouchPanel, dueLabel, shortDate, type Touch } from './shared';
 
 export interface Contact {
-  id: string; name: string; email: string | null; phone: string | null; stage: 'buyer_lead' | 'seller_lead' | 'past_client' | 'other'; address: string; notes: string; listingId: string | null; listingTitle: string | null;
+  id: string; name: string; email: string | null; phone: string | null; igHandle: string | null; igKnown: boolean; dmOpen: boolean; dmOpenUntil: string | null; lastInbound: { kind: string; body: string; at: string; id: string } | null; stage: 'buyer_lead' | 'seller_lead' | 'past_client' | 'other'; address: string; notes: string; listingId: string | null; listingTitle: string | null;
   ownerId: string | null; ownerName: string | null; sequenceId: string | null; cover: string | null; next: Touch | null; last: { label: string; note: string | null; status: string; doneAt: string } | null;
 }
 interface Sequence { id: string; key: string; name: string; audience: string; steps: { days: number; label: string }[]; contacts: number }
-interface Data { contacts: Contact[]; sequences: Sequence[]; owners: { id: string; name: string }[]; leads: { id: string; name: string; email: string | null; phone: string | null }[]; emailConfigured: boolean; canManage: boolean; meId: string }
+interface Data { instagram: { handle: string | null; canMessage: boolean }; contacts: Contact[]; sequences: Sequence[]; owners: { id: string; name: string }[]; leads: { id: string; name: string; email: string | null; phone: string | null }[]; emailConfigured: boolean; canManage: boolean; meId: string }
 export const STAGE: Record<string, { label: string; cls: string }> = { buyer_lead: { label: 'Buyer lead', cls: 'pill-warm' }, seller_lead: { label: 'Seller lead', cls: 'pill-warm' }, past_client: { label: 'Past client', cls: 'pill-green' }, other: { label: 'Contact', cls: '' } };
 const EVENTS = ['contact.updated'] as const;
 
 function AddContact({ d, onDone }: { d: Data; onDone: (id?: string) => Promise<void> }) {
   const listings = useQuery<ListingRow[]>('/api/listings');
-  const [v, setV] = useState({ leadId: '', name: '', email: '', phone: '', stage: 'buyer_lead', address: '', listingId: '', sequenceId: '' });
+  const [v, setV] = useState({ leadId: '', igHandle: '', name: '', email: '', phone: '', stage: 'buyer_lead', address: '', listingId: '', sequenceId: '' });
   const act = useAction();
   const fromLead = (id: string) => { const l = d.leads.find((x) => x.id === id); setV({ ...v, leadId: id, name: l?.name ?? v.name, email: l?.email ?? v.email, phone: l?.phone ?? v.phone }); };
   const fit = d.sequences.filter((s) => s.audience === v.stage);
@@ -27,11 +27,13 @@ function AddContact({ d, onDone }: { d: Data; onDone: (id?: string) => Promise<v
   return (
     <form className="card stack" onSubmit={save}>
       <h2>Add a contact</h2>
+      <p className="muted">Start with their Instagram handle. Follow-ups are written as direct messages; email is used only when there is no handle.</p>
       {d.leads.length > 0 && <Field label="Start from a lead (optional)">{(i) => <select id={i} value={v.leadId} onChange={(e) => fromLead(e.target.value)}><option value="">A new person</option>{d.leads.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select>}</Field>}
       <div className="lead-grid">
+        <Field label="Instagram handle">{(i) => <input id={i} type="text" maxLength={80} placeholder="@handle or profile link" autoCapitalize="none" spellCheck={false} value={v.igHandle} onChange={(e) => setV({ ...v, igHandle: e.target.value })} />}</Field>
         <Field label="Name">{(i) => <input id={i} type="text" required maxLength={100} value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} />}</Field>
-        <Field label="Email">{(i) => <input id={i} type="email" value={v.email} onChange={(e) => setV({ ...v, email: e.target.value })} />}</Field>
-        <Field label="Phone">{(i) => <input id={i} type="tel" value={v.phone} onChange={(e) => setV({ ...v, phone: e.target.value })} />}</Field>
+        <Field label="Email (optional)">{(i) => <input id={i} type="email" value={v.email} onChange={(e) => setV({ ...v, email: e.target.value })} />}</Field>
+        <Field label="Phone (optional)">{(i) => <input id={i} type="tel" value={v.phone} onChange={(e) => setV({ ...v, phone: e.target.value })} />}</Field>
         <Field label="Stage">{(i) => <select id={i} value={v.stage} onChange={(e) => setV({ ...v, stage: e.target.value, sequenceId: '' })}>{Object.entries(STAGE).map(([k, s]) => <option key={k} value={k}>{s.label}</option>)}</select>}</Field>
         <Field label="Their address (optional)">{(i) => <input id={i} type="text" maxLength={200} value={v.address} onChange={(e) => setV({ ...v, address: e.target.value })} />}</Field>
         <Field label="Related listing (optional)">{(i) => <select id={i} value={v.listingId} onChange={(e) => setV({ ...v, listingId: e.target.value })}><option value="">None</option>{(listings.data ?? []).map((l) => <option key={l.id} value={l.id}>{l.title}</option>)}</select>}</Field>
@@ -45,7 +47,7 @@ function AddContact({ d, onDone }: { d: Data; onDone: (id?: string) => Promise<v
 
 function ContactPanel({ c, d, onChanged }: { c: Contact; d: Data; onChanged: () => Promise<void> }) {
   const [tab, setTab] = useState<'next' | 'activity'>('next');
-  const activity = useQuery<Touch[]>(tab === 'activity' ? `/api/contacts/${c.id}/activity` : null, EVENTS);
+  const activity = useQuery<{ touches: Touch[]; messages: { id: string; kind: string; body: string; at: string; reply: string | null; repliedAt: string | null }[] }>(tab === 'activity' ? `/api/contacts/${c.id}/activity` : null, EVENTS);
   const [label, setLabel] = useState('');
   const act = useAction();
   const id = useId();
@@ -54,17 +56,18 @@ function ContactPanel({ c, d, onChanged }: { c: Contact; d: Data; onChanged: () 
   const plan = () => void act.run('plan', async () => { await api(`/api/contacts/${c.id}`, { method: 'PATCH', body: { nextLabel: label || 'Check in' } }); setLabel(''); await onChanged(); });
   return (
     <section className="card stack" aria-label={c.name}>
-      <header className="who-head"><Avatar name={c.name} size="l" /><div><h2>{c.name}</h2><p className="muted">{STAGE[c.stage].label}{c.ownerName ? ` · Assigned to ${c.ownerName.split(' ')[0]}` : ''}</p></div></header>
+      <header className="who-head"><Avatar name={c.name} size="l" /><div><h2>{c.name}</h2>{c.igHandle && c.name !== `@${c.igHandle}` && <p className="icon-line"><Icon name="instagram" size={18} /><a href={`https://instagram.com/${c.igHandle}`} target="_blank" rel="noreferrer">@{c.igHandle}</a></p>}<p className="muted">{STAGE[c.stage].label}{c.ownerName ? ` · Assigned to ${c.ownerName.split(' ')[0]}` : ''}</p></div></header>
+      {c.lastInbound && tab === 'next' && <div className="thread"><p className="bubble">{c.lastInbound.body}</p><p className="muted small">Their last {c.lastInbound.kind === 'dm' ? 'message' : 'comment'} · {shortDate(c.lastInbound.at)} · <Link to={`/inbox?item=${c.lastInbound.id}`}>Open in inbox</Link></p></div>}
       <Tabs label="Contact sections" value={tab} onChange={setTab} tabs={[{ id: 'next', label: 'Next touch' }, { id: 'activity', label: 'Activity' }]} />
       {tab === 'activity' ? (
-        !activity.data ? <span className="sk sk-block" /> : activity.data.length === 0 ? <p className="muted">Nothing yet.</p> : (
-          <ul className="activity-list">{activity.data.map((t) => <li key={t.id}><span className={`dot ${t.status === 'sent' || t.status === 'logged' ? 'dot-on' : ''}`} /><span><strong>{t.label}</strong><span className="muted small">{t.status === 'sent' ? `Sent ${shortDate(t.doneAt!)}` : t.status === 'logged' ? `Call logged ${shortDate(t.doneAt!)}` : t.status === 'skipped' ? 'Skipped' : `Due ${shortDate(t.dueAt)}`}{t.note ? ` · ${t.note}` : ''}</span></span></li>)}</ul>
+        !activity.data ? <span className="sk sk-block" /> : activity.data.touches.length + activity.data.messages.length === 0 ? <p className="muted">Nothing yet.</p> : (
+          <ul className="activity-list">{activity.data.messages.map((m) => <li key={m.id}><span className="dot" /><span><strong>{m.kind === 'dm' ? 'They messaged' : 'They commented'}: “{m.body.slice(0, 140)}”</strong><span className="muted small">{shortDate(m.at)}{m.reply ? ` · You replied: “${m.reply.slice(0, 100)}”` : ''}</span></span></li>)}{activity.data.touches.map((t) => <li key={t.id}><span className={`dot ${t.status === 'sent' || t.status === 'logged' ? 'dot-on' : ''}`} /><span><strong>{t.label}</strong><span className="muted small">{t.status === 'sent' ? `Sent ${shortDate(t.doneAt!)}` : t.status === 'logged' ? `Call logged ${shortDate(t.doneAt!)}` : t.status === 'skipped' ? 'Skipped' : `Due ${shortDate(t.dueAt)}`}{t.note ? ` · ${t.note}` : ''}</span></span></li>)}</ul>
         )
       ) : c.next ? (
         <>
           <div className="seq-card">{c.cover ? <img src={c.cover} alt="" /> : <span className="seq-ph" aria-hidden="true"><Icon name="leads" size={24} /></span>}
-            <span><strong>{seq?.name ?? c.next.label}</strong><span className="muted">{seq ? `Step ${(c.next.step ?? 0) + 1} of ${seq.steps.length} · ` : ''}{c.next.label} · Email</span></span></div>
-          {d.canManage ? <TouchPanel touch={c.next} contact={c} emailConfigured={d.emailConfigured} onChanged={onChanged} extra="snooze" /> : <p className="muted">Your role cannot send follow-ups.</p>}
+            <span><strong>{seq?.name ?? c.next.label}</strong><span className="muted">{seq ? `Step ${(c.next.step ?? 0) + 1} of ${seq.steps.length} · ` : ''}{c.next.label} · {c.next.channel === 'dm' ? 'Instagram DM' : 'Email'}</span></span></div>
+          {d.canManage ? <TouchPanel touch={c.next} contact={c} emailConfigured={d.emailConfigured} canMessage={d.instagram.canMessage} onChanged={onChanged} extra="snooze" /> : <p className="muted">Your role cannot send follow-ups.</p>}
         </>
       ) : (
         <div className="stack">
@@ -73,7 +76,7 @@ function ContactPanel({ c, d, onChanged }: { c: Contact; d: Data; onChanged: () 
           <ErrorNote error={act.error} />
         </div>
       )}
-      {(c.email || c.phone) && <p className="muted small">{[c.email, c.phone].filter(Boolean).join(' · ')}</p>}
+      {(c.email || c.phone) && <p className="muted small">Also: {[c.email, c.phone].filter(Boolean).join(' · ')}</p>}
     </section>
   );
 }
@@ -91,7 +94,7 @@ export function NurturePage() {
   const d = q.data;
   const rows = useMemo(() => {
     const words = text.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    return (d?.contacts ?? []).filter((c) => (!owner || c.ownerId === owner) && words.every((w) => `${c.name} ${c.address} ${c.email ?? ''}`.toLowerCase().includes(w)));
+    return (d?.contacts ?? []).filter((c) => (!owner || c.ownerId === owner) && words.every((w) => `${c.name} ${c.igHandle ?? ''} ${c.address} ${c.email ?? ''}`.toLowerCase().includes(w)));
   }, [d, text, owner]);
   const due = rows.filter((c) => c.next).sort((a, b) => a.next!.dueAt.localeCompare(b.next!.dueAt));
   const sel = params.get('contact');
@@ -104,6 +107,7 @@ export function NurturePage() {
       <ClientNav />
       <PageHeader title="CRM nurture" actions={d?.canManage && <button type="button" className="btn btn-primary btn-large" onClick={() => setAdding(true)}><Icon name="plus" size={18} />Add contact</button>}>
         <p className="muted lead-line">Keep your next conversation moving.</p>
+        <Handle handle={d?.instagram.handle} />
       </PageHeader>
       <ErrorNote error={act.error} />
       <PageState q={q}>{(data) => (
@@ -113,10 +117,10 @@ export function NurturePage() {
           {tab === 'sequences' ? (
             <div className="seq-grid">{data.sequences.map((s) => (
               <section key={s.id} className="card stack"><div><h2>{s.name}</h2><p className="muted">For {STAGE[s.audience]?.label.toLowerCase()}s · {s.contacts} {s.contacts === 1 ? 'contact' : 'contacts'}</p></div>
-                <ol className="seq-steps">{s.steps.map((st, n) => <li key={n}><span className="seq-n">{n + 1}</span><span><strong>{st.label}</strong><span className="muted small">{st.days === 0 ? 'Right away' : `Day ${st.days}`} · Email you approve</span></span></li>)}</ol></section>
+                <ol className="seq-steps">{s.steps.map((st, n) => <li key={n}><span className="seq-n">{n + 1}</span><span><strong>{st.label}</strong><span className="muted small">{st.days === 0 ? 'Right away' : `Day ${st.days}`} · Instagram DM you approve</span></span></li>)}</ol></section>
             ))}</div>
           ) : data.contacts.length === 0 ? (
-            <Empty title="No contacts yet"><p className="muted">Add the people you are working with. Each gets a next touch, drafted for you and sent only when you approve it.</p></Empty>
+            <Empty title="No contacts yet"><p className="muted">Add people by their Instagram handle, or add them straight from a conversation in the inbox. Each gets a next message, drafted for you and sent only when you approve it.</p></Empty>
           ) : (
             <div className="split split-drafts">
               <section className="card" aria-labelledby="due-title">
@@ -133,7 +137,7 @@ export function NurturePage() {
                         const due2 = c.next ? dueLabel(c.next.dueAt) : null;
                         return (
                           <tr key={c.id} className={current?.id === c.id ? 'is-on' : ''} onClick={() => pick(c.id)}>
-                            <th scope="row"><button type="button" className="row-main" onClick={() => pick(c.id)}><Avatar name={c.name} /><span><strong>{c.name}</strong><span className="muted small">{c.address || c.email || c.phone}</span></span>{c.cover && <Thumb src={c.cover} size="m" />}</button></th>
+                            <th scope="row"><button type="button" className="row-main" onClick={() => pick(c.id)}><Avatar name={c.name} /><span><strong>{c.name}</strong><span className="muted small">{c.igHandle ? `@${c.igHandle}` : c.address || c.email || c.phone}{c.dmOpen ? ' · can message now' : ''}</span></span>{c.cover && <Thumb src={c.cover} size="m" />}</button></th>
                             <td>{tab === 'contacts' && data.canManage ? <select aria-label={`Stage for ${c.name}`} value={c.stage} onClick={(e) => e.stopPropagation()} onChange={(e) => setStage(c, e.target.value)}>{Object.entries(STAGE).map(([k, s]) => <option key={k} value={k}>{s.label}</option>)}</select> : <span className={`pill ${STAGE[c.stage].cls}`}>{STAGE[c.stage].label}</span>}</td>
                             <td>{tab === 'follow' ? c.next?.label : c.ownerName ?? 'Unassigned'}</td>
                             <td>{tab === 'follow' ? <span className={due2?.hot ? 'due-hot' : ''}>{due2?.text}</span> : data.canManage && <button type="button" className="btn btn-quiet btn-small" onClick={(e) => { e.stopPropagation(); remove(c); }}>Delete</button>}</td>

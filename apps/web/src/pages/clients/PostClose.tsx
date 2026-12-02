@@ -5,12 +5,12 @@ import { useAction, useQuery } from '../../hooks';
 import { Avatar, Empty, ErrorNote, Field, Icon, PageHeader, PageState, Tabs, Thumb } from '../../ui';
 import { ClientNav, TouchPanel, dueLabel, longDate, shortDate, type Touch } from './shared';
 
-interface Client { id: string; name: string; email: string | null; phone: string | null; address: string; closedOn: string | null; ownerName: string | null; cover: string | null; plan: Touch[] }
-interface Data { clients: Client[]; carePlan: { key: string; label: string; days: number }[]; contacts: { id: string; name: string }[]; emailConfigured: boolean; canManage: boolean }
+interface Client { igHandle: string | null; igKnown: boolean; dmOpen: boolean; dmOpenUntil: string | null; id: string; name: string; email: string | null; phone: string | null; address: string; closedOn: string | null; ownerName: string | null; cover: string | null; plan: Touch[] }
+interface Data { instagram: { handle: string | null; canMessage: boolean }; clients: Client[]; carePlan: { key: string; label: string; days: number }[]; contacts: { id: string; name: string }[]; emailConfigured: boolean; canManage: boolean }
 const isOpen = (t: Touch) => t.status === 'planned' || t.status === 'draft';
 
 function AddFollowUp({ d, onDone }: { d: Data; onDone: (id?: string) => Promise<void> }) {
-  const [v, setV] = useState({ contactId: '', name: '', email: '', phone: '', address: '', closedOn: new Date().toISOString().slice(0, 10) });
+  const [v, setV] = useState({ contactId: '', igHandle: '', name: '', email: '', phone: '', address: '', closedOn: new Date().toISOString().slice(0, 10) });
   const act = useAction();
   const save = (e: React.FormEvent) => { e.preventDefault(); void act.run('add', async () => { const r = await api<{ id: string }>('/api/post-close', { body: v.contactId ? { contactId: v.contactId, closedOn: v.closedOn } : { ...v, contactId: undefined } }); await onDone(r.id); }); };
   return (
@@ -22,7 +22,8 @@ function AddFollowUp({ d, onDone }: { d: Data; onDone: (id?: string) => Promise<
         <Field label="Closing date">{(i) => <input id={i} type="date" required value={v.closedOn} onChange={(e) => setV({ ...v, closedOn: e.target.value })} />}</Field>
         {!v.contactId && <>
           <Field label="Name">{(i) => <input id={i} type="text" required maxLength={100} value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} />}</Field>
-          <Field label="Email">{(i) => <input id={i} type="email" value={v.email} onChange={(e) => setV({ ...v, email: e.target.value })} />}</Field>
+          <Field label="Instagram handle">{(i) => <input id={i} type="text" maxLength={80} placeholder="@handle" autoCapitalize="none" spellCheck={false} value={v.igHandle} onChange={(e) => setV({ ...v, igHandle: e.target.value })} />}</Field>
+          <Field label="Email (optional)">{(i) => <input id={i} type="email" value={v.email} onChange={(e) => setV({ ...v, email: e.target.value })} />}</Field>
           <Field label="Phone">{(i) => <input id={i} type="tel" value={v.phone} onChange={(e) => setV({ ...v, phone: e.target.value })} />}</Field>
           <Field label="Home address">{(i) => <input id={i} type="text" maxLength={200} value={v.address} onChange={(e) => setV({ ...v, address: e.target.value })} />}</Field>
         </>}
@@ -109,10 +110,10 @@ export function PostClosePage() {
               </div>
               {picked && (
                 <section className="card stack" aria-label={picked.c.name}>
-                  <header className="who-head"><Avatar name={picked.c.name} size="l" /><h2>{picked.c.name}</h2></header>
+                  <header className="who-head"><Avatar name={picked.c.name} size="l" /><div><h2>{picked.c.name}</h2>{picked.c.igHandle && <p className="muted icon-line"><Icon name="instagram" size={18} />@{picked.c.igHandle}</p>}</div></header>
                   <div className="pc-home"><Thumb src={picked.c.cover} size="cover" /><div><p>{picked.c.address}</p>{picked.c.closedOn && <p className="muted">Closed {longDate(picked.c.closedOn)}</p>}{picked.c.ownerName && <p className="muted">{picked.c.ownerName} · Relationship owner</p>}</div></div>
                   <h3 className="touch-title">{picked.t.label}</h3>
-                  {data.canManage ? <TouchPanel key={picked.t.id} touch={picked.t} contact={picked.c} emailConfigured={data.emailConfigured} onChanged={q.reload} extra="log" /> : <p className="muted">Your role cannot send follow-ups.</p>}
+                  {data.canManage ? <TouchPanel key={picked.t.id} touch={picked.t} contact={picked.c} emailConfigured={data.emailConfigured} canMessage={data.instagram.canMessage} onChanged={q.reload} extra="log" /> : <p className="muted">Your role cannot send follow-ups.</p>}
                 </section>
               )}
             </div>

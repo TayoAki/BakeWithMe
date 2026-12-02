@@ -7,7 +7,7 @@ import { Avatar, Chip, Empty, ErrorNote, Handle, Icon, PageHeader, PageState, Ta
 export interface InboxItem {
   id: string; kind: 'dm' | 'comment'; from: string; body: string; context: string | null; receivedAt: string; intent: string; priority: number; simple: boolean; reason: string | null;
   status: 'new' | 'drafted' | 'sending' | 'replied' | 'dismissed' | 'failed'; draftReply: string | null; replyText: string | null; repliedAt: string | null; autoReplied: boolean;
-  lastError: string | null; leadId: string | null; templateKind: string | null;
+  lastError: string | null; leadId: string | null; contactId: string | null; templateKind: string | null;
   listing: { id: string; title: string; price: number | null; place: string; cover: string | null } | null;
 }
 export interface Inbox { items: InboxItem[]; counts: { open: number; drafts: number; replied: number }; replyMode: 'off' | 'draft'; autoSend: boolean; connection: { handle: string; simulated: boolean; canInbox: boolean } | null }
@@ -47,6 +47,7 @@ function Conversation({ item, onBack, onChanged }: { item: InboxItem; onBack: ()
     setText(r.draft_reply ?? ''); await onChanged();
   });
   const resolve = () => void act.run('resolve', async () => { await api(`/api/inbox/${item.id}/dismiss`, { body: {} }); announce('Marked resolved.'); await onChanged(); });
+  const addContact = () => void act.run('crm', async () => { const r = await api<{ id: string }>(`/api/inbox/${item.id}/contact`, { body: {} }); announce(`@${item.from} added to your CRM.`); await onChanged(); void r; });
   const addLead = () => void act.run('lead', async () => { await api(`/api/inbox/${item.id}/lead`, { body: {} }); announce(`${item.from} added to your leads.`); await onChanged(); });
   return (
     <section className="card convo" aria-label={`Conversation with ${item.from}`}>
@@ -81,6 +82,7 @@ function Conversation({ item, onBack, onChanged }: { item: InboxItem; onBack: ()
       )}
       <ErrorNote error={act.error} />
       <div className="row wrap">
+        {item.contactId ? <Link className="btn btn-small" to={`/clients/nurture?contact=${item.contactId}`}><Icon name="leads" size={16} />Open in CRM</Link> : item.from && <button type="button" className="btn btn-small btn-primary" disabled={!!act.busy} onClick={addContact}><Icon name="leads" size={16} />Add to CRM</button>}
         {item.leadId ? <Link className="btn btn-small" to={`/leads?tab=leads&lead=${item.leadId}`}><Icon name="capture" size={16} />Open in leads</Link> : <button type="button" className="btn btn-small" disabled={!!act.busy} onClick={addLead}><Icon name="capture" size={16} />Add to leads</button>}
         {open && item.draftReply && <Link className="btn btn-small btn-quiet" to={`/drafts?item=${item.id}`}>Open the draft</Link>}
       </div>

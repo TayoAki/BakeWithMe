@@ -13,11 +13,11 @@ const day = (iso: string, opts: Intl.DateTimeFormatOptions) => new Date(`${iso}T
 const facts = (s: Showing) => [s.beds && `${s.beds} beds`, s.baths && `${s.baths} baths`].filter(Boolean).join(' · ');
 
 function Schedule({ d, onDone }: { d: Data; onDone: (r?: { contactId: string; date: string }) => Promise<void> }) {
-  const [v, setV] = useState({ contactId: d.buyer?.id ?? '', name: '', email: '', listingId: '', address: '', place: '', price: '', beds: '', baths: '', date: d.date, time: '10:00', minutes: 30, host: '', access: '' });
+  const [v, setV] = useState({ contactId: d.buyer?.id ?? '', name: '', igHandle: '', email: '', listingId: '', address: '', place: '', price: '', beds: '', baths: '', date: d.date, time: '10:00', minutes: 30, host: '', access: '' });
   const act = useAction();
   const num = (s: string) => (s.trim() ? Number(s.replace(/[^0-9.]/g, '')) : null);
   const save = (e: React.FormEvent) => { e.preventDefault(); void act.run('add', async () => {
-    const r = await api<{ contactId: string; date: string }>('/api/showings', { body: { ...(v.contactId ? { contactId: v.contactId } : { buyer: { name: v.name, email: v.email } }), listingId: v.listingId || null,
+    const r = await api<{ contactId: string; date: string }>('/api/showings', { body: { ...(v.contactId ? { contactId: v.contactId } : { buyer: { name: v.name, igHandle: v.igHandle, email: v.email } }), listingId: v.listingId || null,
       ...(v.listingId ? {} : { address: v.address, place: v.place, price: num(v.price), beds: num(v.beds), baths: num(v.baths) }), startLocal: `${v.date}T${v.time}`, minutes: v.minutes, host: v.host, access: v.access } });
     await onDone(r);
   }); };
@@ -27,7 +27,7 @@ function Schedule({ d, onDone }: { d: Data; onDone: (r?: { contactId: string; da
       <h2>Schedule a showing</h2>
       <div className="lead-grid">
         <Field label="Buyer">{(i) => <select id={i} value={v.contactId} onChange={set('contactId')}><option value="">A new buyer</option>{d.buyers.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select>}</Field>
-        {!v.contactId && <><Field label="Buyer name">{(i) => <input id={i} type="text" required maxLength={100} value={v.name} onChange={set('name')} />}</Field><Field label="Buyer email">{(i) => <input id={i} type="email" required value={v.email} onChange={set('email')} />}</Field></>}
+        {!v.contactId && <><Field label="Buyer name">{(i) => <input id={i} type="text" required maxLength={100} value={v.name} onChange={set('name')} />}</Field><Field label="Instagram handle">{(i) => <input id={i} type="text" maxLength={80} placeholder="@handle" autoCapitalize="none" value={v.igHandle} onChange={set('igHandle')} />}</Field><Field label="Email (optional)">{(i) => <input id={i} type="email" value={v.email} onChange={set('email')} />}</Field></>}
         <Field label="Property">{(i) => <select id={i} value={v.listingId} onChange={set('listingId')}><option value="">Another property</option>{d.listings.map((l) => <option key={l.id} value={l.id}>{l.title}</option>)}</select>}</Field>
         {!v.listingId && <>
           <Field label="Address">{(i) => <input id={i} type="text" required maxLength={200} value={v.address} onChange={set('address')} />}</Field>
