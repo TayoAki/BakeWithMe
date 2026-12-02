@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api, type ListingRow } from '../api';
 import { useAction, useQuery } from '../hooks';
-import { Chip, Empty, ErrorNote, Field, Icon, PageHeader, PageState, money, Thumb } from '../ui';
+import { ListingCard } from './ListingCard';
+import { Empty, ErrorNote, Field, Icon, PageHeader, PageState } from '../ui';
 
 function AddListing({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
@@ -57,7 +58,7 @@ export function ListingsPage() {
   const adding = params.get('add') === '1';
   const setAdding = (v: boolean) => setParams(v ? { add: '1' } : {}, { replace: true });
   return (
-    <div className="page">
+    <div className="page page-wide">
       <PageHeader title="Listings" actions={!adding && <button type="button" className="btn btn-primary" onClick={() => setAdding(true)}><Icon name="plus" size={16} />Add listing</button>} />
       {adding && <AddListing onClose={() => setAdding(false)} />}
       <PageState q={q}>{(rows) => rows.length === 0 ? (
@@ -68,17 +69,8 @@ export function ListingsPage() {
           </Empty>
         ) : null
       ) : (
-        <ul className="card list">
-          {rows.map((l) => (
-            <li key={l.id} className="run-row">
-              <Thumb src={l.cover} size="m" />
-              <div className="run-row-main">
-                <Link to={`/listings/${l.id}`} className="run-row-title">{l.title}</Link>
-                <p className="muted">{[[l.facts.city, l.facts.state].filter(Boolean).join(', '), money(l.facts.price), l.facts.beds && `${l.facts.beds} bed`, l.facts.baths && `${l.facts.baths} bath`, `${l.photos} ${l.photos === 1 ? 'photo' : 'photos'}`].filter(Boolean).join(' · ')}</p>
-              </div>
-              <div className="run-row-side"><Chip status={l.status} /></div>
-            </li>
-          ))}
+        <ul className="listing-cards">
+          {rows.map((l, i) => <ListingCard key={l.id} l={l} defaultOpen={l.id === (rows.find((r) => r.status === 'verified') ?? rows[0]).id} />)}
         </ul>
       )}</PageState>
     </div>

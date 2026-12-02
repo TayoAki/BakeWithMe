@@ -839,3 +839,47 @@ button.post-thumb:hover img { transform: scale(1.03); }
 .chat-listing-body { display: grid; gap: 10px; padding: 14px; }
 .chat-listing-facts { font-weight: 600; font-variant-numeric: tabular-nums; }
 .msg-text { white-space: pre-wrap; }
+
+/* ---------- Listings: expandable cards with Content, Schedule, Media and Details ---------- */
+.listing-cards { display: grid; gap: 16px; }
+.listing-card { padding: 0; overflow: hidden; }
+.listing-card-head { display: flex; align-items: center; gap: 16px; padding: 16px 20px 14px; }
+.listing-card-head .thumb-l { width: 76px; height: 76px; border-radius: 14px; }
+.listing-card-main { flex: 1; min-width: 0; }
+.listing-card-title { display: inline-block; font-size: 18px; font-weight: 650; letter-spacing: -0.01em; color: var(--text); text-decoration: none; }
+.listing-card-title:hover { text-decoration: underline; }
+.listing-tabs { display: flex; align-items: center; gap: 8px; margin: 0 20px; border-top: 1px solid var(--line); }
+.listing-card.is-open .listing-tabs { border-bottom: 1px solid var(--line); }
+.listing-tablist { flex: 1; display: flex; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.listing-tab { position: relative; display: inline-flex; align-items: center; gap: 9px; min-height: 48px; padding: 0 18px 0 10px; border: 0; background: transparent; color: var(--muted); font-weight: 550; cursor: pointer; white-space: nowrap; transition: color 0.15s ease; }
+.listing-tab:hover { color: var(--text); }
+.listing-tab.is-active { color: var(--text); font-weight: 650; }
+.listing-tab::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 3px; border-radius: 3px 3px 0 0; background: var(--ink); transform: scaleX(0); transition: transform 0.22s ease; }
+.listing-tab.is-active::after { transform: scaleX(1); }
+.listing-panel { display: grid; gap: 14px; padding: 18px 20px 20px; animation: rise 0.25s ease both; }
+.listing-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.listing-panel-head h3 { font-size: 17px; font-weight: 650; }
+.listing-panel-head .btn svg { flex: none; }
+.listing-empty { padding: 8px 0 4px; }
+.social-grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+.social-post { display: grid; border: 1px solid var(--line); border-radius: 16px; overflow: hidden; background: var(--surface); transition: border-color 0.15s ease, box-shadow 0.2s ease, transform 0.2s ease; }
+.social-post:hover { border-color: var(--line-strong); box-shadow: 0 10px 24px rgba(20, 20, 40, 0.08); transform: translateY(-2px); }
+.social-post-media { position: relative; display: block; aspect-ratio: 4 / 3; background: var(--surface-2); overflow: hidden; }
+.social-post-media img { width: 100%; height: 100%; object-fit: cover; object-position: center 62%; display: block; transition: transform 0.4s ease; }
+.social-post:hover .social-post-media img { transform: scale(1.03); }
+.social-post-badge { position: absolute; right: 10px; top: 10px; padding: 3px 9px; border-radius: 999px; background: rgba(20, 20, 20, 0.72); color: #fff; font-size: 12px; font-weight: 600; }
+.social-post-sk { display: block; aspect-ratio: 4 / 3; border-radius: 0; }
+.social-post-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; }
+.social-post-text { min-width: 0; }
+.social-post-title { font-weight: 650; }
+.social-post-foot .btn svg { width: 16px; height: 16px; }
+.text-red { color: var(--red); font-weight: 600; }
+.text-green { color: var(--green); font-weight: 600; }
+.media-grid { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
+.media-grid img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 12px; background: var(--surface-2); display: block; }
+.detail-grid { display: grid; gap: 14px 24px; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
+.detail-grid dt { font-size: 11.5px; font-weight: 650; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
+.detail-grid dd { margin: 2px 0 0; font-weight: 600; }
+.listing-desc { color: var(--muted); max-width: 72ch; }
+.chev { display: grid; transition: transform 0.22s ease; }
+.chev.is-open { transform: rotate(180deg); }
