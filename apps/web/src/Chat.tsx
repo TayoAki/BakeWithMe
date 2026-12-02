@@ -92,10 +92,10 @@ export function ThreadList({ threads, threadId, onSelect, onNew, onClose, onSear
 // ---------- chat pane ----------
 interface ChatProps {
   threads: Query<Thread[]>; threadId: string | null; setThreadId: (id: string | null) => void; onNew: () => void;
-  inputRef: RefObject<HTMLTextAreaElement>; chatsOpen: boolean; toggleChats: () => void; onCollapse?: () => void;
+  inputRef: RefObject<HTMLTextAreaElement>; chatsOpen: boolean; toggleChats: () => void; onCollapse?: () => void; onHide?: () => void;
 }
 
-export function ChatPane({ threads, threadId, setThreadId, onNew, inputRef, chatsOpen, toggleChats, onCollapse }: ChatProps) {
+export function ChatPane({ threads, threadId, setThreadId, onNew, inputRef, chatsOpen, toggleChats, onCollapse, onHide }: ChatProps) {
   const { me } = useSession();
   const runs = useQuery<RunSummary[]>('/api/runs', ['run.updated', 'delivery.updated', 'step.updated']);
   const listings = useQuery<ListingRow[]>('/api/listings', ['listing.updated']);
@@ -157,7 +157,8 @@ export function ChatPane({ threads, threadId, setThreadId, onNew, inputRef, chat
           <button type="button" className="icon-btn" aria-label={chatsOpen ? 'Hide previous chats' : 'Show previous chats'} aria-expanded={chatsOpen} onClick={toggleChats}><Icon name="sidebar" /></button>
           <h2 className="chat-title">{title}</h2>
           <button type="button" className="icon-btn" aria-label="New chat" title="New chat" onClick={onNew}><Icon name="plus" /></button>
-          {onCollapse && <button type="button" className="icon-btn" aria-label="Close the app panel and show only the chat" title="Show only the chat" onClick={onCollapse}><Icon name="close" /></button>}
+          {onCollapse && <button type="button" className="icon-btn" aria-label="Close the app panel and show only the chat" title="Show only the chat" onClick={onCollapse}><Icon name="right" /></button>}
+          {onHide && <button type="button" className="icon-btn" aria-label="Hide the chat and work in the app" title="Hide the chat" onClick={onHide}><Icon name="close" /></button>}
         </header>
 
         <div className="chat-scroll">

@@ -82,6 +82,16 @@ export function Shell() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
+  // The app pane is closed on the landing page: a new session starts with just the chat.
+  const onChat = pathname === '/chat' || pathname === '/';
+  const showChat = !mobile || onChat;
+  const showMain = !onChat;
+  // The chat can be tucked away to work in the app alone. Going Home always brings it back.
+  const [chatHidden, setChatHiddenState] = useState(() => stored('chatHidden') === '1');
+  const setChatHidden = useCallback((v: boolean) => { setChatHiddenState(v); store('chatHidden', v ? '1' : null); }, []);
+  useEffect(() => { if (onChat && chatHidden) setChatHidden(false); }, [onChat, chatHidden, setChatHidden]);
+  const appOnly = !mobile && !onChat && chatHidden;
+  const showChatAgain = () => { setChatHidden(false); focusComposer(); };
   const listings = useQuery<ListingRow[]>('/api/listings', ['listing.updated']);
   const runs = useQuery<RunSummary[]>('/api/runs', ['run.updated', 'delivery.updated']);
   const commands = useMemo<Command[]>(() => {
@@ -96,6 +106,7 @@ export function Shell() {
       { id: 'profile', group: 'Go to', label: 'Profile', sub: 'Published and upcoming posts', icon: 'profile', detail: 'Your Instagram grid, with upcoming posts marked at their scheduled time.', run: () => navigate('/profile') },
       { id: 'settings', group: 'Go to', label: 'Settings', sub: 'Workspace, Instagram, publishing', icon: 'settings', detail: 'Brand, the Instagram connection, pausing, notifications, usage and privacy.', run: () => navigate('/settings') },
       { id: 'new-chat', group: 'Actions', label: 'New chat', sub: 'Start fresh with Shebly', icon: 'chat', detail: 'Opens an empty chat and puts the cursor in the composer.', run: newChat },
+      ...(!mobile && !onChat ? [{ id: 'toggle-chat', group: 'Actions', label: chatHidden ? 'Show the chat' : 'Hide the chat', sub: chatHidden ? 'Bring Shebly back beside the app' : 'Work in the app on its own', icon: 'sidebar', detail: 'Tucks the chat away or brings it back. Home always shows the chat.', run: () => setChatHidden(!chatHidden) } as Command] : []),
       { id: 'add-listing', group: 'Actions', label: 'Add listing', sub: 'Paste a link or enter facts', icon: 'plus', detail: 'Opens the add listing form on the Listings page.', run: () => navigate('/listings?add=1') },
       { id: 'connect', group: 'Actions', label: 'Connect Instagram', sub: 'Account and publishing access', icon: 'external', detail: 'Opens the Instagram section of Settings, where the account is connected and checked.', run: () => navigate('/settings#instagram') },
       { id: 'pause', group: 'Actions', label: 'Pause or resume publishing', sub: 'Hold every scheduled post', icon: 'alert', detail: 'Opens the Publishing section of Settings. Pausing holds scheduled posts until you resume.', run: () => navigate('/settings#publishing') },
@@ -104,19 +115,15 @@ export function Shell() {
       ...rs.map((r): Command => ({ id: `r-${r.id}`, group: 'Runs', label: r.listing_title ?? 'Run', sub: r.next_action ?? words(r.status), icon: 'review', detail: 'Open this run to see its posts, schedule, live links and timeline.', stats: [['Status', words(r.status)], ['Published', `${r.published} of 3`]], run: () => navigate(`/runs/${r.id}`) })),
       ...ts.map((t): Command => ({ id: `t-${t.id}`, group: 'Chats', label: t.title, sub: 'Chat with Shebly', icon: 'chat', detail: 'Reopen this conversation.', run: () => { setThreadId(t.id); setChatsDrawer(false); if (mobile) navigate('/chat'); } })),
     ];
-  }, [navigate, newChat, listings.data, runs.data, threads.data, unread, mobile, setThreadId]);
+  }, [navigate, newChat, listings.data, runs.data, threads.data, unread, mobile, setThreadId, onChat, chatHidden, setChatHidden]);
 
   const back = backFor(pathname);
   const bellLabel = unread ? `Notifications, ${unread} unread` : 'Notifications';
   const initials = me.user.name.split(/\s+/).map((s) => s[0]).slice(0, 2).join('').toUpperCase() || '?';
-  // The app pane is closed on the landing page: a new session starts with just the chat.
-  const onChat = pathname === '/chat' || pathname === '/';
-  const showChat = !mobile || onChat;
-  const showMain = !onChat;
   const list = <ThreadList threads={threads} threadId={threadId} onSelect={selectThread} onNew={newChat} onClose={wide ? undefined : () => setChatsDrawer(false)} onSearch={() => { setChatsDrawer(false); setPalette(true); }} />;
 
   return (
-    <div className={`shell ${wide && chatsPinned ? 'with-chats' : ''} ${!mobile && onChat ? 'chat-only' : ''}`}>
+    <div className={`shell ${wide && chatsPinned ? 'with-chats' : ''} ${!mobile && onChat ? 'chat-only' : ''} ${appOnly ? 'app-only' : ''}`}>
       <a href="#main" className="skip-link">Skip to content</a>
       <nav className="rail" aria-label="Main">
         <div className="rail-mark" aria-hidden="true">R</div>
@@ -151,7 +158,7 @@ export function Shell() {
         </div>
       </header>
 
-      {wide && chatsPinned && <div className="col-chats">{list}</div>}
+      {wide && chatsPinned && !appOnly && <div className="col-chats">{list}</div>}
       {!wide && chatsDrawer && (
         <div className="drawer-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) setChatsDrawer(false); }} onKeyDown={(e) => { if (e.key === 'Escape') setChatsDrawer(false); }}>
           <div className="drawer">{list}</div>
@@ -159,14 +166,15 @@ export function Shell() {
       )}
 
       {showChat && (
-        <div className="col-chat">
-          <ChatPane threads={threads} threadId={threadId} setThreadId={setThreadId} onNew={newChat} inputRef={inputRef} chatsOpen={chatsOpen} toggleChats={toggleChats} onCollapse={!mobile && !onChat ? () => navigate('/chat') : undefined} />
+        <div className="col-chat" aria-hidden={appOnly || undefined} {...(appOnly ? { inert: '' } : {})}>
+          <ChatPane threads={threads} threadId={threadId} setThreadId={setThreadId} onNew={newChat} inputRef={inputRef} chatsOpen={chatsOpen} toggleChats={toggleChats} onCollapse={!mobile && !onChat ? () => navigate('/chat') : undefined} onHide={!mobile && !onChat ? () => setChatHidden(true) : undefined} />
         </div>
       )}
 
       {showMain && (
         <main id="main" className="main" tabIndex={-1}>
           <Outlet />
+          {appOnly && <button type="button" className="chat-launcher" onClick={showChatAgain}><Icon name="chat" size={18} />Ask Shebly</button>}
         </main>
       )}
 

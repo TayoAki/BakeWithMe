@@ -518,6 +518,10 @@ input[aria-invalid="true"] { border-color: var(--red); }
 }
 
 /* ---------- one pane at a time ---------- */
+/* Brings the chat back when it is tucked away. */
+.chat-launcher { position: fixed; z-index: 20; left: 22px; bottom: 22px; display: inline-flex; align-items: center; gap: 8px; min-height: 46px; padding: 0 18px 0 14px; border: 0; border-radius: 999px; background: var(--warm); color: #1a1a1a; font-weight: 650; cursor: pointer; box-shadow: 0 10px 26px rgba(238, 138, 82, 0.38); animation: rise 0.3s ease both; transition: transform 0.18s cubic-bezier(0.3, 1.4, 0.5, 1), box-shadow 0.2s ease; }
+.chat-launcher:hover { transform: translateY(-2px); box-shadow: 0 14px 30px rgba(238, 138, 82, 0.46); }
+.chat-launcher:active { transform: scale(0.97); }
 /* ---------- motion ---------- */
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @keyframes slide-in { from { opacity: 0; transform: translateX(18px); } to { opacity: 1; transform: none; } }
@@ -538,6 +542,9 @@ input[aria-invalid="true"] { border-color: var(--red); }
   .col-chat { flex: none; width: clamp(380px, 31vw, 460px); transition: width 0.42s cubic-bezier(0.22, 1, 0.36, 1), background 0.3s ease; }
   .shell.chat-only .col-chat { width: calc(100vw - var(--rail)); }
   .shell.chat-only.with-chats .col-chat { width: calc(100vw - var(--rail) - 280px); }
+  .col-chat { overflow: hidden; }
+  .col-chat > .chat { min-width: 380px; }
+  .shell.app-only .col-chat { width: 0; border-right-color: transparent; }
   .main { flex: 1; animation: slide-in 0.42s cubic-bezier(0.22, 1, 0.36, 1) both; }
   .chat-foot { transition: padding 0.42s cubic-bezier(0.22, 1, 0.36, 1); }
 }
