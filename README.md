@@ -163,3 +163,10 @@ Not thinned: tenant isolation, approval hashing, the delivery ledger, reconcilia
 - Shebly's replies arrive whole with progress lines; token-by-token streaming is not implemented.
 - Listing import reads structured data and page metadata. Sites that render only with scripts or that block
   automated fetches need the facts and photos uploaded by hand. Only import pages you are allowed to use.
+
+## Beyond the launch workflow
+
+- **Design editor and content styles.** Every post is a design in the embedded editor (`apps/forme`). Settings → Content style picks the look for new posts; Review → Edit design changes one post. Set `CHROMIUM_PATH` so the server renders designs with the editor's own code.
+- **Inbox.** Instagram messages and comments are brought in every few minutes, sorted, and given a suggested reply. Replies are sent only when the agent sends them, unless "Send simple answers for me" is turned on. The connection needs Instagram's messages and comments permissions; publishing works without them.
+- **Leads and buyer pages.** Public pages at `/p/<slug>` (link in bio, listing page, buyer quiz, guide) collect leads with consent. Only confirmed listings and rights-confirmed photos are shown.
+- **Daily plan, recurring content, listing monitoring, weekly report.** The Today page lists what needs the agent; each listing can redraft posts on a schedule and watch its source page for changes; a report is written every Monday morning in the workspace's time zone.

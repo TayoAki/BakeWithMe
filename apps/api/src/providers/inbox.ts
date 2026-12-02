@@ -53,10 +53,8 @@ const sandboxInbox: InboxAdapter = {
 
 // ---------- Composio ----------
 const list = (d: any): any[] => (Array.isArray(d) ? d : d?.data ?? d?.items ?? []);
-const composioInbox: InboxAdapter = {
-  async fetch(conn, since) {
-    const out: InboundItem[] = [];
-    const sinceMs = since.getTime();
+async function comments(conn: ProviderConnection, sinceMs: number): Promise<InboundItem[]> {
+  const out: InboundItem[] = [];
     // Comments on the most recent posts. A comment we already answered carries a reply from our own account.
     const media = list(await composioExec(conn, 'INSTAGRAM_GET_IG_USER_MEDIA', { ig_user_id: conn.accountId, limit: 8, fields: 'id,caption,comments_count' }));
     for (const m of media.filter((x) => Number(x.comments_count ?? 1) > 0)) {
@@ -67,6 +65,10 @@ const composioInbox: InboxAdapter = {
         out.push({ kind: 'comment', externalId: String(c.id), externalRef: String(m.id), fromHandle: c.username ?? '', body: String(c.text), context: m.caption ? String(m.caption).slice(0, 300) : null, receivedAt: new Date(c.timestamp).toISOString() });
       }
     }
+  return out;
+}
+async function messages(conn: ProviderConnection, sinceMs: number): Promise<InboundItem[]> {
+  const out: InboundItem[] = [];
     // The latest message of each recent conversation, when it came from the other person.
     const convs = list(await composioExec(conn, 'INSTAGRAM_LIST_ALL_CONVERSATIONS', { platform: 'instagram', limit: 15, fields: 'id,updated_time' }));
     for (const c of convs.filter((x) => !x.updated_time || new Date(x.updated_time).getTime() > sinceMs).slice(0, 10)) {
@@ -76,6 +78,15 @@ const composioInbox: InboxAdapter = {
       if (new Date(last.created_time).getTime() <= sinceMs) continue;
       out.push({ kind: 'dm', externalId: String(last.id), externalRef: String(last.from?.id ?? ''), fromHandle: last.from?.username ?? '', body: String(last.message), context: null, receivedAt: new Date(last.created_time).toISOString() });
     }
+  return out;
+}
+const composioInbox: InboxAdapter = {
+  async fetch(conn, since) {
+    // Comments and messages are separate permissions, so one being refused does not hide the other.
+    const out: InboundItem[] = [];
+    let failures = 0, lastError: unknown;
+    for (const part of [comments, messages]) { try { out.push(...(await part(conn, since.getTime()))); } catch (e) { failures++; lastError = e; } }
+    if (failures === 2) throw lastError;
     return out;
   },
   async reply(conn, item, text) {
