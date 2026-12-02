@@ -1,4 +1,5 @@
 import { InboxPage } from './pages/Inbox';
+import { QuizBuilderPage } from './pages/QuizBuilder';
 import { DraftsPage } from './pages/Drafts';
 import { ContentPage } from './pages/Content';
 import { AutomationsPage } from './pages/Automations';
@@ -123,6 +124,7 @@ export function App() {
             <Route path="clients/packs/:id" element={<PackPage />} />
             <Route path="clients/team" element={<TeamPage />} />
             <Route path="invite/:token" element={<Navigate to="/" replace />} />
+            <Route path="leads/quiz/:id" element={<QuizBuilderPage />} />
             <Route path="inbox" element={<InboxPage />} />
             <Route path="drafts" element={<DraftsPage />} />
             <Route path="content" element={<ContentPage />} />

@@ -185,6 +185,28 @@ function NotificationsCard({ s, reload }: { s: WorkspaceSettings; reload: () => 
   );
 }
 
+interface PlanData { quizzes: { plan: string; planLabel: string; limit: number; used: number }; plans: { id: string; label: string; quizzes: number }[] }
+function PlanCard() {
+  const q = useQuery<PlanData>('/api/pages');
+  const { workspace } = useSession();
+  const act = useAction();
+  const announce = useAnnounce();
+  const d = q.data;
+  if (!d) return null;
+  const pick = (plan: string) => void act.run(plan, async () => { await api('/api/plan', { method: 'PUT', body: { plan } }); announce('Plan changed.'); await q.reload(); });
+  return (
+    <section className="card stack" aria-labelledby="plan-title">
+      <div><h2 id="plan-title">Plan</h2><p className="muted">Your plan sets how many quizzes this workspace can have. You are using {d.quizzes.used} of {d.quizzes.limit}. Billing is not set up yet, so changing plan costs nothing for now.</p></div>
+      <ul className="plan-list">{d.plans.map((p) => {
+        const on = p.id === d.quizzes.plan;
+        return <li key={p.id} className={`plan ${on ? 'is-on' : ''}`}><div><strong>{p.label}</strong><p className="muted small">{p.quizzes} {p.quizzes === 1 ? 'quiz' : 'quizzes'}</p></div>{on ? <Chip tone="green" label="Current plan" /> : <button type="button" className="btn btn-small" disabled={!!act.busy || workspace.role !== 'owner'} onClick={() => pick(p.id)}>Switch</button>}</li>;
+      })}</ul>
+      {workspace.role !== 'owner' && <p className="muted small">Only the workspace owner can change the plan.</p>}
+      <ErrorNote error={act.error} />
+    </section>
+  );
+}
+
 function UsageCard() {
   const q = useQuery<Usage>('/api/usage', ['delivery.updated', 'campaign.drafted']);
   return (
@@ -383,7 +405,7 @@ export function SettingsPage() {
           {section === 'instagram' && <ConnectionCard />}
           {section === 'publishing' && <WorkflowCard s={s} reload={q.reload} />}
           {section === 'notifications' && <NotificationsCard s={s} reload={q.reload} />}
-          {section === 'usage' && <UsageCard />}
+          {section === 'usage' && <><PlanCard /><UsageCard /></>}
           {section === 'privacy' && <PrivacyCard />}
           {section === 'email' && <EmailCard />}
           {section === 'style' && <StyleCard />}

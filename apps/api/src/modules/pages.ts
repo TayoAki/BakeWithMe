@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { appPool, audit, emit, many, one, withWorkspace, type Db } from '../db.js';
 import { completeJson } from '../lib/ai.js';
 import { HttpError } from '../lib/http.js';
+import { storage } from '../lib/storage.js';
 import { recordUsage } from '../lib/usage.js';
 import { createLead } from './leads.js';
 
@@ -11,20 +12,38 @@ export const PAGE_KINDS = ['bio', 'listing', 'quiz', 'guide'] as const;
 type Kind = (typeof PAGE_KINDS)[number];
 
 const link = z.object({ label: z.string().trim().min(1).max(60), url: z.string().trim().url().max(300).refine((u) => /^https?:\/\//i.test(u), 'Links must start with http:// or https://') });
-const question = z.object({ id: z.string().regex(/^[a-z0-9_]{1,30}$/), label: z.string().trim().min(1).max(120), options: z.array(z.string().trim().min(1).max(60)).min(2).max(6) });
+// An answer can filter the homes shown at the end (price range, minimum bedrooms) and can skip ahead to a later step.
+const option = z.preprocess((o) => (typeof o === 'string' ? { label: o } : o), z.object({
+  label: z.string().trim().min(1).max(60), goto: z.string().max(30).optional(),
+  priceMin: z.number().min(0).max(1e9).optional(), priceMax: z.number().min(0).max(1e9).optional(), bedsMin: z.number().min(0).max(20).optional(),
+}));
+const question = z.object({
+  id: z.string().regex(/^[a-z0-9_]{1,30}$/), label: z.string().trim().min(1).max(120), title: z.string().trim().max(40).default(''),
+  type: z.enum(['single', 'multi']).default('single'), required: z.boolean().default(true), options: z.array(option).min(2).max(8),
+});
+const capture = z.object({ placement: z.enum(['before', 'after']).default('before'), email: z.boolean().default(true), phone: z.boolean().default(false), instagram: z.boolean().default(true) })
+  .refine((c) => c.email || c.phone || c.instagram, 'Ask for at least one way to reach the visitor.');
+const result = z.object({ headline: z.string().trim().max(120).default('Homes that may fit'), body: z.string().trim().max(600).default(''), showListings: z.boolean().default(true), ctaLabel: z.string().trim().max(40).default(''), ctaUrl: z.string().trim().max(300).default('').refine((u) => !u || /^https?:\/\//i.test(u), 'Links must start with http:// or https://') });
+export const PLAN_LIMITS: Record<string, { label: string; quizzes: number }> = { starter: { label: 'Starter', quizzes: 1 }, growth: { label: 'Growth', quizzes: 5 }, pro: { label: 'Pro', quizzes: 25 } };
 const section = z.object({ heading: z.string().trim().min(1).max(120), body: z.string().trim().min(1).max(2500) });
 export const contentSchema = z.object({
   headline: z.string().trim().max(120).default(''), intro: z.string().trim().max(600).default(''), cta: z.string().trim().max(40).default(''),
   links: z.array(link).max(8).default([]), showListings: z.boolean().default(true), optIn: z.boolean().default(false),
-  questions: z.array(question).max(6).default([]), sections: z.array(section).max(8).default([]),
+  questions: z.array(question).max(12).default([]), sections: z.array(section).max(8).default([]),
+  capture: capture.default({}), result: result.default({}),
+}).superRefine((c, ctx) => {
+  const ids = c.questions.map((q) => q.id);
+  if (new Set(ids).size !== ids.length) ctx.addIssue({ code: 'custom', message: 'Two questions share the same id.' });
+  // An answer may only skip forward, so a visitor can never loop.
+  c.questions.forEach((q, n) => q.options.forEach((o) => { if (o.goto && o.goto !== 'end' && !(ids.indexOf(o.goto) > n)) ctx.addIssue({ code: 'custom', message: `"${o.label}" skips to a step that is not later in the quiz.` }); }));
 });
 export type Content = z.infer<typeof contentSchema>;
 
 const QUIZ: Content['questions'] = [
-  { id: 'timeline', label: 'When are you hoping to move?', options: ['Within 3 months', '3 to 6 months', '6 to 12 months', 'Just looking'] },
-  { id: 'budget', label: 'What price range are you considering?', options: ['Under $400k', '$400k to $700k', '$700k to $1M', 'Over $1M'] },
-  { id: 'beds', label: 'How many bedrooms do you need?', options: ['1 to 2', '3', '4 or more'] },
-  { id: 'financing', label: 'Where are you with financing?', options: ['Pre-approved', 'Talking to a lender', 'Paying cash', 'Not started'] },
+  { id: 'budget', title: 'Budget', label: 'What price range are you considering?', type: 'single', required: true, options: [{ label: 'Under $400k', priceMax: 400000 }, { label: '$400k to $700k', priceMin: 400000, priceMax: 700000 }, { label: '$700k to $1M', priceMin: 700000, priceMax: 1000000 }, { label: 'Over $1M', priceMin: 1000000 }] },
+  { id: 'timeline', title: 'Moving timeline', label: 'When are you planning to move?', type: 'single', required: true, options: [{ label: 'Within 3 months' }, { label: '3–6 months' }, { label: '6–12 months' }, { label: 'Just exploring' }] },
+  { id: 'area', title: 'Preferred area', label: 'Which areas are you considering?', type: 'multi', required: false, options: [{ label: 'In the city' }, { label: 'Close-in suburbs' }, { label: 'Further out' }, { label: 'Not sure yet' }] },
+  { id: 'beds', title: 'Must-haves', label: 'How many bedrooms do you need?', type: 'single', required: true, options: [{ label: '1 to 2', bedsMin: 1 }, { label: '3', bedsMin: 3 }, { label: '4 or more', bedsMin: 4 }] },
 ];
 const GUIDE: Content['sections'] = [
   { heading: 'Know your numbers first', body: 'Before you tour a single home, talk to a lender and get pre-approved. You will know your real budget, your monthly payment, and sellers will take your offer seriously.' },
@@ -38,7 +57,7 @@ function defaults(kind: Kind, agent: string, listingTitle?: string): { title: st
   const base = contentSchema.parse({});
   if (kind === 'bio') return { title: agent || 'My links', content: { ...base, headline: agent || 'Welcome', intro: 'Homes for sale, buyer resources and the fastest way to reach me.', cta: 'Get in touch' } };
   if (kind === 'listing') return { title: listingTitle ?? 'Listing', content: { ...base, headline: listingTitle ?? '', intro: '', cta: 'Request a showing' } };
-  if (kind === 'quiz') return { title: 'Find your next home', content: { ...base, headline: 'Find your next home', intro: 'Answer four quick questions and I will send you homes that fit.', cta: 'See my matches', questions: QUIZ } };
+  if (kind === 'quiz') return { title: 'Find your next home', content: { ...base, headline: 'Find your next home', intro: 'Answer four quick questions and I will send you homes that fit.', cta: 'Start', questions: QUIZ } };
   return { title: 'The home buyer\'s guide', content: { ...base, headline: 'The home buyer\'s guide', intro: 'Five steps from first search to closing day, without the jargon.', cta: 'Send me the guide', sections: GUIDE } };
 }
 
@@ -53,6 +72,12 @@ async function freeSlug(base: string) {
   return `${slug}-${Date.now().toString(36)}`;
 }
 
+export async function quizUsage(db: Db) {
+  const w = await one(db, 'select plan from workspaces limit 1');
+  const used = ((await one(db, `select count(*)::int as n from pages where kind = 'quiz'`))?.n as number) ?? 0;
+  const p = PLAN_LIMITS[w?.plan] ?? PLAN_LIMITS.starter;
+  return { plan: (w?.plan as string) ?? 'starter', planLabel: p.label, limit: p.quizzes, used };
+}
 export async function listPages(db: Db) {
   return many(db, `select p.id, p.slug, p.kind, p.title, p.published, p.views, p.listing_id as "listingId", l.title as "listingTitle", l.status as "listingStatus", p.updated_at as "updatedAt",
       (select count(*)::int from leads ld where ld.page_id = p.id) as leads
@@ -61,7 +86,10 @@ export async function listPages(db: Db) {
 export async function getPage(db: Db, pageId: string) {
   const p = await one(db, `select p.id, p.slug, p.kind, p.title, p.content, p.published, p.views, p.listing_id as "listingId", l.title as "listingTitle", l.status as "listingStatus" from pages p left join listings l on l.id = p.listing_id where p.id = $1`, [pageId]);
   if (!p) throw new HttpError(404, 'Page not found.');
-  return { ...p, content: contentSchema.parse(p.content) };
+  const w = await one(db, 'select brand from workspaces limit 1');
+  const cover = await one(db, `select a.object_key from assets a join listings l on l.id = a.listing_id where a.kind = 'photo' and a.rights = 'agent_confirmed' and l.status = 'verified' order by l.updated_at desc, a.position limit 1`);
+  const conn = await one(db, `select handle from connections where state = 'active' order by created_at limit 1`);
+  return { ...p, content: contentSchema.parse(p.content), cover: cover ? await storage.signedUrl(cover.object_key, 3600) : null, agent: (w?.brand?.displayName as string) ?? '', tagline: (w?.brand?.tagline as string) ?? '', handle: (conn?.handle as string) ?? null };
 }
 
 export async function createPage(ws: string, userId: string, input: { kind: Kind; listingId?: string | null; topic?: string }) {
@@ -71,8 +99,13 @@ export async function createPage(ws: string, userId: string, input: { kind: Kind
     existing: input.kind === 'bio' ? await one(db, `select id from pages where kind = 'bio'`) : input.kind === 'listing' && input.listingId ? await one(db, `select id from pages where kind = 'listing' and listing_id = $1`, [input.listingId]) : null,
   }));
   if (existing) return { id: existing.id as string, created: false };
+  if (input.kind === 'quiz') {
+    const u = await withWorkspace(ws, (db) => quizUsage(db));
+    if (u.used >= u.limit) throw new HttpError(402, `Your ${u.planLabel} plan includes ${u.limit} ${u.limit === 1 ? 'quiz' : 'quizzes'}. Delete one, or move to a larger plan in Settings.`);
+  }
   if (input.kind === 'listing' && !listing) throw new HttpError(422, 'Choose the listing this page is for.');
   const d = defaults(input.kind, agent, listing?.title);
+  if (input.kind === 'quiz' && input.topic?.trim()) d.title = d.content.headline = input.topic.trim().slice(0, 120);
   if (input.kind === 'guide' && input.topic?.trim()) {
     const g = await writeGuide(ws, input.topic.trim().slice(0, 120), agent);
     if (g) { d.title = g.title; d.content = { ...d.content, headline: g.title, intro: g.intro, sections: g.sections }; }
@@ -157,11 +190,43 @@ async function assemble(db: Db, ws: string, p: any, countView: boolean) {
     const listing = p.listing_id ? (await publicListings(db, 'l.id = $1', [p.listing_id]))[0] ?? null : null;
     if (p.kind === 'listing' && !listing) return null;
     const content = contentSchema.parse(p.content);
-    const listings = p.kind === 'bio' && content.showListings ? await publicListings(db) : [];
+    const listings = (p.kind === 'bio' && content.showListings) || p.kind === 'quiz' ? await publicListings(db) : [];
     const others = p.kind === 'bio' ? await many(db, `select slug, title, kind from pages where published and kind in ('quiz','guide') order by created_at`) : [];
     if (countView) await db.query('update pages set views = views + 1 where id = $1', [p.id]);
     return { ws, page: { id: p.id as string, slug, kind: p.kind as Kind, title: p.title as string, listingId: p.listing_id as string | null }, content, brand: (w?.brand ?? {}) as { displayName?: string; color?: string; tagline?: string }, listing, listings, others };
   }
+}
+
+/** Reads a visitor's answers against the quiz's own questions; anything else is dropped. Keys are the step names. */
+function readAnswers(content: Content, raw: any) {
+  const answers: Record<string, string> = {}, picked: Content['questions'][number]['options'] = [];
+  for (const q of content.questions) {
+    const a = raw?.[q.id];
+    const labels = (Array.isArray(a) ? a : [a]).filter((x): x is string => typeof x === 'string');
+    const chosen = q.options.filter((o) => labels.includes(o.label)).slice(0, q.type === 'multi' ? 8 : 1);
+    if (!chosen.length) continue;
+    answers[q.title || q.label] = chosen.map((o) => o.label).join(', ');
+    picked.push(...chosen);
+  }
+  return { answers, picked };
+}
+/** Homes that fit the answers. With no fit, the newest homes are shown rather than an empty page. */
+async function quizMatches(ws: string, slug: string, picked: Content['questions'][number]['options']) {
+  const all = await withWorkspace(ws, (db) => publicListings(db));
+  const lo = Math.min(...picked.filter((o) => o.priceMin !== undefined || o.priceMax !== undefined).map((o) => o.priceMin ?? 0), Infinity);
+  const hi = Math.max(...picked.filter((o) => o.priceMin !== undefined || o.priceMax !== undefined).map((o) => o.priceMax ?? Infinity), -Infinity);
+  const beds = Math.max(0, ...picked.map((o) => o.bedsMin ?? 0));
+  const priced = Number.isFinite(lo) || hi > -Infinity;
+  const fit = all.filter((l) => (!priced || !l.facts.price || (l.facts.price >= (Number.isFinite(lo) ? lo : 0) * 0.9 && l.facts.price <= hi * 1.1)) && (!l.facts.beds || l.facts.beds >= beds));
+  return (fit.length ? fit : all).slice(0, 4).map((l) => ({ title: l.title, summary: summary(l.facts), url: l.pageSlug ? `/p/${l.pageSlug}` : null, photo: l.photos[0] ? `/p/${slug}/photo/${l.photos[0]}` : null }));
+}
+
+/** Results for a quiz that shows them before asking for contact details. */
+export async function publicQuizMatches(slug: string, body: any) {
+  const data = await loadPublicPage(slug, false);
+  if (!data || data.page.kind !== 'quiz') throw new HttpError(404, 'This page is no longer available.');
+  if (data.content.capture.placement !== 'after') throw new HttpError(403, 'Leave your details to see your matches.');
+  return { ok: true, matches: data.content.result.showListings ? await quizMatches(data.ws, slug, readAnswers(data.content, body?.answers).picked) : [] };
 }
 
 /** Stores a lead from a public page. Returns what the visitor sees next: quiz matches or the rest of the guide. */
@@ -170,22 +235,34 @@ export async function submitPublicLead(slug: string, body: any) {
   if (!data) throw new HttpError(404, 'This page is no longer available.');
   if (body?.website) return { ok: true }; // filled only by bots
   if (body?.consent !== true) throw new HttpError(422, 'Please tick the box so the agent may contact you.');
-  const answers: Record<string, string> = {};
-  for (const q of data.content.questions) { const a = body?.answers?.[q.id]; if (typeof a === 'string' && q.options.includes(a)) answers[q.id] = a; }
+  const { answers, picked } = readAnswers(data.content, body?.answers);
+  if (data.page.kind === 'quiz') {
+    const missing = data.content.questions.find((q) => q.required && !answers[q.title || q.label] && !skipped(data.content, q.id, body?.answers));
+    if (missing) throw new HttpError(422, `Please answer: ${missing.label}`);
+  }
   if (data.content.optIn) answers.marketing = body?.optIn === true ? 'Yes' : 'No';
   const source = data.page.kind === 'quiz' ? 'quiz' : data.page.kind === 'guide' ? 'guide' : 'page';
+  const handle = typeof body?.instagram === 'string' ? body.instagram.trim().replace(/^@/, '').toLowerCase() : '';
+  if (handle && !/^[a-z0-9._]{1,30}$/.test(handle)) throw new HttpError(422, 'That does not look like an Instagram handle.');
   await withWorkspace(data.ws, (db) => createLead(db, data.ws, { name: body?.name ?? '', email: body?.email ?? '', phone: body?.phone ?? '', message: body?.message ?? '' },
-    { source, pageId: data.page.id, listingId: data.page.listingId, answers, consent: true }));
+    { source, pageId: data.page.id, listingId: data.page.listingId, answers, consent: true, handle: handle || undefined }));
   if (data.page.kind === 'guide') return { ok: true, sections: data.content.sections };
-  if (data.page.kind === 'quiz') {
-    const all = await withWorkspace(data.ws, (db) => publicListings(db));
-    const range: Record<string, [number, number]> = { 'Under $400k': [0, 4e5], '$400k to $700k': [4e5, 7e5], '$700k to $1M': [7e5, 1e6], 'Over $1M': [1e6, Infinity] };
-    const minBeds: Record<string, number> = { '1 to 2': 1, '3': 3, '4 or more': 4 };
-    const [lo, hi] = range[answers.budget] ?? [0, Infinity];
-    const matches = all.filter((l) => (!l.facts.price || (l.facts.price >= lo * 0.9 && l.facts.price <= hi * 1.1)) && (!l.facts.beds || l.facts.beds >= (minBeds[answers.beds] ?? 0)));
-    return { ok: true, matches: (matches.length ? matches : all).slice(0, 4).map((l) => ({ title: l.title, summary: summary(l.facts), url: l.pageSlug ? `/p/${l.pageSlug}` : null, photo: l.photos[0] ? `/p/${slug}/photo/${l.photos[0]}` : null })) };
-  }
+  if (data.page.kind === 'quiz') return { ok: true, matches: data.content.result.showListings ? await quizMatches(data.ws, slug, picked) : [] };
   return { ok: true };
+}
+/** Whether routing means the visitor never saw this question, so it cannot be required of them. */
+function skipped(content: Content, id: string, raw: any) {
+  const ids = content.questions.map((q) => q.id);
+  let n = 0;
+  while (n < content.questions.length) {
+    const q = content.questions[n];
+    if (q.id === id) return false;
+    const labels = [raw?.[q.id]].flat().filter((x) => typeof x === 'string');
+    const go = q.options.find((o) => labels.includes(o.label) && o.goto)?.goto;
+    if (go === 'end') return true;
+    n = go && ids.indexOf(go) > n ? ids.indexOf(go) : n + 1;
+  }
+  return true;
 }
 
 /** A photo on a public page: only rights-confirmed photos of confirmed listings in the page's own workspace. */
@@ -202,6 +279,7 @@ const price = (n: unknown) => (typeof n === 'number' ? `$${n.toLocaleString('en-
 const summary = (f: Record<string, any>) => [price(f.price), f.beds && `${f.beds} bed`, f.baths && `${f.baths} bath`, f.sqft && `${Number(f.sqft).toLocaleString('en-US')} sq ft`].filter(Boolean).join(' · ');
 
 export function renderPublicPage(d: NonNullable<Awaited<ReturnType<typeof loadPublicPage>>>, origin: string, opts: { preview?: boolean; photo?: (assetId: string) => string } = {}): string {
+  if (d.page.kind === 'quiz') return renderQuiz(d, opts);
   const { page, content: c, brand, listing } = d;
   const color = /^#[0-9a-fA-F]{6}$/.test(brand.color ?? '') ? brand.color! : '#1f3a34';
   const agent = brand.displayName ?? '';
@@ -293,5 +371,79 @@ var after=document.getElementById('after');if(!after)return;
 if(j.matches&&j.matches.length){after.appendChild(el('h2','','Homes that may fit'));var cs=el('div','cards');j.matches.forEach(function(m){var c=el(m.url?'a':'div','card');if(m.url)c.href=m.url;if(m.photo){var i=el('img');i.src=m.photo;i.alt='';c.appendChild(i)}var s=el('span');s.appendChild(el('strong','',m.title));s.appendChild(el('small','',m.summary));c.appendChild(s);cs.appendChild(c)});after.appendChild(cs)}
 after.style.display='grid';after.style.gap='14px'})
 .catch(function(e){err.textContent=e.message;b.disabled=false;b.textContent=label})})})();
+</script></body></html>`;
+}
+
+/** The quiz as a visitor takes it: one question at a time, then contact details and results (in the order the agent chose). */
+function renderQuiz(d: NonNullable<Awaited<ReturnType<typeof loadPublicPage>>>, opts: { preview?: boolean; photo?: (assetId: string) => string }): string {
+  const { page, content: c, brand } = d;
+  const color = /^#[0-9a-fA-F]{6}$/.test(brand.color ?? '') ? brand.color! : '#1f3a34';
+  const agent = brand.displayName ?? '';
+  const photo = opts.photo ?? ((id: string) => `/p/${page.slug}/photo/${id}`);
+  const cover = d.listings.find((l) => l.photos[0])?.photos[0];
+  const cfg = { slug: page.slug, preview: Boolean(opts.preview), agent, headline: c.headline || page.title, intro: c.intro, cta: c.cta || 'Start', optIn: c.optIn, capture: c.capture, result: c.result,
+    questions: c.questions.map((q) => ({ id: q.id, label: q.label, type: q.type, required: q.required, options: q.options.map((o) => ({ label: o.label, goto: o.goto ?? null })) })) };
+  const json = JSON.stringify(cfg).replace(/</g, '\\u003c').replace(/[\u2028\u2029]/g, '');
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(page.title)}${agent ? ` · ${esc(agent)}` : ''}</title><meta name="description" content="${esc(c.intro)}"><meta property="og:title" content="${esc(page.title)}">
+<style>
+:root{--c:${color};--ink:#1b1b1a;--muted:#66645f;--line:#dcd8cf;--bg:#faf8f3;--warm:#fdf1e2;--warmline:#e9a55b}
+*{box-sizing:border-box}body{margin:0;font:17px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink);background:var(--bg)}
+main{max-width:560px;margin:0 auto;padding:0 0 48px;display:grid;gap:18px}
+.who{display:flex;gap:14px;align-items:center;padding:18px 20px 0}.av{width:52px;height:52px;border-radius:50%;background:#fbe3c1;color:#8f4a12;display:grid;place-items:center;font-weight:700}.who small{display:block;color:var(--muted)}
+.cover{width:100%;aspect-ratio:16/9;object-fit:cover;display:block}
+#step{padding:0 20px;display:grid;gap:14px}.meta{display:flex;justify-content:space-between;align-items:center;color:var(--muted);font-size:15px}.bars{display:flex;gap:6px}.bars i{width:38px;height:8px;border-radius:4px;background:#e2dfd8}.bars i.on{background:#c96f1e}
+h1{font:700 30px/1.15 Georgia,"Times New Roman",serif;margin:4px 0;text-wrap:balance}p{margin:0}.muted{color:var(--muted)}
+.opt{display:flex;gap:14px;align-items:center;width:100%;padding:15px 18px;border:1px solid var(--line);border-radius:10px;background:#fff;font:inherit;text-align:left;cursor:pointer}
+.opt input{width:22px;height:22px;accent-color:#c96f1e;flex:none}.opt:has(input:checked){background:var(--warm);border-color:var(--warmline)}
+button.go,a.go{display:block;width:100%;padding:16px;border:0;border-radius:10px;background:#2b2b2b;color:#fff;font:inherit;font-weight:700;font-size:19px;cursor:pointer;text-align:center;text-decoration:none}button.go:disabled{opacity:.5}
+.back{background:none;border:0;font:inherit;text-decoration:underline;color:var(--ink);cursor:pointer;justify-self:center;padding:8px}
+label.f{display:block;font-weight:600;font-size:15px}label.f input{display:block;margin-top:6px;width:100%;font:inherit;padding:13px;border:1px solid #cfcabd;border-radius:10px;background:#fff}
+.consent{display:flex;gap:10px;align-items:flex-start;font-size:15px}.consent input{width:20px;height:20px;margin-top:2px;accent-color:var(--c)}.hp{position:absolute;left:-9999px;height:0;overflow:hidden}
+#err{color:#a3261b;font-weight:600;font-size:15px}#err:empty{display:none}
+.card{display:grid;grid-template-columns:96px 1fr;gap:14px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:14px;padding:10px;color:inherit;text-decoration:none}.card img{width:96px;height:96px;object-fit:cover;border-radius:10px}.card span{display:grid}.card small{color:var(--muted)}
+:focus-visible{outline:3px solid color-mix(in srgb,var(--c) 45%,transparent);outline-offset:2px}footer{text-align:center;color:var(--muted);font-size:13px;padding:0 20px}
+</style></head><body><main>
+<div class="who"><span class="av">${esc((agent || page.title).split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase())}</span><span><strong>${esc(agent || page.title)}</strong>${brand.tagline ? `<small>${esc(brand.tagline)}</small>` : ''}</span></div>
+${cover ? `<img class="cover" src="${photo(cover)}" alt="">` : ''}
+<div id="step" aria-live="polite"></div>
+<footer>${esc(agent)}${agent ? ' · ' : ''}Equal Housing Opportunity</footer></main>
+<script type="application/json" id="cfg">${json}</script>
+<script>
+(function(){var C=JSON.parse(document.getElementById('cfg').textContent),root=document.getElementById('step'),A={},path=[],at=-1,lead=null,matches=null;
+function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!==undefined)e.textContent=x;return e}
+function ids(){return C.questions.map(function(q){return q.id})}
+function nextFrom(n){var q=C.questions[n],v=[].concat(A[q.id]||[]),go=null;q.options.forEach(function(o){if(v.indexOf(o.label)>=0&&o.goto&&!go)go=o.goto});if(go==='end')return C.questions.length;var k=go?ids().indexOf(go):-1;return k>n?k:n+1}
+function show(node){root.replaceChildren(node);if(at>=0)window.scrollTo({top:root.offsetTop-12,behavior:'smooth'})}
+function welcome(){at=-1;var b=el('div');b.style.display='grid';b.style.gap='14px';b.appendChild(el('h1','',C.headline));if(C.intro)b.appendChild(el('p','muted',C.intro));var g=el('button','go',C.cta);g.type='button';g.onclick=function(){path=[];C.questions.length?question(0):afterQuestions()};b.appendChild(g);b.appendChild(el('p','muted',C.questions.length+' question'+(C.questions.length===1?'':'s')+' · About 1 minute'));show(b)}
+function question(n){at=n;var q=C.questions[n],b=el('div');b.style.display='grid';b.style.gap='12px';
+var m=el('div','meta');m.appendChild(el('span','','Question '+(n+1)+' of '+C.questions.length));var bars=el('span','bars');C.questions.forEach(function(_,k){var i=el('i',k<=n?'on':'');bars.appendChild(i)});m.appendChild(bars);b.appendChild(m);
+var fs=el('fieldset');fs.style.cssText='border:0;padding:0;margin:0;display:grid;gap:10px';var lg=el('legend');lg.style.padding='0';var h=el('h1','',q.label);lg.appendChild(h);fs.appendChild(lg);if(q.type==='multi')fs.appendChild(el('p','muted','Choose any that apply.'));
+var cur=[].concat(A[q.id]||[]);q.options.forEach(function(o){var l=el('label','opt'),i=el('input');i.type=q.type==='multi'?'checkbox':'radio';i.name='q';i.value=o.label;i.checked=cur.indexOf(o.label)>=0;i.onchange=sync;l.appendChild(i);l.appendChild(el('span','',o.label));fs.appendChild(l)});b.appendChild(fs);
+var g=el('button','go','Continue');g.type='button';b.appendChild(g);var bk=el('button','back','Back');bk.type='button';bk.onclick=function(){var p=path.pop();p===undefined?welcome():question(p)};b.appendChild(bk);
+function sync(){var v=[];fs.querySelectorAll('input:checked').forEach(function(i){v.push(i.value)});A[q.id]=q.type==='multi'?v:v[0];g.disabled=q.required&&!v.length}
+g.onclick=function(){path.push(n);var k=nextFrom(n);k<C.questions.length?question(k):afterQuestions()};sync();show(b)}
+function afterQuestions(){at=C.questions.length;if(C.capture.placement==='after'&&!lead){loadMatches(function(){results(true)})}else if(!lead){capture()}else{results(false)}}
+function field(label,name,type,ph){var l=el('label','f',label),i=el('input');i.name=name;i.type=type;if(ph)i.placeholder=ph;i.maxLength=200;l.appendChild(i);return l}
+function capture(){var f=el('form');f.noValidate=true;f.style.cssText='display:grid;gap:12px';f.appendChild(el('h1','',C.capture.placement==='after'?'Want me to send these to you?':'Where should I send your matches?'));
+f.appendChild(field('First name','name','text'));if(C.capture.instagram)f.appendChild(field('Instagram handle','instagram','text','@yourhandle'));if(C.capture.email)f.appendChild(field('Email','email','email'));if(C.capture.phone)f.appendChild(field('Phone','phone','tel'));
+var hp=field('Website','website','text');hp.className='hp';hp.setAttribute('aria-hidden','true');hp.firstElementChild.tabIndex=-1;f.appendChild(hp);
+var c=el('label','consent'),ci=el('input');ci.type='checkbox';ci.name='consent';c.appendChild(ci);c.appendChild(el('span','',(C.agent||'The agent')+' may contact me about my request.'));f.appendChild(c);
+if(C.optIn){var o=el('label','consent'),oi=el('input');oi.type='checkbox';oi.name='optIn';o.appendChild(oi);o.appendChild(el('span','','Send me homebuying tips, too.'));f.appendChild(o)}
+var err=el('p');err.id='err';err.setAttribute('role','alert');f.appendChild(err);var g=el('button','go',C.capture.placement==='after'?'Send them to me':'See my matches');g.type='submit';f.appendChild(g);
+var bk=el('button','back','Back');bk.type='button';bk.onclick=function(){if(C.capture.placement==='after'){results(true);return}var p=path.pop();p===undefined?welcome():question(p)};f.appendChild(bk);
+f.onsubmit=function(ev){ev.preventDefault();err.textContent='';var d=new FormData(f),v=function(k){return String(d.get(k)||'').trim()};
+if(!v('name')){err.textContent='Please add your first name.';return}if(!v('instagram')&&!v('email')&&!v('phone')){err.textContent='Add a way to reach you.';return}if(!ci.checked){err.textContent='Please tick the box so we may contact you.';return}
+if(C.preview){lead=true;matches=matches||[];results(false);return}
+g.disabled=true;g.textContent='Sending…';fetch('/p/'+C.slug+'/lead',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name:v('name'),email:v('email'),phone:v('phone'),instagram:v('instagram'),website:v('website'),consent:true,optIn:!!(f.optIn&&f.optIn.checked),answers:A})})
+.then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error(j.error||'Something went wrong. Please try again.');return j})}).then(function(j){lead=true;matches=j.matches||matches||[];results(false)}).catch(function(e){err.textContent=e.message;g.disabled=false;g.textContent='See my matches'})};
+show(f)}
+function loadMatches(done){if(C.preview||matches){matches=matches||[];done();return}fetch('/p/'+C.slug+'/matches',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({answers:A})}).then(function(r){return r.json()}).then(function(j){matches=j.matches||[];done()}).catch(function(){matches=[];done()})}
+function results(askAfter){var b=el('div');b.style.cssText='display:grid;gap:14px';b.appendChild(el('h1','',lead?'Thank you! '+C.result.headline:C.result.headline));if(C.result.body)b.appendChild(el('p','muted',C.result.body));
+if(C.preview&&C.result.showListings)b.appendChild(el('p','muted','Your confirmed listings that fit the answers appear here.'));
+(matches||[]).forEach(function(m){var c=el(m.url?'a':'div','card');if(m.url)c.href=m.url;if(m.photo){var i=el('img');i.src=m.photo;i.alt='';c.appendChild(i)}var s=el('span');s.appendChild(el('strong','',m.title));s.appendChild(el('small','',m.summary));c.appendChild(s);b.appendChild(c)});
+if(askAfter){var g=el('button','go','Send these to me');g.type='button';g.onclick=capture;b.appendChild(g)}
+else if(C.result.ctaUrl&&C.result.ctaLabel){var a=el('a','go',C.result.ctaLabel);a.href=C.result.ctaUrl;a.rel='noopener';b.appendChild(a)}
+if(lead)b.appendChild(el('p','muted','Your answers were sent. You will hear back soon.'));show(b)}
+welcome()})();
 </script></body></html>`;
 }

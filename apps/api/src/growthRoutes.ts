@@ -8,7 +8,7 @@ import { storage } from './lib/storage.js';
 import { contactFromItem, dismissItem, draftReply, leadFromItem, listInbox, rewriteReply, saveDraft, sendReply, syncWorkspaceInbox } from './modules/inbox.js';
 import { getAutomations, testTemplate, updateAutomations, updateTemplate } from './modules/automations.js';
 import { LEAD_STATUSES, createLead, deleteLead, draftFollowUp, listLeads, updateLead } from './modules/leads.js';
-import { PAGE_KINDS, createPage, deletePage, getPage, listPages, loadPreviewPage, loadPublicPage, publicPhotoKey, renderPublicPage, submitPublicLead, updatePage } from './modules/pages.js';
+import { PAGE_KINDS, createPage, deletePage, getPage, listPages, PLAN_LIMITS, loadPreviewPage, loadPublicPage, publicPhotoKey, publicQuizMatches, quizUsage, renderPublicPage, submitPublicLead, updatePage } from './modules/pages.js';
 import { checkAllListings, checkListing, dailyPlan, deleteSeries, generateReport, getRecurring, listChanges, listReports, listSeries, openChange, redraftForChange, resolveChange, saveRecurring, setPlanDone } from './modules/routines.js';
 import { simulateInbound } from './providers/inbox.js';
 
@@ -87,7 +87,19 @@ export function registerGrowthRoutes(app: FastifyInstance, { W, tx, id }: Helper
   app.delete('/api/leads/:id', W, async (req) => { await tx(req, (db) => deleteLead(db, req.ws, req.userId, id(req))); return { ok: true }; });
 
   // ---------- buyer pages ----------
-  app.get('/api/pages', W, (req) => tx(req, async (db) => ({ pages: await listPages(db), origin: config.publicBaseUrl })));
+  app.get('/api/pages', W, (req) => tx(req, async (db) => ({ pages: await listPages(db), origin: config.publicBaseUrl, quizzes: await quizUsage(db), plans: Object.entries(PLAN_LIMITS).map(([id, p]) => ({ id, ...p })) })));
+  // There is no billing yet, so the workspace owner can move between plans freely; the limits themselves are enforced.
+  app.put('/api/plan', W, async (req) => {
+    if (req.role !== 'owner') throw new HttpError(403, 'Only the workspace owner can change the plan.');
+    const b = z.object({ plan: z.enum(['starter', 'growth', 'pro']) }).parse(req.body);
+    return tx(req, async (db) => {
+      const u = await quizUsage(db);
+      if (u.used > PLAN_LIMITS[b.plan].quizzes) throw new HttpError(422, `You have ${u.used} quizzes and ${PLAN_LIMITS[b.plan].label} includes ${PLAN_LIMITS[b.plan].quizzes}. Delete some first.`);
+      await db.query('update workspaces set plan = $2 where id = $1', [req.ws, b.plan]);
+      await audit(db, req.ws, { type: 'user', id: req.userId }, 'plan.changed', undefined, { plan: b.plan });
+      return quizUsage(db);
+    });
+  });
   app.post('/api/pages', W, (req) => {
     const b = z.object({ kind: z.enum(PAGE_KINDS), listingId: z.string().uuid().nullish(), topic: z.string().max(120).optional() }).parse(req.body);
     return createPage(req.ws, req.userId, b);
@@ -118,6 +130,10 @@ export function registerGrowthRoutes(app: FastifyInstance, { W, tx, id }: Helper
   app.post('/p/:slug/lead', async (req) => {
     if (limited(`lead:${req.ip}`, 6, 600_000)) throw new HttpError(429, 'Too many requests. Please try again in a few minutes.');
     return submitPublicLead(String((req.params as any).slug).toLowerCase(), req.body);
+  });
+  app.post('/p/:slug/matches', async (req) => {
+    if (limited(`match:${req.ip}`, 20, 600_000)) throw new HttpError(429, 'Too many requests. Please try again in a few minutes.');
+    return publicQuizMatches(String((req.params as any).slug).toLowerCase(), req.body);
   });
   app.get('/p/:slug/photo/:assetId', async (req, reply) => {
     const p = req.params as { slug: string; assetId: string };

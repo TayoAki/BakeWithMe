@@ -4,13 +4,13 @@ import { api } from '../api';
 import { useAction, useAnnounce, useQuery } from '../hooks';
 import { Avatar, Empty, ErrorNote, Handle, Icon, PageHeader, PageState, Tabs, relTime } from '../ui';
 
-interface Template { id: string; kind: 'guide' | 'hours' | 'thanks'; name: string; keywords: string; reply: string; pageId: string | null; enabled: boolean; preview: string | null; ready: boolean; when: string; link: string | null }
+interface Template { id: string; kind: 'guide' | 'quiz' | 'hours' | 'thanks'; name: string; keywords: string; reply: string; pageId: string | null; enabled: boolean; preview: string | null; ready: boolean; when: string; link: string | null }
 interface Auto {
   enabled: boolean; matching: 'exact' | 'contains'; frequency: 'once' | 'always'; draftOthers: boolean;
-  connection: { handle: string; canInbox: boolean } | null; guides: { id: string; title: string; slug: string; published: boolean }[];
+  connection: { handle: string; canInbox: boolean } | null; guides: { id: string; title: string; slug: string; published: boolean; kind: string }[];
   log: { id: string; from: string; kind: string; body: string; reply: string; sentAt: string; template: string | null }[]; templates: Template[];
 }
-const ICON: Record<Template['kind'], string> = { guide: 'book', hours: 'clock', thanks: 'heart' };
+const ICON: Record<Template['kind'], string> = { guide: 'book', quiz: 'history', hours: 'clock', thanks: 'heart' };
 
 function Preview({ t, auto, onSaved }: { t: Template; auto: Auto; onSaved: (a: Auto) => void }) {
   const [keywords, setKeywords] = useState(t.keywords);
@@ -40,15 +40,16 @@ function Preview({ t, auto, onSaved }: { t: Template; auto: Auto; onSaved: (a: A
         <p className="bubble">{first}</p>
         <p className="muted small">Incoming message</p>
         <div className="bubble bubble-out bubble-wide">
-          {t.link ? <>{before}<span className="link-card"><Icon name="link" size={18} /><span><strong>{auto.guides.find((g) => t.link?.endsWith(`/p/${g.slug}`))?.title ?? 'Your guide'}</strong><span className="muted small">{t.link.replace(/^https?:\/\//, '')}</span></span></span>{after}</> : t.preview ?? t.reply}
+          {t.link ? <>{before}<span className="link-card"><Icon name="link" size={18} /><span><strong>{auto.guides.find((g) => t.link?.endsWith(`/p/${g.slug}`))?.title ?? (t.kind === 'quiz' ? 'Your quiz' : 'Your guide')}</strong><span className="muted small">{t.link.replace(/^https?:\/\//, '')}</span></span></span>{after}</> : t.preview ?? t.reply}
         </div>
         <p className="muted small bubble-meta">Approved reply</p>
       </div>
       {t.kind === 'guide' && !t.ready && <p className="note note-amber"><span>This template sends a link to your guide page. Publish a guide first.</span><Link className="btn btn-small" to="/leads">Create a guide</Link></p>}
+      {t.kind === 'quiz' && !t.ready && <p className="note note-amber"><span>This template sends a link to your quiz. Publish a quiz first.</span><Link className="btn btn-small" to="/leads?tab=quizzes">Open quizzes</Link></p>}
       {editing && (
         <div className="stack">
-          <div className="field"><label htmlFor={ids.reply}>Reply</label><textarea id={ids.reply} rows={3} maxLength={280} value={reply} onChange={(e) => setReply(e.target.value)} /><p className="hint">{t.kind === 'guide' ? 'Keep {link} where the guide link should go. ' : ''}{reply.length} / 280</p></div>
-          {t.kind === 'guide' && auto.guides.length > 0 && <div className="field"><label htmlFor={ids.page}>Guide to send</label><select id={ids.page} value={pageId} onChange={(e) => setPageId(e.target.value)}><option value="">First published guide</option>{auto.guides.map((g) => <option key={g.id} value={g.id}>{g.title}{g.published ? '' : ' (not published)'}</option>)}</select></div>}
+          <div className="field"><label htmlFor={ids.reply}>Reply</label><textarea id={ids.reply} rows={3} maxLength={280} value={reply} onChange={(e) => setReply(e.target.value)} /><p className="hint">{t.kind === 'guide' || t.kind === 'quiz' ? 'Keep {link} where the guide link should go. ' : ''}{reply.length} / 280</p></div>
+          {(t.kind === 'guide' || t.kind === 'quiz') && auto.guides.some((g) => g.kind === t.kind) && <div className="field"><label htmlFor={ids.page}>{t.kind === 'quiz' ? 'Quiz to send' : 'Guide to send'}</label><select id={ids.page} value={pageId} onChange={(e) => setPageId(e.target.value)}><option value="">First published guide</option>{auto.guides.filter((g) => g.kind === t.kind).map((g) => <option key={g.id} value={g.id}>{g.title}{g.published ? '' : ' (not published)'}</option>)}</select></div>}
         </div>
       )}
       {testing && (

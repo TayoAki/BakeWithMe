@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, getWorkspaceId, type ListingRow } from '../api';
 import { useAction, useAnnounce, useQuery } from '../hooks';
 import { Chip, Empty, ErrorNote, Field, Icon, PageHeader, PageState, Tabs, relTime } from '../ui';
@@ -10,6 +10,7 @@ interface Lead {
   listingId: string | null; listingTitle: string | null; pageTitle: string | null; inboxItemId: string | null;
 }
 interface Leads { leads: Lead[]; counts: { new: number; active: number; won: number; due: number } }
+interface PagesData { pages: PageRow[]; origin: string; quizzes: { plan: string; planLabel: string; limit: number; used: number } }
 interface PageRow { id: string; slug: string; kind: 'bio' | 'listing' | 'quiz' | 'guide'; title: string; published: boolean; views: number; leads: number; listingId: string | null; listingTitle: string | null; listingStatus: string | null }
 interface Content { optIn: boolean; headline: string; intro: string; cta: string; links: { label: string; url: string }[]; showListings: boolean; questions: { id: string; label: string; options: string[] }[]; sections: { heading: string; body: string }[] }
 interface PageFull extends PageRow { content: Content }
@@ -218,7 +219,7 @@ function NewPage({ pages, onCreated }: { pages: PageRow[]; onCreated: (id: strin
           <label htmlFor={ids.topic} className="sr-only">Guide topic</label>
           <input id={ids.topic} type="text" maxLength={120} placeholder="e.g. Your first home in Atlanta" value={topic} onChange={(e) => setTopic(e.target.value)} />
           <button type="button" className="btn btn-small" disabled={!!act.busy} onClick={() => create('guide', { kind: 'guide', topic })}>{act.busy === 'guide' ? 'Writing…' : 'Create'}</button></div>
-        {!has('quiz') && <div><h3>Buyer quiz</h3><p className="muted small">Four questions, then the homes that fit. Captures serious buyers.</p><button type="button" className="btn btn-small" disabled={!!act.busy} onClick={() => create('quiz', { kind: 'quiz' })}>Create</button></div>}
+        <div><h3>Buyer quiz</h3><p className="muted small">Build a quiz one question at a time and send people to it from an Instagram post.</p><Link className="btn btn-small" to="/leads?tab=quizzes">Open quizzes</Link></div>
         <div><h3>Listing page</h3><p className="muted small">Photos, facts and a showing request form for one home.</p>
           <label htmlFor={ids.listing} className="sr-only">Listing</label>
           <select id={ids.listing} value={listingId} onChange={(e) => setListingId(e.target.value)}><option value="">Choose a listing</option>{free.map((l) => <option key={l.id} value={l.id}>{l.title}</option>)}</select>
@@ -228,16 +229,58 @@ function NewPage({ pages, onCreated }: { pages: PageRow[]; onCreated: (id: strin
   );
 }
 
+function Quizzes({ d, quizzes, onOpen }: { d: PagesData; quizzes: PageRow[]; onOpen: (id: string) => void }) {
+  const [name, setName] = useState('');
+  const act = useAction();
+  const announce = useAnnounce();
+  const id = useId();
+  const u = d.quizzes, full = u.used >= u.limit;
+  const create = (e: React.FormEvent) => { e.preventDefault(); void act.run('new', async () => { const r = await api<{ id: string }>('/api/pages', { body: { kind: 'quiz', topic: name } }); onOpen(r.id); }); };
+  return (
+    <>
+      <section className="card stack" aria-labelledby="qz-title">
+        <header className="card-title-row"><h2 id="qz-title">Your quizzes</h2><span className={`pill pill-l ${full ? 'pill-warm' : ''}`}>{u.used} of {u.limit} on {u.planLabel}</span></header>
+        {quizzes.length === 0 ? <p className="muted">A quiz asks a few questions, collects an Instagram handle or email, and shows the homes that fit. Point an Instagram post at it and every answer becomes a lead.</p> : (
+          <ul className="quiz-list">{quizzes.map((p) => {
+            const url = `${d.origin}/p/${p.slug}`;
+            return (
+              <li key={p.id} className="page-row">
+                <div className="page-row-main"><p><strong>{p.title}</strong></p><p className="muted small">{p.published ? url.replace(/^https?:\/\//, '') : 'Not public yet'} · {p.views} {p.views === 1 ? 'view' : 'views'} · {p.leads} {p.leads === 1 ? 'lead' : 'leads'}</p></div>
+                <div className="row wrap"><span className={`pill ${p.published ? 'pill-green' : ''}`}>{p.published ? 'Live' : 'Draft'}</span>
+                  {p.published && <button type="button" className="btn btn-small" onClick={() => void navigator.clipboard?.writeText(url).then(() => announce('Quiz link copied.'))}>Copy link</button>}
+                  <button type="button" className="btn btn-small btn-primary" onClick={() => onOpen(p.id)}>Open builder</button></div>
+              </li>
+            );
+          })}</ul>
+        )}
+      </section>
+      <form className="card stack" onSubmit={create}>
+        <h2>New quiz</h2>
+        {full ? <p className="note note-amber"><span>Your {u.planLabel} plan includes {u.limit} {u.limit === 1 ? 'quiz' : 'quizzes'}. Delete one, or move to a larger plan.</span><Link className="btn btn-small" to="/settings#usage">See plans</Link></p> : (
+          <>
+            <div className="field"><label htmlFor={id}>Name</label><input id={id} type="text" maxLength={120} placeholder="e.g. Find your next home" value={name} onChange={(e) => setName(e.target.value)} /><p className="hint">It starts with four questions you can change: budget, timeline, area and bedrooms.</p></div>
+            <ErrorNote error={act.error} />
+            <div className="row"><button type="submit" className="btn btn-primary" disabled={!!act.busy}><Icon name="plus" size={16} />{act.busy ? 'Creating…' : 'Create quiz'}</button></div>
+          </>
+        )}
+      </form>
+    </>
+  );
+}
+
 const TITLE: Record<PageRow['kind'], string> = { bio: 'Link-in-bio page', listing: 'Listing page', quiz: 'Buyer quiz page', guide: 'Guide page' };
 
 export function LeadsPage() {
   const [params, setParams] = useSearchParams();
-  const q = useQuery<{ pages: PageRow[]; origin: string }>('/api/pages', ['page.updated', 'lead.created']);
+  const q = useQuery<PagesData>('/api/pages', ['page.updated', 'lead.created']);
+  const navigate = useNavigate();
   const counts = useQuery<Leads>('/api/leads', ['lead.created', 'lead.updated']).data?.counts;
   const act = useAction();
   const announce = useAnnounce();
-  const tab = params.get('tab') === 'leads' || params.get('lead') ? 'leads' : 'editor';
-  const pages = q.data?.pages ?? [];
+  const tab = params.get('tab') === 'leads' || params.get('lead') ? 'leads' : params.get('tab') === 'quizzes' ? 'quizzes' : 'editor';
+  // Quizzes have their own builder, so the page editor lists everything else.
+  const pages = (q.data?.pages ?? []).filter((p) => p.kind !== 'quiz');
+  const quizzes = (q.data?.pages ?? []).filter((p) => p.kind === 'quiz');
   const adding = params.get('page') === 'new' || (q.data !== undefined && pages.length === 0);
   const current = adding ? null : pages.find((p) => p.id === params.get('page')) ?? pages[0] ?? null;
   const go = (next: Record<string, string>) => setParams(next, { replace: true });
@@ -257,13 +300,13 @@ export function LeadsPage() {
         {showPageHeader && current.kind === 'listing' && current.listingStatus !== 'verified' && <p className="hint">Confirm the listing facts before this page can go live.</p>}
       </PageHeader>
       <ErrorNote error={act.error} />
-      <Tabs label="Lead capture sections" value={tab} onChange={(t) => go(t === 'leads' ? { tab: 'leads' } : current ? { page: current.id } : {})} tabs={[{ id: 'editor', label: 'Page editor' }, { id: 'leads', label: 'Leads', count: counts ? counts.new + counts.active : undefined }]} />
-      {tab === 'leads' ? <LeadsTab focus={params.get('lead')} /> : (
+      <Tabs label="Lead capture sections" value={tab} onChange={(t) => go(t === 'leads' ? { tab: 'leads' } : t === 'quizzes' ? { tab: 'quizzes' } : current ? { page: current.id } : {})} tabs={[{ id: 'editor', label: 'Page editor' }, { id: 'quizzes', label: 'Quizzes', count: q.data ? quizzes.length : undefined }, { id: 'leads', label: 'Leads', count: counts ? counts.new + counts.active : undefined }]} />
+      {tab === 'leads' ? <LeadsTab focus={params.get('lead')} /> : tab === 'quizzes' ? <PageState q={q}>{(d) => <Quizzes d={d} quizzes={quizzes} onOpen={(id) => navigate(`/leads/quiz/${id}`)} />}</PageState> : (
         <PageState q={q}>{(d) => (
           <>
-            {d.pages.length > 0 && (
+            {pages.length > 0 && (
               <div className="chips" role="group" aria-label="Pages">
-                {d.pages.map((p) => <button key={p.id} type="button" className="fchip" aria-pressed={current?.id === p.id} onClick={() => go({ page: p.id })}>{p.title}{p.published ? '' : ' · draft'}</button>)}
+                {pages.map((p) => <button key={p.id} type="button" className="fchip" aria-pressed={current?.id === p.id} onClick={() => go({ page: p.id })}>{p.title}{p.published ? '' : ' · draft'}</button>)}
                 <button type="button" className="fchip" aria-pressed={adding} onClick={() => go({ page: 'new' })}><Icon name="plus" size={16} />New page</button>
               </div>
             )}

@@ -150,7 +150,7 @@ describe('buyer pages and leads', () => {
     const r: any = await submitPublicLead(p.slug, { name: 'Q', phone: '555 0111', consent: true, answers: { budget: '$700k to $1M', hacked: 'x' } });
     expect(r.matches[0].title).toBe('3 Lake View');
     const lead = (await withWorkspace(w.ws, (db) => listLeads(db))).leads[0];
-    expect(lead.answers).toEqual({ budget: '$700k to $1M' });
+    expect(lead.answers).toEqual({ 'Budget?': '$700k to $1M' });
     await expect(withWorkspace(w.ws, (db) => updatePage(db, w.ws, w.userId, quiz.id, { content: { links: [{ label: 'x', url: 'javascript:alert(1)' }] } }))).rejects.toThrow();
   });
 });

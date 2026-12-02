@@ -25,9 +25,9 @@ const contact = z.object({
   message: z.string().trim().max(1500).default(''),
 });
 
-export async function createLead(db: Db, ws: string, input: unknown & {}, extra: { source: 'page' | 'quiz' | 'guide' | 'manual'; pageId?: string | null; listingId?: string | null; answers?: Record<string, string>; consent?: boolean; userId?: string }) {
+export async function createLead(db: Db, ws: string, input: unknown & {}, extra: { source: 'page' | 'quiz' | 'guide' | 'manual'; pageId?: string | null; listingId?: string | null; answers?: Record<string, string>; consent?: boolean; userId?: string; handle?: string }) {
   const c = contact.parse(input);
-  if (!c.email && !c.phone) throw new HttpError(422, 'Add an email address or a phone number so the agent can reach you.');
+  if (!c.email && !c.phone && !extra.handle) throw new HttpError(422, 'Add an Instagram handle, an email address or a phone number so the agent can reach you.');
   // The same person asking again through the same page within a day updates their request instead of adding another.
   const again = extra.pageId && c.email ? await one(db, `select id from leads where page_id = $1 and lower(email) = lower($2) and created_at > now() - interval '1 day'`, [extra.pageId, c.email]) : null;
   if (again) {
@@ -35,10 +35,10 @@ export async function createLead(db: Db, ws: string, input: unknown & {}, extra:
       [again.id, c.message, JSON.stringify(extra.answers ?? {}), c.phone ?? null, c.name]);
     return { id: again.id as string, created: false };
   }
-  const lead = await one(db, `insert into leads(workspace_id, source, page_id, listing_id, name, email, phone, message, answers, consent, follow_up_at)
-    values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10, now()) returning id`,
-    [ws, extra.source, extra.pageId ?? null, extra.listingId ?? null, c.name, c.email ?? null, c.phone ?? null, c.message, JSON.stringify(extra.answers ?? {}), Boolean(extra.consent)]);
-  if (extra.source !== 'manual') await notify(db, ws, { kind: 'lead_new', subjectType: 'lead', subjectId: lead.id, title: `New lead: ${c.name || c.email || c.phone}`, body: c.message.slice(0, 140) || 'Asked to be contacted.', link: `/leads?lead=${lead.id}` });
+  const lead = await one(db, `insert into leads(workspace_id, source, page_id, listing_id, name, email, phone, message, answers, consent, follow_up_at, handle)
+    values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10, now(), $11) returning id`,
+    [ws, extra.source, extra.pageId ?? null, extra.listingId ?? null, c.name, c.email ?? null, c.phone ?? null, c.message, JSON.stringify(extra.answers ?? {}), Boolean(extra.consent), extra.handle ?? null]);
+  if (extra.source !== 'manual') await notify(db, ws, { kind: 'lead_new', subjectType: 'lead', subjectId: lead.id, title: `New lead: ${c.name || (extra.handle ? `@${extra.handle}` : c.email || c.phone)}`, body: c.message.slice(0, 140) || 'Asked to be contacted.', link: `/leads?lead=${lead.id}` });
   else await audit(db, ws, { type: 'user', id: extra.userId }, 'lead.created', lead.id);
   await emit(db, ws, 'lead.created', { leadId: lead.id });
   return { id: lead.id as string, created: true };
