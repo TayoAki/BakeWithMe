@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { api, type Notification, type Thread } from './api';
+import { api, type ListingRow, type Notification, type RunSummary, type Thread } from './api';
 import { useAnnounce, useLiveEvent, useMedia, useQuery, useSession } from './hooks';
 import { ChatPane, ThreadList } from './Chat';
 import { Palette, type Command } from './Palette';
@@ -82,14 +82,29 @@ export function Shell() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
-  const commands = useMemo<Command[]>(() => [
-    { id: 'today', group: 'Go to', label: 'Today', sub: 'What needs you, what is running', icon: 'today', detail: 'Your current priority, runs in progress and what finished this week.', run: () => navigate('/today') },
-    { id: 'listings', group: 'Go to', label: 'Listings', sub: 'Facts, photos and launches', icon: 'listings', detail: 'Every listing with its facts, photos and confirmation status.', run: () => navigate('/listings') },
-    { id: 'profile', group: 'Go to', label: 'Profile', sub: 'Published and upcoming posts', icon: 'profile', detail: 'Your Instagram grid, with upcoming posts marked at their scheduled time.', run: () => navigate('/profile') },
-    { id: 'settings', group: 'Go to', label: 'Settings', sub: 'Workspace, Instagram, publishing', icon: 'settings', detail: 'Brand, the Instagram connection, pausing, notifications, usage and privacy.', run: () => navigate('/settings') },
-    { id: 'new-chat', group: 'Actions', label: 'New chat', sub: 'Start fresh with Shebly', icon: 'chat', detail: 'Opens an empty chat and puts the cursor in the composer.', run: newChat },
-    { id: 'add-listing', group: 'Actions', label: 'Add listing', sub: 'Paste a link or enter facts', icon: 'plus', detail: 'Opens the add listing form on the Listings page.', run: () => navigate('/listings?add=1') },
-  ], [navigate, newChat]);
+  const listings = useQuery<ListingRow[]>('/api/listings', ['listing.updated']);
+  const runs = useQuery<RunSummary[]>('/api/runs', ['run.updated', 'delivery.updated']);
+  const commands = useMemo<Command[]>(() => {
+    const ls = listings.data ?? [], rs = runs.data ?? [], ts = threads.data ?? [];
+    const needs = rs.filter((r) => ['needs_input', 'needs_review', 'needs_attention'].includes(r.status)).length;
+    const live = rs.filter((r) => ['running', 'scheduled'].includes(r.status)).length;
+    const words = (s: string) => s.replace(/_/g, ' ');
+    return [
+      { id: 'home', group: 'Go to', label: 'Home', sub: 'Just the chat with Shebly', icon: 'home', detail: 'Closes the app panel and gives the chat the whole stage.', run: () => navigate('/chat') },
+      { id: 'today', group: 'Go to', label: 'Today', sub: needs ? `${needs} ${needs === 1 ? 'needs' : 'need'} you` : 'What needs you, what is running', icon: 'today', detail: 'Your current priority, runs in progress and what finished this week.', stats: [['Need you', String(needs)], ['Running', String(live)], ['All runs', String(rs.length)]], run: () => navigate('/today') },
+      { id: 'listings', group: 'Go to', label: 'Listings', sub: `${ls.length} ${ls.length === 1 ? 'listing' : 'listings'}`, icon: 'listings', detail: 'Every listing with its facts, photos and confirmation status.', stats: [['Confirmed', String(ls.filter((l) => l.status === 'verified').length)], ['Waiting to confirm', String(ls.filter((l) => l.status !== 'verified').length)]], run: () => navigate('/listings') },
+      { id: 'profile', group: 'Go to', label: 'Profile', sub: 'Published and upcoming posts', icon: 'profile', detail: 'Your Instagram grid, with upcoming posts marked at their scheduled time.', run: () => navigate('/profile') },
+      { id: 'settings', group: 'Go to', label: 'Settings', sub: 'Workspace, Instagram, publishing', icon: 'settings', detail: 'Brand, the Instagram connection, pausing, notifications, usage and privacy.', run: () => navigate('/settings') },
+      { id: 'new-chat', group: 'Actions', label: 'New chat', sub: 'Start fresh with Shebly', icon: 'chat', detail: 'Opens an empty chat and puts the cursor in the composer.', run: newChat },
+      { id: 'add-listing', group: 'Actions', label: 'Add listing', sub: 'Paste a link or enter facts', icon: 'plus', detail: 'Opens the add listing form on the Listings page.', run: () => navigate('/listings?add=1') },
+      { id: 'connect', group: 'Actions', label: 'Connect Instagram', sub: 'Account and publishing access', icon: 'external', detail: 'Opens the Instagram section of Settings, where the account is connected and checked.', run: () => navigate('/settings#instagram') },
+      { id: 'pause', group: 'Actions', label: 'Pause or resume publishing', sub: 'Hold every scheduled post', icon: 'alert', detail: 'Opens the Publishing section of Settings. Pausing holds scheduled posts until you resume.', run: () => navigate('/settings#publishing') },
+      { id: 'notifications', group: 'Actions', label: 'Open notifications', sub: unread ? `${unread} unread` : 'Nothing unread', icon: 'bell', detail: 'Shows what Shebly has flagged for you.', run: () => setOpen(true) },
+      ...ls.map((l): Command => ({ id: `l-${l.id}`, group: 'Listings', label: l.title, sub: l.status === 'verified' ? 'Confirmed' : 'Waiting to confirm', icon: 'listings', detail: 'Open this listing to see its facts and photos, or to launch it.', stats: [['Photos', String(l.photos)], ['Status', l.status === 'verified' ? 'Confirmed' : 'Not confirmed']], run: () => navigate(`/listings/${l.id}`) })),
+      ...rs.map((r): Command => ({ id: `r-${r.id}`, group: 'Runs', label: r.listing_title ?? 'Run', sub: r.next_action ?? words(r.status), icon: 'review', detail: 'Open this run to see its posts, schedule, live links and timeline.', stats: [['Status', words(r.status)], ['Published', `${r.published} of 3`]], run: () => navigate(`/runs/${r.id}`) })),
+      ...ts.map((t): Command => ({ id: `t-${t.id}`, group: 'Chats', label: t.title, sub: 'Chat with Shebly', icon: 'chat', detail: 'Reopen this conversation.', run: () => { setThreadId(t.id); setChatsDrawer(false); if (mobile) navigate('/chat'); } })),
+    ];
+  }, [navigate, newChat, listings.data, runs.data, threads.data, unread, mobile, setThreadId]);
 
   const back = backFor(pathname);
   const bellLabel = unread ? `Notifications, ${unread} unread` : 'Notifications';
@@ -98,7 +113,7 @@ export function Shell() {
   const onChat = pathname === '/chat' || pathname === '/';
   const showChat = !mobile || onChat;
   const showMain = !onChat;
-  const list = <ThreadList threads={threads} threadId={threadId} onSelect={selectThread} onNew={newChat} onClose={wide ? undefined : () => setChatsDrawer(false)} />;
+  const list = <ThreadList threads={threads} threadId={threadId} onSelect={selectThread} onNew={newChat} onClose={wide ? undefined : () => setChatsDrawer(false)} onSearch={() => { setChatsDrawer(false); setPalette(true); }} />;
 
   return (
     <div className={`shell ${wide && chatsPinned ? 'with-chats' : ''} ${!mobile && onChat ? 'chat-only' : ''}`}>

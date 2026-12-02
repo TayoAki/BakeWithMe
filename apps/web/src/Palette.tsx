@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon, Kbd } from './ui';
 
-export interface Command { id: string; group: 'Go to' | 'Actions'; label: string; sub: string; icon: string; detail: string; run: () => void }
+export interface Command { id: string; group: string; label: string; sub: string; icon: string; detail: string; stats?: [string, string][]; run: () => void }
 
 /** Cmd/Ctrl+K. Focus stays in the search field; arrows move the active option, Enter opens it, Esc closes. */
 export function Palette({ commands, onClose }: { commands: Command[]; onClose: () => void }) {
@@ -10,7 +10,17 @@ export function Palette({ commands, onClose }: { commands: Command[]; onClose: (
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const restore = useRef<HTMLElement | null>(document.activeElement as HTMLElement | null);
-  const shown = useMemo(() => { const s = q.trim().toLowerCase(); return commands.filter((c) => !s || `${c.label} ${c.sub}`.toLowerCase().includes(s)); }, [q, commands]);
+  // With nothing typed, each group shows its first few entries; typing searches everything.
+  const shown = useMemo(() => {
+    const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const seen: Record<string, number> = {};
+    return commands.filter((c) => {
+      const hay = `${c.label} ${c.sub} ${c.group}`.toLowerCase();
+      if (!words.every((w) => hay.includes(w))) return false;
+      seen[c.group] = (seen[c.group] ?? 0) + 1;
+      return seen[c.group] <= (words.length ? 8 : 6);
+    });
+  }, [q, commands]);
   const current = shown[Math.min(active, shown.length - 1)];
 
   useEffect(() => { inputRef.current?.focus(); const el = restore.current; return () => { el?.focus?.(); }; }, []);
@@ -28,16 +38,16 @@ export function Palette({ commands, onClose }: { commands: Command[]; onClose: (
       if (document.activeElement === inputRef.current) esc?.focus(); else inputRef.current?.focus();
     }
   };
-  const groups = (['Go to', 'Actions'] as const).map((g) => ({ g, items: shown.filter((c) => c.group === g) })).filter((x) => x.items.length);
+  const groups = [...new Set(shown.map((c) => c.group))].map((g) => ({ g, items: shown.filter((c) => c.group === g) }));
 
   return (
     <div className="palette-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="palette" role="dialog" aria-modal="true" aria-label="Command palette" onKeyDown={onKey}>
+      <div className="palette" role="dialog" aria-modal="true" aria-label="Search and commands" onKeyDown={onKey}>
         <div className="palette-search">
           <Icon name="search" />
-          <label htmlFor="palette-input" className="sr-only">Type a command or search</label>
+          <label htmlFor="palette-input" className="sr-only">Search pages, listings, runs, chats and actions</label>
           <input id="palette-input" ref={inputRef} type="text" role="combobox" aria-expanded="true" aria-controls="palette-list" aria-autocomplete="list" autoComplete="off" spellCheck={false}
-            aria-activedescendant={current ? `cmd-${current.id}` : undefined} placeholder="Type a command or search" value={q} onChange={(e) => { setQ(e.target.value); setActive(0); }} />
+            aria-activedescendant={current ? `cmd-${current.id}` : undefined} placeholder="Search pages, listings, runs, chats…" value={q} onChange={(e) => { setQ(e.target.value); setActive(0); }} />
           <button type="button" className="kbd palette-esc" onClick={onClose} aria-label="Close command palette">Esc</button>
         </div>
         <div className="palette-body">
@@ -63,6 +73,7 @@ export function Palette({ commands, onClose }: { commands: Command[]; onClose: (
               <div className="palette-art"><Icon name={current.icon} size={44} /></div>
               <p className="palette-preview-title">{current.label}</p>
               <p className="muted">{current.detail}</p>
+              {current.stats && <dl className="palette-stats">{current.stats.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>}
             </div>
           )}
         </div>

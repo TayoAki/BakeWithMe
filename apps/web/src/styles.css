@@ -214,6 +214,7 @@ input[aria-invalid="true"] { border-color: var(--red); }
 .rail ul { display: grid; gap: 8px; flex: 1; align-content: start; margin-top: 16px; }
 .rail-mark { width: 36px; height: 36px; border-radius: 11px; background: var(--ink); color: var(--on-ink); display: grid; place-items: center; font-weight: 700; font-size: 17px; }
 .rail-link { position: relative; display: grid; justify-items: center; align-content: start; width: 44px; height: 44px; border-radius: 14px; color: var(--muted); border: 0; background: transparent; cursor: pointer; text-decoration: none; transition: height 0.22s ease, color 0.15s; }
+.rail-link .badge { position: absolute; top: 3px; right: 1px; z-index: 3; }
 .rail-link > svg { position: relative; z-index: 2; margin-top: 11px; transition: transform 0.28s cubic-bezier(0.3, 1.4, 0.5, 1); }
 .rail-link:hover { background: var(--surface-2); color: var(--text); }
 .rail-link.rail-extra.is-active { background: var(--surface-2); color: var(--text); }
@@ -233,7 +234,6 @@ input[aria-invalid="true"] { border-color: var(--red); }
   /* Desktop shows names on hover or keyboard focus, as a tag beside the icon. */
   .rail li .rail-link .rail-label, .rail li .rail-link.is-active .rail-label { position: absolute; width: auto; height: auto; overflow: visible; clip-path: none; left: 76px; top: 50%; transform: translateY(-50%) translateX(-4px); padding: 5px 10px; border-radius: 9px; background: var(--ink); color: var(--on-ink); font-size: 12.5px; font-weight: 600; letter-spacing: 0; white-space: nowrap; opacity: 0; pointer-events: none; animation: none; transition: opacity 0.12s, transform 0.12s; z-index: 30; box-shadow: 0 6px 16px rgba(0, 0, 0, 0.18); }
   .rail li .rail-link:hover .rail-label, .rail li .rail-link:focus-visible .rail-label { opacity: 1; transform: translateY(-50%) translateX(0); }
-}
 }
 .badge { position: absolute; top: 2px; right: 0; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--ink); color: var(--on-ink); font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
 .avatar { display: grid; place-items: center; width: 40px; height: 40px; margin-top: 6px; border-radius: 50%; background: var(--warm); color: #1a1a1a; font-size: 13px; font-weight: 700; text-decoration: none; }
@@ -273,9 +273,14 @@ input[aria-invalid="true"] { border-color: var(--red); }
 /* ---------- previous chats ---------- */
 .threads { height: 100%; overflow: auto; padding: 14px 12px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-content: start; }
 .threads-top { display: flex; align-items: center; gap: 6px; }
-.search-pill { flex: 1; display: flex; align-items: center; gap: 8px; height: 42px; padding: 0 14px; border-radius: 14px; background: var(--surface-2); color: var(--muted); min-width: 0; }
-.search-pill:focus-within { outline: 2px solid var(--focus); outline-offset: 1px; }
-.search-pill input { flex: 1; min-width: 0; border: 0; background: transparent; outline: none; padding: 0; min-height: 0; }
+.search-pill { flex: 1; display: flex; align-items: center; gap: 8px; height: 42px; padding: 0 10px 0 14px; border: 1px solid transparent; border-radius: 14px; background: var(--surface-2); color: var(--muted); min-width: 0; cursor: pointer; text-align: left; font: inherit; transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease; }
+.search-pill:hover { border-color: var(--line-strong); color: var(--text); background: var(--surface); }
+.search-pill-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.palette-stats { display: grid; margin-top: 6px; }
+.palette-stats > div { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.palette-stats dt { color: var(--muted); }
+.palette-stats dd { margin: 0; font-weight: 650; }
+.palette-stats dd::first-letter { text-transform: uppercase; }
 .new-chat { justify-content: flex-start; }
 .threads-empty { padding: 6px 8px; font-size: 14px; }
 .thread-skeleton { display: grid; gap: 14px; padding: 8px; }

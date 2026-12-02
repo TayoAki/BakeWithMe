@@ -61,23 +61,19 @@ function MessageCard({ card }: { card: Card }) {
 }
 
 // ---------- previous chats ----------
-export function ThreadList({ threads, threadId, onSelect, onNew, onClose }: { threads: Query<Thread[]>; threadId: string | null; onSelect: (id: string) => void; onNew: () => void; onClose?: () => void }) {
-  const [q, setQ] = useState('');
-  const rows = threads.data?.filter((t) => !q.trim() || t.title.toLowerCase().includes(q.trim().toLowerCase()));
+export function ThreadList({ threads, threadId, onSelect, onNew, onClose, onSearch }: { threads: Query<Thread[]>; threadId: string | null; onSelect: (id: string) => void; onNew: () => void; onClose?: () => void; onSearch: () => void }) {
+  const rows = threads.data;
   return (
     <aside className="threads" aria-label="Previous chats">
       <div className="threads-top">
-        <div className="search-pill">
-          <Icon name="search" size={17} />
-          <label htmlFor="thread-search" className="sr-only">Search recent chats</label>
-          <input id="thread-search" type="search" placeholder="Search recent" value={q} onChange={(e) => setQ(e.target.value)} />
-        </div>
+        <button type="button" className="search-pill" aria-haspopup="dialog" onClick={onSearch}>
+          <Icon name="search" size={17} /><span className="search-pill-text">Search everything</span><Kbd>Ctrl K</Kbd>
+        </button>
         {onClose && <button type="button" className="icon-btn" aria-label="Close previous chats" onClick={onClose}><Icon name="close" size={18} /></button>}
       </div>
       <button type="button" className="btn btn-block new-chat" onClick={onNew}><Icon name="plus" size={16} />New chat</button>
       {threads.data === undefined && !threads.error && <div className="thread-skeleton" role="status" aria-label="Loading chats"><span className="sk sk-line" /><span className="sk sk-line" /><span className="sk sk-line" /></div>}
       {threads.data?.length === 0 && <p className="muted threads-empty">Your chats with Shebly show up here.</p>}
-      {rows && threads.data!.length > 0 && rows.length === 0 && <p className="muted threads-empty">No chat matches "{q.trim()}".</p>}
       <ul>
         {rows?.map((t) => (
           <li key={t.id}>
