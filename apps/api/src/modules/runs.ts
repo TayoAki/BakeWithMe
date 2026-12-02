@@ -161,6 +161,8 @@ export async function runDetail(db: Db, ws: string, runId: string) {
     from deliveries d join post_versions p on p.id = d.post_version_id left join connections c on c.id = d.connection_id left join approvals a on a.id = d.approval_id
     where d.run_id = $1 order by p.slot, d.created_at desc`, [runId]);
   const steps = await many(db, 'select step, status, attempt, error, started_at, finished_at from step_runs where run_id = $1 order by started_at', [runId]);
+  const place = (await one(db, `select r.facts from listings l join listing_revisions r on r.id = l.current_revision_id where l.id = $1`, [run.listing_id]))?.facts;
+  const account = await one(db, `select handle from connections where state = 'active' order by can_publish desc, created_at limit 1`);
   const events = await many(db, 'select id, kind, payload, created_at from run_events where run_id = $1 order by id desc limit 60', [runId]);
   const stale = camp ? !(await one(db, `select 1 from listings l where l.id = $1 and l.current_revision_id = $2 and l.status = 'verified'`, [run.listing_id, camp.listing_revision_id])) : false;
   return {
@@ -170,6 +172,8 @@ export async function runDetail(db: Db, ws: string, runId: string) {
       return { ...p, delivery: d ? { id: d.id, status: d.status, dueAt: d.due_at, dueLocal: toLocal(d.due_at, d.scheduled_zone ?? w.timezone), zone: d.scheduled_zone ?? w.timezone, permalink: d.permalink, error: d.last_error, hold: d.hold_reason, confirmedAt: d.confirmed_at, handle: d.handle } : null };
     }),
     proposedSlots: proposeSlots(w.timezone),
+    listing: place ? { city: place.city ?? null, state: place.state ?? null } : null,
+    account: account?.handle ?? null,
     steps, events: events.reverse(),
   };
 }

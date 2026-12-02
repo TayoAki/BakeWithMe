@@ -4,6 +4,7 @@ import { api, type Post, type RunDetail, type RunSummary } from '../api';
 import { useAction, useAnnounce, useQuery, useSession } from '../hooks';
 import { Chip, ErrorNote, Field, Icon, IconTile, PageState, fmtInstant, fmtLocal, statusLabel, zoneLabel } from '../ui';
 import { Lightbox } from '../Lightbox';
+import { PostPreview } from '../PostPreview';
 
 export const RUN_EVENTS = ['run.updated', 'step.updated', 'delivery.updated', 'post.updated', 'campaign.drafted', 'listing.updated'] as const;
 
@@ -30,7 +31,8 @@ const HOLD: Record<string, string> = {
 const STEP_LABEL: Record<string, string> = { draft_posts: 'Draft the posts', render_posts: 'Render the images', ready_for_review: 'Ready for review' };
 const stepLabel = (s: string) => STEP_LABEL[s] ?? s.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
 
-function PostCard({ post, runId, zone, onChanged, focusRepair }: { post: Post; runId: string; zone: string; onChanged: () => void; focusRepair: boolean }) {
+function PostCard({ post, runId, zone, onChanged, focusRepair, detail }: { post: Post; runId: string; zone: string; onChanged: () => void; focusRepair: boolean; detail: RunDetail }) {
+  const [preview, setPreview] = useState(false);
   const d = post.delivery;
   const act = useAction();
   const announce = useAnnounce();
@@ -71,6 +73,8 @@ function PostCard({ post, runId, zone, onChanged, focusRepair }: { post: Post; r
           <Chip status={status} />
         </div>
         <p className="post-caption">{post.caption}</p>
+        <div className="row"><button type="button" className="btn btn-small" onClick={() => setPreview(true)}>View post</button></div>
+        {preview && <PostPreview post={post} detail={detail} onClose={() => setPreview(false)} />}
         {d && d.status !== 'cancelled' && (
           <p className="post-when">
             {d.status === 'confirmed' ? 'Published ' : 'Scheduled for '}
@@ -233,7 +237,7 @@ export function RunView({ runId }: { runId: string }) {
             <h2 id={`posts-${runId}`} className="section-title">Posts</h2>
             {posts.length === 0
               ? <p className="muted">{run.status === 'needs_input' ? 'Drafts appear here once the listing is confirmed.' : finished ? 'No posts were drafted for this run.' : 'Drafts appear here in a moment.'}</p>
-              : <div className="post-list">{posts.map((p) => <PostCard key={p.slot} post={p} runId={runId} zone={zone} onChanged={() => void q.reload()} focusRepair={focusRepair && p.slot === attention?.slot} />)}</div>}
+              : <div className="post-list">{posts.map((p) => <PostCard key={p.slot} post={p} detail={d} runId={runId} zone={zone} onChanged={() => void q.reload()} focusRepair={focusRepair && p.slot === attention?.slot} />)}</div>}
           </section>
 
           {!finished && (

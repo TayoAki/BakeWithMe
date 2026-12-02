@@ -60,6 +60,7 @@ export interface RunEvent { id: string | number; kind: string; payload: Record<s
 export interface RunDetail {
   run: RunSummary & { timezone: string; campaignId: string | null; staleFacts: boolean };
   posts: Post[]; proposedSlots: string[]; steps: Step[]; events: RunEvent[];
+  listing?: { city: string | null; state: string | null } | null; account?: string | null;
 }
 export interface TodayDay { date: string; label: string; isToday: boolean; published: number; scheduled: number }
 export interface TodayUpcoming { id: string; runId: string; dueAt: string; dueLocal: string; hold: string | null; image: string | null; slot: number; kind: 'photo' | 'carousel'; listingTitle: string | null }

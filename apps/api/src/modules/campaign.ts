@@ -97,7 +97,7 @@ export async function draftPosts(ws: string, runId: string) {
   const tour = (photos.length >= 2 ? photos : [photos[0] ?? null, null]).slice(0, 5);
   const posts: DraftPost[] = [
     { slot: 1, kind: 'photo', caption: captions[0], altText: alt('Exterior photo'),
-      doc: { template: 'just_listed', slides: [{ photoAssetId: ph(0), eyebrow: 'Just listed', headline: facts.address!, sub: [statLine(facts), money(facts.price)].filter(Boolean).join(' · '), footer }] } },
+      doc: { template: 'just_listed', slides: [{ photoAssetId: ph(0), eyebrow: 'Just listed', headline: facts.address!, sub: [place(facts), money(facts.price)].filter(Boolean).join(' · ') || statLine(facts), footer: statLine(facts) || footer }] } },
     { slot: 2, kind: 'photo', caption: captions[1], altText: alt('Interior photo'),
       doc: { template: 'feature', slides: [{ photoAssetId: ph(1), eyebrow: 'Inside', headline: statLine(facts) || facts.address!, sub: facts.address!, footer }] } },
     { slot: 3, kind: 'carousel', caption: captions[2], altText: alt('Photo tour'),
@@ -136,7 +136,7 @@ export async function renderPostVersion(ws: string, postVersionId: string, runId
   const assetIds: string[] = [];
   let rendered = 0;
   for (const slide of (ctx.p.doc as PostDoc).slides) {
-    const hash = sha256(stableStringify({ slide, brand: ctx.brand, v: 1 }));
+    const hash = sha256(stableStringify({ slide, brand: ctx.brand, v: 2 }));
     const found = await withWorkspace(ws, (db) => one(db, `select id from assets where kind = 'render' and content_hash = $1 and listing_id = $2`, [hash, ctx.p.listing_id]));
     if (found) { assetIds.push(found.id); continue; }
     const photoKey = ctx.photos.find((x) => x.id === slide.photoAssetId)?.object_key;

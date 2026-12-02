@@ -2,6 +2,7 @@ import { useId, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { api, type Listing, type ListingRow, type Post, type RunDetail } from '../api';
 import { useAction, useQuery } from '../hooks';
+import { PostPreview } from '../PostPreview';
 import { Chip, ErrorNote, Thumb, fmtLocal, money } from '../ui';
 
 type Tab = 'content' | 'schedule' | 'media' | 'details';
@@ -23,16 +24,16 @@ function postState(p: Post): { label: string; tone?: 'amber' | 'red' | 'green' |
   return { label: 'Publishing now', tone: 'amber' };
 }
 
-function PostCard({ post, runId }: { post: Post; runId: string }) {
+function PostCard({ post, runId, onView }: { post: Post; runId: string; onView: () => void }) {
   const s = postState(post);
   const d = post.delivery;
   const kind = post.kind === 'carousel' ? 'Instagram carousel' : 'Instagram photo';
   return (
     <li className="social-post">
-      <Link to={`/runs/${runId}`} className="social-post-media" aria-label={`Open the launch for ${kind}, post ${post.slot}`}>
+      <button type="button" className="social-post-media" onClick={onView} aria-label={`View ${kind}, post ${post.slot}`}>
         {post.images[0] ? <img src={post.images[0]} alt="" loading="lazy" /> : <span className="sk sk-block" />}
         {post.kind === 'carousel' && post.images.length > 1 && <span className="social-post-badge">{post.images.length} slides</span>}
-      </Link>
+      </button>
       <div className="social-post-foot">
         <div className="social-post-text">
           <p className="social-post-title">{kind}</p>
@@ -58,7 +59,9 @@ export function ListingCard({ l, defaultOpen }: { l: ListingRow; defaultOpen?: b
   const active = detail.data?.runs?.find((r) => r.status !== 'cancelled');
   const run = useQuery<RunDetail>(open && active ? `/api/runs/${active.id}` : null, ['run.updated', 'post.updated', 'delivery.updated', 'step.updated', 'campaign.drafted']);
   const act = useAction();
+  const [viewing, setViewing] = useState<number | null>(null);
   const posts = run.data?.posts ?? [];
+  const viewed = viewing !== null ? posts.find((p) => p.slot === viewing) : undefined;
   const facts = [[l.facts.city, l.facts.state].filter(Boolean).join(', '), money(l.facts.price), l.facts.beds && `${l.facts.beds} bed`, l.facts.baths && `${l.facts.baths} bath`, `${l.photos} ${l.photos === 1 ? 'photo' : 'photos'}`].filter(Boolean).join(' · ');
   const pick = (t: Tab) => { setTab(t); setOpen(true); };
   const generate = () => void act.run('generate', async () => { await api('/api/runs', { body: { listingId: l.id } }); await detail.reload(); });
@@ -92,6 +95,7 @@ export function ListingCard({ l, defaultOpen }: { l: ListingRow; defaultOpen?: b
         </button>
       </div>
 
+      {viewed && run.data && <PostPreview post={viewed} detail={run.data} onClose={() => setViewing(null)} />}
       {open && (
         <div id={panelId} role="tabpanel" className="listing-panel">
           {tab === 'content' && (
@@ -112,7 +116,7 @@ export function ListingCard({ l, defaultOpen }: { l: ListingRow; defaultOpen?: b
               ) : posts.length === 0 ? (
                 <p className="muted listing-empty">{l.status === 'verified' ? 'No posts yet. Generate content and Shebly drafts two photo posts and a carousel from this listing\'s photos.' : 'Confirm the facts and photo rights, then Shebly can draft the posts.'}</p>
               ) : (
-                <ul className="social-grid">{posts.map((p) => <PostCard key={p.id} post={p} runId={active!.id} />)}</ul>
+                <ul className="social-grid">{posts.map((p) => <PostCard key={p.id} post={p} runId={active!.id} onView={() => setViewing(p.slot)} />)}</ul>
               )}
               {drafting && <p className="muted small" role="status">{active!.status === 'needs_input' ? 'Waiting for you to confirm the listing.' : 'Shebly is drafting the posts. They appear here by themselves.'}</p>}
             </>

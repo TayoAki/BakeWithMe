@@ -21,16 +21,17 @@ const validColor = (c?: string) => (c && /^#[0-9a-fA-F]{6}$/.test(c) ? c : '#1f3
 
 export async function renderSlide(slide: SlideDoc, brand: Brand, photo: Buffer | null): Promise<Buffer> {
   const color = validColor(brand.color);
-  const head = wrap(slide.headline, 22, 3), sub = wrap(slide.sub, 44, 2);
+  const head = wrap(slide.headline, 20, 3), sub = wrap(slide.sub, 44, 2);
   const headY = RENDER_H - 250 - head.length * 84 - sub.length * 46;
   const font = `font-family="Helvetica, Arial, 'DejaVu Sans', sans-serif"`;
+  const serif = `font-family="Georgia, 'Times New Roman', 'DejaVu Serif', serif"`;
   const overlay = `<svg xmlns="http://www.w3.org/2000/svg" width="${RENDER_W}" height="${RENDER_H}">
     <defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0.35" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity="0.78"/></linearGradient></defs>
     ${photo ? `<rect width="100%" height="100%" fill="url(#g)"/>` : `<rect width="100%" height="100%" fill="${color}"/>`}
-    <rect x="64" y="64" width="${Math.max(120, slide.eyebrow.length * 21 + 56)}" height="64" rx="32" fill="${photo ? color : '#ffffff'}" fill-opacity="${photo ? 1 : 0.16}"/>
-    <text x="92" y="106" ${font} font-size="30" font-weight="700" letter-spacing="3" fill="#fff">${esc(slide.eyebrow.toUpperCase())}</text>
-    ${head.map((l, i) => `<text x="72" y="${headY + i * 84}" ${font} font-size="76" font-weight="700" fill="#fff">${esc(l)}</text>`).join('')}
+    <rect x="64" y="64" width="${Math.max(120, slide.eyebrow.length * 23 + 60)}" height="64" rx="18" fill="#fffaf2" fill-opacity="${photo ? 0.94 : 0.16}"/>
+    <text x="94" y="107" ${font} font-size="30" font-weight="700" letter-spacing="4" fill="${photo ? '#1a1a1a' : '#fff'}">${esc(slide.eyebrow.toUpperCase())}</text>
+    ${head.map((l, i) => `<text x="72" y="${headY + i * 84}" ${serif} font-size="80" font-weight="700" fill="#fff">${esc(l)}</text>`).join('')}
     ${sub.map((l, i) => `<text x="72" y="${headY + head.length * 84 - 14 + i * 46}" ${font} font-size="36" fill="#fff" fill-opacity="0.92">${esc(l)}</text>`).join('')}
     <rect x="72" y="${RENDER_H - 150}" width="${RENDER_W - 144}" height="2" fill="#fff" fill-opacity="0.5"/>
     <text x="72" y="${RENDER_H - 88}" ${font} font-size="32" font-weight="600" fill="#fff">${esc(brand.displayName ?? '')}</text>
