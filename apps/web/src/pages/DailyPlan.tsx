@@ -113,7 +113,7 @@ export function DailyPlanPage() {
                         <span className="pub-when"><span className="muted">{fmtLocal(next.dueLocal)}</span>{next.hold ? <Chip tone="amber" label="On hold" /> : <Chip tone="green" label="Scheduled" />}</span></span>
                     </Link>
                   )}
-                  <p className="card-foot"><Link to="/profile?view=calendar" className="icon-link"><Icon name="plan" size={18} />View calendar</Link></p>
+                  <p className="card-foot"><Link to="/content?tab=calendar" className="icon-link"><Icon name="plan" size={18} />View calendar</Link></p>
                 </section>
               </div>
             </div>

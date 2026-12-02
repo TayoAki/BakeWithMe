@@ -86,3 +86,16 @@ describe('guide builder', () => {
     expect(open.split('<section class="sheet"').length - 1).toBe(6);
   });
 });
+
+describe('guide body formatting', () => {
+  it('turns light marks into styled text for the drawn page and safe HTML for the readable one', async () => {
+    const { richToRuns, richToHtml } = await import('../modules/guides.js');
+    const src = 'Start **here** and *read* on.\n• First __point__\n• Second\n\n1. One\n2. Two <script>';
+    const r = richToRuns(src);
+    expect(r.text).toBe('Start here and read on.\n• First point\n• Second\n\n1. One\n2. Two <script>');
+    expect(r.runs.map((x) => [r.text.slice(x.start, x.end), x.style])).toEqual([['here', { weight: 700 }], ['read', { italic: true }], ['point', { underline: true }]]);
+    expect(richToHtml(src)).toBe('<p>Start <strong>here</strong> and <em>read</em> on.</p><ul><li>First <u>point</u></li><li>Second</li></ul><ol><li>One</li><li>Two &lt;script&gt;</li></ol>');
+    expect(richToRuns('plain text').runs).toEqual([]);
+    expect(richToHtml('an unclosed **mark')).toBe('<p>an unclosed mark</p>');
+  });
+});

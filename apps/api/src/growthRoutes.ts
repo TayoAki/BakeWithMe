@@ -11,7 +11,7 @@ import { LEAD_STATUSES, createLead, deleteLead, draftFollowUp, listLeads, update
 import { PAGE_KINDS, createPage, deletePage, getPage, listPages, PLAN_LIMITS, loadPreviewPage, loadPublicPage, publicPhotoKey, publicQuizMatches, quizUsage, renderPublicPage, submitPublicLead, updatePage } from './modules/pages.js';
 import { checkAllListings, checkListing, dailyPlan, deleteSeries, generateReport, getRecurring, listChanges, listReports, listSeries, openChange, redraftForChange, resolveChange, saveRecurring, setPlanDone } from './modules/routines.js';
 import { simulateInbound } from './providers/inbox.js';
-import { addGuideImage, guideSchema, previewDesign, publicGuideFile, publishGuide } from './modules/guides.js';
+import { addGuideImage, addPageImage, guideSchema, previewDesign, publicGuideFile, publishGuide } from './modules/guides.js';
 import { addDocument } from './modules/deals.js';
 
 interface Helpers {
@@ -126,6 +126,7 @@ export function registerGrowthRoutes(app: FastifyInstance, { W, tx, id }: Helper
     return tx(req, async (db) => ({ design: await previewDesign(db, req.ws, b.title, b.guide, b.index) }));
   });
   app.post('/api/guides/:id/publish', W, async (req) => { const r = await publishGuide(req.ws, req.userId, id(req)); return { ...r, page: await tx(req, (db) => getPage(db, id(req))) }; });
+  app.post('/api/pages/:id/image', W, async (req) => addPageImage(req.ws, id(req), (await upload(req)).body));
   app.post('/api/guides/:id/image', W, async (req) => addGuideImage(req.ws, id(req), (await upload(req)).body));
   app.post('/api/guides/:id/document', W, async (req) => addDocument(req.ws, req.userId, { type: 'guide', id: id(req) }, await upload(req)));
   app.get('/api/guides/:id/page/:n', W, async (req, reply) => {

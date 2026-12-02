@@ -46,7 +46,7 @@ function CalPost({ tile }: { tile: ProfileTile }) {
   return <span className={cls} title={`${planned ? 'Planned' : 'Published'} ${time}`}>{inner}</span>;
 }
 
-function Calendar({ tiles, zone }: { tiles: ProfileTile[]; zone: string }) {
+export function Calendar({ tiles, zone }: { tiles: ProfileTile[]; zone: string }) {
   const announce = useAnnounce();
   const today = nowLocalIn(zone).slice(0, 10);
   const [ym, setYm] = useState(() => ({ y: +today.slice(0, 4), m: +today.slice(5, 7) - 1 }));

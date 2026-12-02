@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { api, type ListingRow, type RunSummary } from '../api';
+import { Link, useSearchParams } from 'react-router-dom';
+import { api, type ListingRow, type Profile, type RunSummary } from '../api';
+import { Calendar } from './Profile';
 import { useAction, useAnnounce, useQuery, useSession } from '../hooks';
 import { Chip, Empty, ErrorNote, Handle, Icon, PageHeader, PageState, Tabs, Thumb, fmtInstant, fmtLocal, hourLabel } from '../ui';
 import { fmtN, KIND_LABEL, StatsRow, type PostStats, type StatTotals } from '../Stats';
@@ -176,21 +177,31 @@ function Performance() {
   );
 }
 
+/** The month view of what has gone out and what is planned, in place under Content. */
+function CalendarTab() {
+  const q = useQuery<Profile>('/api/profile', ['delivery.updated', 'run.updated']);
+  return <PageState q={q}>{(p) => (
+    <div className="stack-l">
+      {p.account && !p.synced && <p className="muted small">The account could not be read just now, so this shows only posts published from RealtorOS.</p>}
+      <Calendar tiles={p.tiles} zone={p.timezone} />
+    </div>
+  )}</PageState>;
+}
+
 export function ContentPage() {
   const [params, setParams] = useSearchParams();
-  const navigate = useNavigate();
-  const tab = params.get('tab') === 'recurring' ? 'recurring' : params.get('tab') === 'performance' ? 'performance' : 'posts';
+  const tab = (['recurring', 'performance', 'calendar'] as const).find((t) => t === params.get('tab')) ?? 'posts';
   const [adding, setAdding] = useState(false);
   const handle = useQuery<SeriesList>('/api/recurring').data?.handle;
   return (
     <div className="page page-xl">
-      <PageHeader title={tab === 'recurring' ? 'Recurring content' : tab === 'performance' ? 'Performance' : 'Content'} actions={tab === 'recurring' ? <button type="button" className="btn btn-primary btn-large" onClick={() => setAdding(true)}><Icon name="plus" size={18} />New series</button> : <Link className="btn" to="/runs">All runs</Link>}>
-        <p className="muted lead-line">{tab === 'recurring' ? 'Plan the series your audience sees regularly.' : tab === 'performance' ? 'How your published posts, stories and Reels are doing on Instagram.' : 'Every post Shebly has drafted, scheduled or published.'}</p>
+      <PageHeader title={tab === 'recurring' ? 'Recurring content' : tab === 'performance' ? 'Performance' : tab === 'calendar' ? 'Calendar' : 'Content'} actions={tab === 'recurring' ? <button type="button" className="btn btn-primary btn-large" onClick={() => setAdding(true)}><Icon name="plus" size={18} />New series</button> : <Link className="btn" to="/runs">All runs</Link>}>
+        <p className="muted lead-line">{tab === 'recurring' ? 'Plan the series your audience sees regularly.' : tab === 'performance' ? 'How your published posts, stories and Reels are doing on Instagram.' : tab === 'calendar' ? 'What has gone out and what is planned, by day.' : 'Every post Shebly has drafted, scheduled or published.'}</p>
         <Handle handle={handle} />
       </PageHeader>
-      <Tabs label="Content sections" value={tab} onChange={(t) => { if ((t as string) === 'calendar') navigate('/profile?view=calendar'); else setParams(t === 'posts' ? {} : { tab: t }); }}
-        tabs={[{ id: 'posts', label: 'Posts' }, { id: 'performance', label: 'Performance' }, { id: 'calendar' as 'posts', label: 'Calendar' }, { id: 'recurring', label: 'Recurring' }]} />
-      {tab === 'recurring' ? <Recurring adding={adding} setAdding={setAdding} /> : tab === 'performance' ? <Performance /> : <Posts />}
+      <Tabs label="Content sections" value={tab} onChange={(t) => setParams(t === 'posts' ? {} : { tab: t })}
+        tabs={[{ id: 'posts', label: 'Posts' }, { id: 'performance', label: 'Performance' }, { id: 'calendar', label: 'Calendar' }, { id: 'recurring', label: 'Recurring' }]} />
+      {tab === 'recurring' ? <Recurring adding={adding} setAdding={setAdding} /> : tab === 'performance' ? <Performance /> : tab === 'calendar' ? <CalendarTab /> : <Posts />}
     </div>
   );
 }

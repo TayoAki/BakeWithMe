@@ -159,7 +159,7 @@ describe('Shebly', () => {
     expect((await withWorkspace(w.ws, (db) => one(db, 'select status from workflow_runs where id = $1', [runId]))).status).not.toBe('cancelled');
     expect((await say(ask.card.options[0].message)).content).toMatch(/Cancelled/);
     expect((await withWorkspace(w.ws, (db) => one(db, 'select status from workflow_runs where id = $1', [runId]))).status).toBe('cancelled');
-    expect((await say('open my calendar')).card).toMatchObject({ type: 'link', to: '/profile?view=calendar', auto: true });
+    expect((await say('open my calendar')).card).toMatchObject({ type: 'link', to: '/content?tab=calendar', auto: true });
     expect((await say('how much have I used?')).content).toMatch(/This month/);
     expect((await say('make post 1 shorter')).content).toMatch(/no drafted posts/);
   });

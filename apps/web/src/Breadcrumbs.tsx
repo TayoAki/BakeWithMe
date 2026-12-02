@@ -10,7 +10,7 @@ const TOP: Record<string, string> = {
 };
 const CLIENTS: Record<string, string> = { nurture: 'CRM nurture', 'post-close': 'Post-close follow-up', showings: 'Buyer showings', transactions: 'Contract to close', packs: 'Seller packs', team: 'Team & roles' };
 const TABS: Record<string, Record<string, string>> = {
-  content: { performance: 'Performance', recurring: 'Recurring' }, leads: { leads: 'Leads', quizzes: 'Quizzes', guides: 'Guides' },
+  content: { performance: 'Performance', recurring: 'Recurring', calendar: 'Calendar' }, leads: { leads: 'Leads', quizzes: 'Quizzes', guides: 'Guides' },
 };
 const isId = (s?: string) => !!s && /^[0-9a-f-]{36}$/.test(s);
 
@@ -50,7 +50,7 @@ export function Breadcrumbs() {
   if (!trail.length) return null; // the daily plan is home
   delete trail[trail.length - 1].to;
   return (
-    <nav className="crumbs" aria-label="Breadcrumb">
+    <nav className="trail" aria-label="Breadcrumb">
       <ol>
         <li><Link to="/today">Daily plan</Link></li>
         {trail.map((c, n) => <li key={n}>{c.to ? <Link to={c.to}>{c.label}</Link> : <span aria-current="page">{c.label}</span>}</li>)}

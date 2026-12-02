@@ -4,6 +4,7 @@ import { api, getWorkspaceId } from '../api';
 import { renderDesignPreview } from '../FormeEditor';
 import { useAction, useAnnounce, useQuery } from '../hooks';
 import { ErrorNote, Field, Icon, PageState, Tabs } from '../ui';
+import { plainLength, RichText } from '../RichText';
 
 interface GPage { id: string; title: string; body: string; layout: 'cover' | 'image_top' | 'image_bottom' | 'text'; imageAssetId?: string | null; docId?: string | null; docLabel: string }
 interface Branding { kicker: string; accent: string; paper: string; ink: string; headingFont: string; bodyFont: string }
@@ -58,7 +59,6 @@ export function GuideBuilderPage() {
   const announce = useAnnounce();
   const imgRef = useRef<HTMLInputElement>(null);
   const docRef = useRef<HTMLInputElement>(null);
-  const bodyRef = useRef<HTMLTextAreaElement>(null);
   const ids = { name: useId(), layout: useId(), gate: useId(), free: useId(), optin: useId(), hf: useId(), bf: useId() };
   useEffect(() => { if (q.data && (!p || p.id !== q.data.id)) { setP(q.data); dirty.current = false; } }, [q.data, p]);
   useEffect(() => {
@@ -92,14 +92,6 @@ export function GuideBuilderPage() {
     });
     if (ref.current) ref.current.value = '';
   };
-  // Lists are written as plain lines: the page is drawn from text, so a bullet is a real character.
-  const prefix = (mark: (k: number) => string) => {
-    const el = bodyRef.current; if (!el) return;
-    const start = page.body.lastIndexOf('\n', el.selectionStart - 1) + 1, end = el.selectionEnd;
-    const lines = page.body.slice(start, Math.max(end, start)).split('\n');
-    const out = lines.map((l, k) => (l.trim() ? `${mark(k)}${l.replace(/^(•|\d+\.)\s+/, '')}` : l)).join('\n');
-    setPage({ body: (page.body.slice(0, start) + out + page.body.slice(Math.max(end, start))).slice(0, 700) });
-  };
   const url = `${origin}/p/${p.slug}`;
   const publish = () => void act.run('pub', async () => {
     await flush();
@@ -118,7 +110,6 @@ export function GuideBuilderPage() {
       <input ref={imgRef} type="file" className="sr-only" tabIndex={-1} aria-hidden="true" accept="image/jpeg,image/png,image/webp" onChange={(e) => upload('image', e.target.files, imgRef)} />
       <input ref={docRef} type="file" className="sr-only" tabIndex={-1} aria-hidden="true" accept=".pdf,.docx,.txt,.jpg,.jpeg,.png" onChange={(e) => upload('document', e.target.files, docRef)} />
       <header className="page-header">
-        <p className="crumbs"><Link to="/leads">Lead capture</Link> / <Link to="/leads?tab=guides">Guides</Link></p>
         <div className="page-header-row qz-header">
           <h1>Guide builder</h1>
           <span className="qz-name"><label htmlFor={ids.name} className="sr-only">Guide name</label><input id={ids.name} type="text" maxLength={120} value={p.title} onChange={(e) => { dirty.current = true; setP({ ...p, title: e.target.value }); }} /><Icon name="drafts" size={18} /></span>
@@ -164,12 +155,9 @@ export function GuideBuilderPage() {
               <div className="card-title-row"><h2>{page.title || 'Untitled page'}</h2><span className="pill pill-l">Page {n + 1}</span></div>
               <Field label="Page title">{(i) => <input id={i} type="text" maxLength={80} value={page.title} onChange={(e) => setPage({ title: e.target.value })} />}</Field>
               <div className="field">
-                <label htmlFor={`body-${page.id}`}>Body text</label>
-                <div className="gd-editor">
-                  <div className="gd-tools" role="toolbar" aria-label="Lists"><button type="button" className="icon-btn" aria-label="Bulleted list" title="Bulleted list" onClick={() => prefix(() => '• ')}><Icon name="history" size={20} /></button><button type="button" className="icon-btn" aria-label="Numbered list" title="Numbered list" onClick={() => prefix((k) => `${k + 1}. `)}><span className="gd-num">1.</span></button></div>
-                  <textarea id={`body-${page.id}`} ref={bodyRef} rows={7} maxLength={700} value={page.body} onChange={(e) => setPage({ body: e.target.value })} />
-                </div>
-                <p className={`hint ${page.body.length > 620 ? 'due-hot' : ''}`}>{page.body.length} / 700 · a page holds about this much at a readable size</p>
+                <span className="field-label" id={`body-label-${page.id}`}>Body text</span>
+                <RichText key={page.id} id={`body-${page.id}`} label="Body text" max={700} value={page.body} onChange={(body) => setPage({ body })} />
+                <p className={`hint ${plainLength(page.body) > 620 ? 'due-hot' : ''}`}>{plainLength(page.body)} / 700 · a page holds about this much at a readable size</p>
               </div>
               <div className="field"><label htmlFor={ids.layout}>Layout</label><select id={ids.layout} value={page.layout} onChange={(e) => setPage({ layout: e.target.value as GPage['layout'] })}>{Object.entries(LAYOUT).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
               <div><p className="form-label">Page image</p>

@@ -2,7 +2,9 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { closePools, one, withWorkspace } from '../db.js';
 import { getAutomations, updateTemplate } from '../modules/automations.js';
 import { listLeads } from '../modules/leads.js';
-import { createPage, getPage, loadPublicPage, publicQuizMatches, quizUsage, renderPublicPage, submitPublicLead, updatePage } from '../modules/pages.js';
+import { createPage, getPage, loadPublicPage, publicPhotoKey, publicQuizMatches, quizUsage, renderPublicPage, submitPublicLead, updatePage } from '../modules/pages.js';
+import { addPageImage } from '../modules/guides.js';
+import { photo } from './helpers.js';
 import { makeListing, makeWorkspace } from './helpers.js';
 
 afterAll(closePools);
@@ -77,5 +79,45 @@ describe('quiz maker', () => {
     expect(t.preview).toContain(`/p/${p.slug}`);
     await withWorkspace(w.ws, (db) => updateTemplate(db, w.ws, w.userId, t.id, { enabled: true }));
     expect((await withWorkspace(w.ws, (db) => one(db, `select enabled from auto_templates where kind = 'quiz'`))).enabled).toBe(true);
+  });
+
+  it('ends on the result most answers point at, with its own photo, and records it on the lead', async () => {
+    const w = await makeWorkspace();
+    await makeListing(w, { verify: true });
+    const quiz = await createPage(w.ws, w.userId, { kind: 'quiz', topic: 'What kind of buyer are you?' });
+    const pic = await addPageImage(w.ws, quiz.id, await photo(7)), coverPic = await addPageImage(w.ws, quiz.id, await photo(8));
+    const content = {
+      headline: 'What kind of buyer are you?', cover: 'custom', coverAssetId: coverPic.assetId,
+      questions: [
+        { id: 'stage', label: 'Have you bought before?', title: 'Stage', options: [{ label: 'Never', outcome: 'first' }, { label: 'Yes', outcome: 'moveup' }] },
+        { id: 'why', label: 'Why now?', title: 'Why', options: [{ label: 'Tired of renting', outcome: 'first' }, { label: 'Need more room', outcome: 'moveup' }, { label: 'Just looking' }] },
+      ],
+      outcomes: [
+        { id: 'first', name: 'First-time buyer', headline: 'You are ready for your first home', body: 'Here is how the first purchase works.', imageAssetId: pic.assetId, showListings: false },
+        { id: 'moveup', name: 'Move-up buyer', headline: 'Time for more room', showListings: true },
+      ],
+    };
+    await expect(publish(w, quiz.id, { ...content, questions: [{ ...content.questions[0], options: [{ label: 'Never', outcome: 'gone' }, { label: 'Yes' }] }] })).rejects.toThrow();
+    const page = await publish(w, quiz.id, content);
+    const html = renderPublicPage((await loadPublicPage(page.slug, false))!, 'https://x.test');
+    expect(html).toContain(`/p/${page.slug}/photo/${coverPic.assetId}`);
+    expect(html).toContain('You are ready for your first home');
+    // Uploaded photos are public only through a published page that uses them.
+    expect(await publicPhotoKey(page.slug, pic.assetId)).toBeTruthy();
+    const other = await makeWorkspace();
+    const theirs = await publish(other, (await createPage(other.ws, other.userId, { kind: 'quiz' })).id);
+    expect(await publicPhotoKey(theirs.slug, pic.assetId)).toBeNull();
+
+    const first = await submitPublicLead(page.slug, { name: 'Sam', instagram: 'sam.buys', consent: true, answers: { stage: 'Never', why: 'Tired of renting' } });
+    expect(first.matches).toEqual([]); // this result does not show listings
+    const up = await submitPublicLead(page.slug, { name: 'Ana', instagram: 'ana.moves', consent: true, answers: { stage: 'Yes', why: 'Need more room' } });
+    expect(up.matches!.length).toBe(1);
+    // A tie goes to the result listed first; no pointed answers means the standard result.
+    await submitPublicLead(page.slug, { name: 'Tie', instagram: 'tie.tie', consent: true, answers: { stage: 'Yes', why: 'Tired of renting' } });
+    const leads = (await withWorkspace(w.ws, (db) => listLeads(db))).leads;
+    const got = Object.fromEntries(leads.map((l: any) => [l.name, l.answers.Result]));
+    expect(got).toEqual({ Sam: 'First-time buyer', Ana: 'Move-up buyer', Tie: 'First-time buyer' });
+    await withWorkspace(w.ws, (db) => updatePage(db, w.ws, w.userId, quiz.id, { published: false }));
+    expect(await publicPhotoKey(page.slug, pic.assetId)).toBeNull();
   });
 });

@@ -4,12 +4,14 @@ import { api, getWorkspaceId } from '../api';
 import { useAction, useAnnounce, useQuery } from '../hooks';
 import { ErrorNote, Field, Icon, PageState, initials } from '../ui';
 
-interface Option { label: string; goto?: string; priceMin?: number; priceMax?: number; bedsMin?: number }
+interface Option { label: string; goto?: string; outcome?: string; priceMin?: number; priceMax?: number; bedsMin?: number }
+interface Result { imageAssetId?: string | null; headline: string; body: string; showListings: boolean; ctaLabel: string; ctaUrl: string }
+interface Outcome extends Result { id: string; name: string }
 interface Question { id: string; label: string; title: string; type: 'single' | 'multi'; required: boolean; options: Option[] }
 interface Content {
   headline: string; intro: string; cta: string; optIn: boolean; questions: Question[];
   capture: { placement: 'before' | 'after'; email: boolean; phone: boolean; instagram: boolean };
-  result: { headline: string; body: string; showListings: boolean; ctaLabel: string; ctaUrl: string };
+  result: Result; outcomes: Outcome[]; cover: 'auto' | 'none' | 'custom'; coverAssetId?: string | null;
   [k: string]: unknown;
 }
 interface Quiz { id: string; slug: string; kind: string; title: string; published: boolean; views: number; content: Content; cover: string | null; agent: string; tagline: string; handle: string | null }
@@ -17,15 +19,42 @@ type Step = 'welcome' | 'capture' | 'result' | string;
 const FILTER = (q: Question) => (q.options.some((o) => o.priceMin !== undefined || o.priceMax !== undefined) ? 'price' : q.options.some((o) => o.bedsMin !== undefined) ? 'beds' : 'none');
 const num = (s: string) => (s.trim() === '' ? undefined : Number(s.replace(/[^0-9.]/g, '')) || 0);
 
+const img = (assetId: string) => `/api/assets/${assetId}/image?ws=${getWorkspaceId()}`;
+
+/** Choose, replace or remove one photo. The file is stored first; the page then points at it. */
+function PhotoField({ pageId, label, hint, assetId, onChange }: { pageId: string; label: string; hint: string; assetId: string | null | undefined; onChange: (assetId: string | null) => void }) {
+  const act = useAction();
+  const input = useRef<HTMLInputElement>(null);
+  const id = useId();
+  const pick = (file: File | undefined) => { if (!file) return; void act.run('up', async () => { const fd = new FormData(); fd.append('image', file, file.name); const r = await api<{ assetId: string }>(`/api/pages/${pageId}/image`, { method: 'POST', form: fd }); onChange(r.assetId); if (input.current) input.current.value = ''; }); };
+  return (
+    <div className="qz-photo">
+      <span className="qz-photo-thumb">{assetId ? <img src={img(assetId)} alt="" /> : <Icon name="review" size={22} />}</span>
+      <div className="qz-photo-main">
+        <label htmlFor={id} className="field-label">{label}</label>
+        <p className="muted small">{hint}</p>
+        <div className="row wrap">
+          <input id={id} ref={input} type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(e) => pick(e.target.files?.[0])} />
+          <button type="button" className="btn btn-small" disabled={!!act.busy} onClick={() => input.current?.click()}>{act.busy ? 'Uploading…' : assetId ? 'Replace photo' : 'Upload a photo'}</button>
+          {assetId && <button type="button" className="btn btn-quiet btn-small" disabled={!!act.busy} onClick={() => onChange(null)}>Remove</button>}
+        </div>
+        <ErrorNote error={act.error} />
+      </div>
+    </div>
+  );
+}
+
 /** What a visitor sees for the step being edited. It follows the editor as you type. */
-function Preview({ q, step }: { q: Quiz; step: Step }) {
+function Preview({ q, step, outcomeId }: { q: Quiz; step: Step; outcomeId: string | null }) {
   const c = q.content;
+  const cover = c.cover === 'none' ? null : c.cover === 'custom' && c.coverAssetId ? img(c.coverAssetId) : q.cover;
+  const r: Result = c.outcomes.find((o) => o.id === outcomeId) ?? c.result;
   const n = c.questions.findIndex((x) => x.id === step);
   const question = n >= 0 ? c.questions[n] : null;
   return (
     <div className="qz-phone">
       <div className="qz-who"><span className="avatar">{initials(q.agent || q.title)}</span><span><strong>{q.agent || q.title}</strong>{q.tagline && <span className="muted small">{q.tagline}</span>}</span></div>
-      {q.cover && <img className="qz-cover" src={q.cover} alt="" />}
+      {cover && <img className="qz-cover" src={cover} alt="" />}
       <div className="qz-body">
         {step === 'welcome' && <><h3 className="qz-h">{c.headline || q.title}</h3>{c.intro && <p className="muted">{c.intro}</p>}<span className="qz-go">{c.cta || 'Start'}</span><p className="muted small">{c.questions.length} {c.questions.length === 1 ? 'question' : 'questions'} · About 1 minute</p></>}
         {question && (
@@ -51,10 +80,11 @@ function Preview({ q, step }: { q: Quiz; step: Step }) {
         )}
         {step === 'result' && (
           <>
-            <h3 className="qz-h">{c.result.headline || 'Homes that may fit'}</h3>
-            {c.result.body && <p className="muted">{c.result.body}</p>}
-            {c.result.showListings && <p className="qz-card"><span className="qz-thumb" />Your confirmed listings that fit the answers</p>}
-            {c.result.ctaLabel && c.result.ctaUrl && <span className="qz-go">{c.result.ctaLabel}</span>}
+            {r.imageAssetId && <img className="qz-rimg" src={img(r.imageAssetId)} alt="" />}
+            <h3 className="qz-h">{r.headline || 'Homes that may fit'}</h3>
+            {r.body && <p className="muted">{r.body}</p>}
+            {r.showListings && <p className="qz-card"><span className="qz-thumb" />Your confirmed listings that fit the answers</p>}
+            {r.ctaLabel && r.ctaUrl && <span className="qz-go">{r.ctaLabel}</span>}
           </>
         )}
       </div>
@@ -72,6 +102,7 @@ export function QuizBuilderPage() {
   const [state, setState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [error, setError] = useState<unknown>(null);
   const [routing, setRouting] = useState(false);
+  const [outcomeId, setOutcomeId] = useState<string | null>(null);
   const dirty = useRef(false);
   const act = useAction();
   const announce = useAnnounce();
@@ -107,6 +138,14 @@ export function QuizBuilderPage() {
   const publish = () => void act.run('pub', async () => { await flush(); const r = await api<Quiz>(`/api/pages/${p.id}`, { method: 'PATCH', body: { published: !p.published } }); setP({ ...p, published: r.published }); announce(r.published ? 'Your quiz is live.' : 'Your quiz is no longer public.'); });
   const preview = () => void act.run('prev', async () => { await flush(); window.open(`/api/pages/${p.id}/preview?ws=${getWorkspaceId()}`, '_blank', 'noopener'); });
   const remove = () => { if (window.confirm(`Delete the quiz "${p.title}"? Its link stops working. Leads it collected are kept.`)) void act.run('del', async () => { await api(`/api/pages/${p.id}`, { method: 'DELETE' }); navigate('/leads?tab=quizzes'); }); };
+  // Results: the default one, plus any the agent adds. `cur` is the one being edited.
+  const cur: Result = c.outcomes.find((o) => o.id === outcomeId) ?? c.result;
+  const curOutcome = c.outcomes.find((o) => o.id === outcomeId) ?? null;
+  const setR = (patch: Partial<Outcome>) => (curOutcome ? edit({ outcomes: c.outcomes.map((o) => (o.id === curOutcome.id ? { ...o, ...patch } : o)) }) : edit({ result: { ...c.result, ...patch } }));
+  const addOutcome = () => { const oid = `r${Date.now().toString(36)}`; edit({ outcomes: [...c.outcomes, { id: oid, name: `Result ${c.outcomes.length + 1}`, headline: 'Your result', body: '', showListings: true, ctaLabel: c.result.ctaLabel, ctaUrl: c.result.ctaUrl, imageAssetId: null }] }); setOutcomeId(oid); };
+  const delOutcome = () => { if (!curOutcome || !window.confirm(`Delete the result "${curOutcome.name}"? Answers that point at it will go to the standard result.`)) return;
+    edit({ outcomes: c.outcomes.filter((o) => o.id !== curOutcome.id), questions: c.questions.map((x) => ({ ...x, options: x.options.map((o) => (o.outcome === curOutcome.id ? { ...o, outcome: undefined } : o)) })) }); setOutcomeId(null); };
+  const pointing = (oid: string) => c.questions.reduce((sum, x) => sum + x.options.filter((o) => o.outcome === oid).length, 0);
   const filter = question ? FILTER(question) : 'none';
   const later = question ? c.questions.slice(n + 1) : [];
   const fields = [c.capture.instagram && 'Instagram handle', c.capture.email && 'email', c.capture.phone && 'phone'].filter(Boolean).join(', ');
@@ -114,7 +153,6 @@ export function QuizBuilderPage() {
   return (
     <div className="page page-xl">
       <header className="page-header">
-        <p className="crumbs"><Link to="/leads">Lead capture</Link> / <Link to="/leads?tab=quizzes">Quizzes</Link></p>
         <div className="page-header-row qz-header">
           <h1>Quiz builder</h1>
           <span className="qz-name"><label htmlFor={ids.name} className="sr-only">Quiz name</label><input id={ids.name} type="text" maxLength={120} value={p.title} onChange={(e) => { dirty.current = true; setP({ ...p, title: e.target.value }); }} /><Icon name="drafts" size={18} /></span>
@@ -146,7 +184,7 @@ export function QuizBuilderPage() {
               </li>
             ))}
             <li className="qz-sep"><button type="button" className={`qz-step ${step === 'capture' ? 'is-on' : ''}`} onClick={() => setStep('capture')}><Icon name="capture" size={22} />Lead capture</button></li>
-            <li><button type="button" className={`qz-step ${step === 'result' ? 'is-on' : ''}`} onClick={() => setStep('result')}><Icon name="doc" size={22} />Result page</button></li>
+            <li><button type="button" className={`qz-step ${step === 'result' ? 'is-on' : ''}`} onClick={() => setStep('result')}><Icon name="doc" size={22} />Results{c.outcomes.length ? ` (${c.outcomes.length + 1})` : ''}</button></li>
           </ul>
           <button type="button" className="btn btn-block" disabled={c.questions.length >= 12} onClick={addQ}><Icon name="plus" size={18} />Add question</button>
           <p className="muted small qz-count">{c.questions.length} {c.questions.length === 1 ? 'question' : 'questions'} · About {Math.max(1, Math.round(c.questions.length / 4))} minute{c.questions.length > 6 ? 's' : ''}</p>
@@ -159,6 +197,15 @@ export function QuizBuilderPage() {
               <Field label="Headline">{(i) => <input id={i} type="text" maxLength={120} value={c.headline} onChange={(e) => edit({ headline: e.target.value })} />}</Field>
               <Field label="Introduction">{(i) => <textarea id={i} rows={3} maxLength={600} value={c.intro} onChange={(e) => edit({ intro: e.target.value })} />}</Field>
               <Field label="Button label">{(i) => <input id={i} type="text" maxLength={40} value={c.cta} onChange={(e) => edit({ cta: e.target.value })} />}</Field>
+              <hr className="rule" />
+              <h3>Photo at the top</h3>
+              <div className="segmented segmented-scroll" role="group" aria-label="Photo at the top of the quiz">
+                <button type="button" aria-pressed={c.cover === 'auto'} onClick={() => edit({ cover: 'auto' })}>Newest listing photo</button>
+                <button type="button" aria-pressed={c.cover === 'custom'} onClick={() => edit({ cover: 'custom' })}>My own photo</button>
+                <button type="button" aria-pressed={c.cover === 'none'} onClick={() => edit({ cover: 'none' })}>No photo</button>
+              </div>
+              {c.cover === 'auto' && <p className="muted small">{p.cover ? 'Uses the cover photo of your most recently confirmed listing, and changes when you confirm a new one.' : 'You have no confirmed listing with photos yet, so no photo shows.'}</p>}
+              {c.cover === 'custom' && <PhotoField pageId={p.id} label="Your photo" hint="Shown wide across the top. JPEG, PNG or WebP." assetId={c.coverAssetId} onChange={(a) => edit({ coverAssetId: a })} />}
             </>
           )}
           {question && (
@@ -197,6 +244,16 @@ export function QuizBuilderPage() {
                   </div>
                 )}
               </div>
+              {c.outcomes.length > 0 && (
+                <div className="stack">
+                  <h3>Which result each answer counts toward</h3>
+                  <p className="muted small">The result with the most answers is the one a visitor sees. Answers left on "No result" do not count.</p>
+                  {question.options.map((o, k) => (
+                    <div key={k} className="form-rows"><label htmlFor={`out-${k}`}>{o.label || `Answer ${k + 1}`}</label>
+                      <select id={`out-${k}`} value={o.outcome ?? ''} onChange={(e) => setOpt(k, { outcome: e.target.value || undefined })}><option value="">No result</option>{c.outcomes.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
+                  ))}
+                </div>
+              )}
               <hr className="rule" />
               <h3>Lead capture</h3>
               <dl className="kv2"><div><dt>Placement</dt><dd>{c.capture.placement === 'before' ? 'Before results' : 'After results'}</dd></div><div><dt>Fields</dt><dd>First name, {fields}</dd></div><div><dt>Marketing opt-in</dt><dd>{c.optIn ? 'Optional' : 'Not shown'}</dd></div></dl>
@@ -224,22 +281,32 @@ export function QuizBuilderPage() {
           )}
           {step === 'result' && (
             <>
-              <h2>Result page</h2>
-              <Field label="Headline">{(i) => <input id={i} type="text" maxLength={120} value={c.result.headline} onChange={(e) => edit({ result: { ...c.result, headline: e.target.value } })} />}</Field>
-              <Field label="Message">{(i) => <textarea id={i} rows={3} maxLength={600} value={c.result.body} onChange={(e) => edit({ result: { ...c.result, body: e.target.value } })} />}</Field>
-              <label className="check"><input type="checkbox" checked={c.result.showListings} onChange={(e) => edit({ result: { ...c.result, showListings: e.target.checked } })} /> Show my confirmed listings that fit their answers</label>
+              <h2>Results</h2>
+              <p className="muted small">Everyone sees the standard result unless their answers point at another one. Add results for the different kinds of visitor you want to speak to, then set which answers count toward each under every question.</p>
+              <ul className="qz-results" aria-label="Results">
+                <li><button type="button" className={`qz-result ${!curOutcome ? 'is-on' : ''}`} aria-pressed={!curOutcome} onClick={() => setOutcomeId(null)}><strong>Standard result</strong><span className="muted small">{c.outcomes.length ? 'Shown when no other result wins' : 'Shown to everyone'}</span></button></li>
+                {c.outcomes.map((o) => <li key={o.id}><button type="button" className={`qz-result ${curOutcome?.id === o.id ? 'is-on' : ''}`} aria-pressed={curOutcome?.id === o.id} onClick={() => setOutcomeId(o.id)}><strong>{o.name || 'Result'}</strong><span className={`small ${pointing(o.id) ? 'muted' : 'qz-warn'}`}>{pointing(o.id) ? `${pointing(o.id)} ${pointing(o.id) === 1 ? 'answer points' : 'answers point'} here` : 'No answers point here yet'}</span></button></li>)}
+              </ul>
+              <div className="row"><button type="button" className="btn btn-small" disabled={c.outcomes.length >= 6} onClick={addOutcome}><Icon name="plus" size={16} />Add a result</button></div>
+              <hr className="rule" />
+              <div className="card-title-row"><h3>{curOutcome ? curOutcome.name || 'Result' : 'Standard result'}</h3>{curOutcome && <button type="button" className="btn btn-quiet btn-small" onClick={delOutcome}>Delete result</button>}</div>
+              {curOutcome && <Field label="Name" hint="For you only. It is saved on each lead so you know which result they got.">{(i, h) => <input id={i} aria-describedby={h} type="text" maxLength={60} value={curOutcome.name} onChange={(e) => setR({ name: e.target.value })} />}</Field>}
+              <Field label="Headline">{(i) => <input id={i} type="text" maxLength={120} value={cur.headline} onChange={(e) => setR({ headline: e.target.value })} />}</Field>
+              <Field label="Message">{(i) => <textarea id={i} rows={3} maxLength={600} value={cur.body} onChange={(e) => setR({ body: e.target.value })} />}</Field>
+              <PhotoField key={curOutcome?.id ?? 'standard'} pageId={p.id} label="Result photo (optional)" hint="Shown above the headline. JPEG, PNG or WebP." assetId={cur.imageAssetId} onChange={(a) => setR({ imageAssetId: a })} />
+              <label className="check"><input type="checkbox" checked={cur.showListings} onChange={(e) => setR({ showListings: e.target.checked })} /> Show my confirmed listings that fit their answers</label>
               <div className="lead-grid">
-                <Field label="Button label (optional)">{(i) => <input id={i} type="text" maxLength={40} placeholder="Message me on Instagram" value={c.result.ctaLabel} onChange={(e) => edit({ result: { ...c.result, ctaLabel: e.target.value } })} />}</Field>
-                <Field label="Button link">{(i) => <input id={i} type="url" maxLength={300} placeholder="https://" value={c.result.ctaUrl} onChange={(e) => edit({ result: { ...c.result, ctaUrl: e.target.value } })} />}</Field>
+                <Field label="Button label (optional)">{(i) => <input id={i} type="text" maxLength={40} placeholder="Message me on Instagram" value={cur.ctaLabel} onChange={(e) => setR({ ctaLabel: e.target.value })} />}</Field>
+                <Field label="Button link">{(i) => <input id={i} type="url" maxLength={300} placeholder="https://" value={cur.ctaUrl} onChange={(e) => setR({ ctaUrl: e.target.value })} />}</Field>
               </div>
-              {p.handle && !c.result.ctaUrl && <div className="row"><button type="button" className="btn btn-small" onClick={() => edit({ result: { ...c.result, ctaLabel: c.result.ctaLabel || 'Message me on Instagram', ctaUrl: `https://ig.me/m/${p.handle}` } })}><Icon name="instagram" size={16} />Link the button to my Instagram DMs</button></div>}
+              {p.handle && !cur.ctaUrl && <div className="row"><button type="button" className="btn btn-small" onClick={() => setR({ ctaLabel: cur.ctaLabel || 'Message me on Instagram', ctaUrl: `https://ig.me/m/${p.handle}` })}><Icon name="instagram" size={16} />Link the button to my Instagram messages</button></div>}
             </>
           )}
         </section>
 
         <section className="card qz-preview" aria-labelledby="pv-title">
           <h2 id="pv-title">Visitor preview</h2>
-          <Preview q={p} step={step} />
+          <Preview q={p} step={step} outcomeId={outcomeId} />
         </section>
       </div>
       <div className="row"><button type="button" className="btn btn-danger-quiet btn-small" disabled={!!act.busy} onClick={remove}>Delete this quiz</button></div>

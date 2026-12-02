@@ -14,7 +14,7 @@ import { W, H, FONTS, layoutBlock } from './design.js';
 
 const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 export const guidePage = z.object({
-  id: z.string().regex(/^[a-z0-9_-]{1,40}$/), title: z.string().trim().max(80).default(''), body: z.string().max(700).default(''),
+  id: z.string().regex(/^[a-z0-9_-]{1,40}$/), title: z.string().trim().max(80).default(''), body: z.string().max(1500).default(''),
   layout: z.enum(['cover', 'image_top', 'image_bottom', 'text']).default('image_top'),
   imageAssetId: z.string().uuid().nullish(), docId: z.string().uuid().nullish(), docLabel: z.string().trim().max(60).default(''),
 });
@@ -30,6 +30,49 @@ export type Guide = z.infer<typeof guideSchema>;
 
 const pid = () => `p${randomUUID().slice(0, 8)}`;
 /** The first pages of a new guide, made from its written sections. */
+/**
+ * Body text carries light formatting as plain marks, so it stays readable anywhere it is shown as text:
+ * **bold**, *italic*, __underline__, and lines that begin with "• " or "1. " for lists.
+ */
+type Run = { start: number; end: number; style: { weight?: number; italic?: boolean; underline?: boolean } };
+export function richToRuns(src: string): { text: string; runs: Run[] } {
+  let text = '', bold = false, italic = false, underline = false;
+  const marks: (Run['style'] | null)[] = [];
+  for (let i = 0; i < src.length; i++) {
+    if (src.startsWith('**', i)) { bold = !bold; i++; continue; }
+    if (src.startsWith('__', i)) { underline = !underline; i++; continue; }
+    if (src[i] === '*') { italic = !italic; continue; }
+    text += src[i];
+    marks.push(bold || italic || underline ? { ...(bold ? { weight: 700 } : {}), ...(italic ? { italic: true } : {}), ...(underline ? { underline: true } : {}) } : null);
+  }
+  const runs: Run[] = [];
+  for (let start = 0; start < marks.length;) {
+    let end = start + 1;
+    const key = JSON.stringify(marks[start]);
+    while (end < marks.length && JSON.stringify(marks[end]) === key) end++;
+    if (marks[start]) runs.push({ start, end, style: marks[start]! });
+    start = end;
+  }
+  return { text, runs };
+}
+const escHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+/** The same text as HTML for the readable version of a page. Everything is escaped before any tag is added. */
+export function richToHtml(src: string): string {
+  const inline = (line: string) => escHtml(line).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/__(.+?)__/g, '<u>$1</u>').replace(/\*(.+?)\*/g, '<em>$1</em>').replace(/\*\*|__|\*/g, '');
+  const out: string[] = [];
+  let para: string[] = [], list: { tag: 'ul' | 'ol'; items: string[] } | null = null;
+  const flush = () => { if (para.length) out.push(`<p>${para.join('<br>')}</p>`); para = []; if (list) out.push(`<${list.tag}>${list.items.map((x) => `<li>${x}</li>`).join('')}</${list.tag}>`); list = null; };
+  for (const line of src.split('\n')) {
+    const b = line.match(/^\s*[•\-]\s+(.*)$/), n = line.match(/^\s*\d+[.)]\s+(.*)$/);
+    const tag = b ? 'ul' : n ? 'ol' : null;
+    if (tag) { if (para.length || (list && list.tag !== tag)) flush(); list ??= { tag, items: [] }; list.items.push(inline((b ?? n)![1])); }
+    else if (!line.trim()) flush();
+    else { if (list) flush(); para.push(inline(line)); }
+  }
+  flush();
+  return out.join('');
+}
+
 export function pagesFromSections(title: string, intro: string, sections: { heading: string; body: string }[]): GuidePage[] {
   return [{ id: pid(), title, body: intro, layout: 'cover', docLabel: '' }, ...sections.map((s) => ({ id: pid(), title: s.heading.slice(0, 80), body: s.body.slice(0, 700), layout: 'text' as const, docLabel: '' }))];
 }
@@ -64,7 +107,7 @@ function formePage(g: Guide, p: GuidePage, index: number, total: number, ctx: { 
     block.push(text('kicker', kicker, 26, b.bodyFont, 700, 22, { letterSpacing: 6, color: b.accent }));
     const big = (p.title || ctx.guideTitle).length <= 34;
     block.push(text('title', p.title || ctx.guideTitle, big ? 96 : 78, b.headingFont, 700, 26, { lineHeight: 1.04 }));
-    if (p.body) block.push(text('body', p.body.slice(0, 260), 34, b.bodyFont, 400, 34, { lineHeight: 1.4, opacity: 0.86 }));
+    if (p.body) block.push(text('body', richToRuns(p.body).text.slice(0, 260), 34, b.bodyFont, 400, 34, { lineHeight: 1.4, opacity: 0.86 }));
     // The agent's name follows the text in the same column, so it can never sit on top of it.
     if (ctx.agent) block.push(text('agent', ctx.agent, 30, b.bodyFont, 700, 0));
     block.forEach((x, i) => { x.ros.stack = i; });
@@ -78,11 +121,12 @@ function formePage(g: Guide, p: GuidePage, index: number, total: number, ctx: { 
   els.push({ id: id(), type: 'text', label: 'Guide name', x: M, y: M - 8, w: width, h: 34, text: kicker, size: 24, font: b.bodyFont, weight: 700, color: b.ink, align: 'left', letterSpacing: 6, ros: { role: 'kicker' } });
   els.push({ id: id(), type: 'shape', kind: 'Rectangle', label: 'Rule', x: M, y: M + 44, w: width, h: 3, color: b.accent, ros: { role: 'rule' } });
   // Type is as large as the page allows: a page without an image has room for bigger text.
-  const long = p.body.length > (hasImage ? 360 : 520);
+  const rich = richToRuns(p.body);
+  const long = rich.text.length > (hasImage ? 360 : 520);
   const bodySize = hasImage ? (long ? 30 : 36) : long ? 36 : 42;
   const imgH = long ? 400 : 500;
   const title = text('title', p.title || 'Untitled page', hasImage ? 76 : 84, b.headingFont, 700, 30, { lineHeight: 1.06 });
-  const body = p.body ? text('body', p.body, bodySize, b.bodyFont, 400, 30, { lineHeight: 1.42 }) : null;
+  const body = rich.text.trim() ? text('body', rich.text, bodySize, b.bodyFont, 400, 30, { lineHeight: 1.42, ...(rich.runs.length ? { runs: rich.runs } : {}) }) : null;
   block.push(title);
   if (hasImage && p.layout === 'image_top') block.push(image(imgH));
   if (body) block.push(body);
@@ -156,12 +200,14 @@ export async function publishGuide(ws: string, userId: string, pageId: string) {
 }
 
 /** Stores an image the agent uploaded for a guide page. */
-export async function addGuideImage(ws: string, pageId: string, upload: Buffer) {
+export const addGuideImage = (ws: string, pageId: string, upload: Buffer) => addPageImage(ws, pageId, upload, 'guide');
+/** Stores an image the agent uploaded for one of their pages (a guide page, a quiz cover, a result photo). */
+export async function addPageImage(ws: string, pageId: string, upload: Buffer, kind?: string) {
   let n: Awaited<ReturnType<typeof normalizePhoto>>;
   try { n = await normalizePhoto(upload); } catch (e) { throw new HttpError(422, (e as Error).message); }
   const hash = sha256(n.body);
   return withWorkspace(ws, async (db) => {
-    if (!(await one(db, `select 1 from pages where id = $1 and kind = 'guide'`, [pageId]))) throw new HttpError(404, 'Guide not found.');
+    if (!(await one(db, `select 1 from pages where id = $1 and ($2::text is null or kind = $2)`, [pageId, kind ?? null]))) throw new HttpError(404, kind === 'guide' ? 'Guide not found.' : 'Page not found.');
     const have = await one(db, `select id from assets where kind = 'photo' and content_hash = $1 and listing_id is null`, [hash]);
     if (have) return { assetId: have.id as string };
     const key = `guides/${ws}/img-${hash.slice(0, 24)}.jpg`;
@@ -200,13 +246,13 @@ export function renderGuidePublic(d: { page: { id: string; slug: string; title: 
   const img = opts.img ?? ((i: number) => `${base}/g/${i}`);
   const sheet = (p: (typeof pages)[number], i: number, locked: boolean) => {
     const drawn = live?.[i]?.key && !locked;
-    const text = `<div class="txt${drawn ? ' sr' : ''}"><p class="k">${esc((b.kicker || d.page.title).toUpperCase())}</p><h2>${esc(p.title)}</h2>${p.body.split(/\n{2,}/).map((x) => `<p>${esc(x).replace(/\n/g, '<br>')}</p>`).join('')}</div>`;
+    const text = `<div class="txt${drawn ? ' sr' : ''}"><p class="k">${esc((b.kicker || d.page.title).toUpperCase())}</p><h2>${esc(p.title)}</h2>${richToHtml(p.body)}</div>`;
     const doc = p.docId && !locked && !opts.preview ? `<a class="doc" href="${base}/doc/${esc(p.docId)}" data-gated="${i >= free ? 1 : 0}">${esc(p.docLabel || p.docName || 'Download the document')}<span>Download</span></a>` : '';
     return `<section class="sheet" data-i="${i}">${drawn ? `<img src="${img(i)}" alt="" width="1080" height="1350" ${i ? 'loading="lazy"' : ''} data-gated="${i >= free ? 1 : 0}">` : ''}${text}${doc}</section>`;
   };
   const shown = gate === 'gated' ? pages.slice(0, free) : pages;
   const rest = gate === 'gated' ? pages.slice(free) : [];
-  const cfg = JSON.stringify({ slug: d.page.slug, preview: Boolean(opts.preview), rest: rest.map((p, k) => ({ i: free + k, title: p.title, body: p.body, drawn: Boolean(live?.[free + k]?.key), docId: p.docId, docLabel: p.docLabel || p.docName || 'Download the document', kicker: (b.kicker || d.page.title).toUpperCase() })) }).replace(/</g, '\\u003c').replace(/[\u2028\u2029]/g, '');
+  const cfg = JSON.stringify({ slug: d.page.slug, preview: Boolean(opts.preview), rest: rest.map((p, k) => ({ i: free + k, title: p.title, html: richToHtml(p.body), drawn: Boolean(live?.[free + k]?.key), docId: p.docId, docLabel: p.docLabel || p.docName || 'Download the document', kicker: (b.kicker || d.page.title).toUpperCase() })) }).replace(/</g, '\\u003c').replace(/[\u2028\u2029]/g, '');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(d.page.title)}${agent ? ` · ${esc(agent)}` : ''}</title><meta name="description" content="${esc(d.content.intro || pages[0]?.body || '')}"><meta property="og:title" content="${esc(d.page.title)}">${live?.[0]?.key && !opts.preview ? `<meta property="og:image" content="${esc(config.publicBaseUrl)}${img(0)}">` : ''}
 <style>
 :root{--a:${b.accent};--ink:${b.ink};--paper:${b.paper};--muted:#66645f;--line:#dcd8cf}
@@ -242,7 +288,7 @@ ${d.content.optIn ? '<label class="consent"><input type="checkbox" name="optIn">
 if(location.hash==='#print')window.addEventListener('load',function(){setTimeout(function(){window.print()},500)});
 function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!==undefined)e.textContent=x;return e}
 function reveal(token){more.style.display='grid';more.style.gap='18px';C.rest.forEach(function(p){var s=el('section','sheet');if(p.drawn){var i=el('img');i.src='/p/'+C.slug+'/g/'+p.i+'?t='+encodeURIComponent(token);i.alt='';i.width=1080;i.height=1350;s.appendChild(i)}
-var t=el('div','txt'+(p.drawn?' sr':''));t.appendChild(el('p','k',p.kicker));t.appendChild(el('h2','',p.title));String(p.body).split(/\\n{2,}/).forEach(function(x){t.appendChild(el('p','',x))});s.appendChild(t);
+var t=el('div','txt'+(p.drawn?' sr':''));t.appendChild(el('p','k',p.kicker));t.appendChild(el('h2','',p.title));var bd=el('div');bd.innerHTML=p.html;t.appendChild(bd);s.appendChild(t);
 if(p.docId){var a=el('a','doc',p.docLabel);a.href='/p/'+C.slug+'/doc/'+p.docId+'?t='+encodeURIComponent(token);a.appendChild(el('span','','Download'));s.appendChild(a)}more.appendChild(s)});
 var done=el('p','muted','Thank you! The rest of the guide is below.');done.setAttribute('role','status');done.style.textAlign='center';f.replaceWith(done);more.firstChild&&more.firstChild.scrollIntoView({behavior:'smooth'})}
 if(!f)return;var err=document.getElementById('err');

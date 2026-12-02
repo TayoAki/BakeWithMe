@@ -22,7 +22,7 @@ const tokens = (s: string) => s.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split
 
 const PAGES: Record<string, { to: string; label: string }> = {
   today: { to: '/today', label: 'Today' }, listings: { to: '/listings', label: 'Listings' }, profile: { to: '/profile', label: 'Profile' },
-  grid: { to: '/profile', label: 'Profile' }, calendar: { to: '/profile?view=calendar', label: 'Calendar' }, settings: { to: '/settings', label: 'Settings' },
+  grid: { to: '/profile', label: 'Profile' }, calendar: { to: '/content?tab=calendar', label: 'Calendar' }, settings: { to: '/settings', label: 'Settings' },
   notifications: { to: '/notifications', label: 'Notifications' }, usage: { to: '/settings#usage', label: 'Usage' }, runs: { to: '/runs', label: 'Runs' },
   inbox: { to: '/inbox', label: 'Inbox' }, messages: { to: '/inbox', label: 'Inbox' }, leads: { to: '/leads?tab=leads', label: 'Leads' }, pages: { to: '/leads', label: 'Lead capture pages' },
   drafts: { to: '/drafts', label: 'Reply drafts' }, content: { to: '/content', label: 'Content' }, series: { to: '/content?tab=recurring', label: 'Recurring content' }, recurring: { to: '/content?tab=recurring', label: 'Recurring content' },
