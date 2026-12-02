@@ -31,7 +31,7 @@ export async function dailyPlan(db: Db, zone: string) {
   const items: Omit<PlanItem, 'done' | 'minutes' | 'action'>[] = [];
   const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
   for (const r of await many(db, `select r.id, r.status, r.next_action, l.title from workflow_runs r join listings l on l.id = r.listing_id
-      where r.definition = 'listing_launch' and r.status in ('needs_attention','needs_review','needs_input') order by r.updated_at`)) {
+      where r.definition in ('listing_launch','own_media') and r.status in ('needs_attention','needs_review','needs_input') order by r.updated_at`)) {
     if (r.status === 'needs_attention') items.push({ key: `run:${r.id}:fix`, kind: 'fix', title: `Fix the launch for ${r.title}`, detail: r.next_action ?? 'A step failed or a post did not publish.', link: `/runs/${r.id}`, priority: 0 });
     else if (r.status === 'needs_review') items.push({ key: `run:${r.id}:review`, kind: 'review', title: `Review the posts for ${r.title}`, detail: 'Approve once and they publish on schedule.', link: `/runs/${r.id}/review`, priority: 1 });
     else items.push({ key: `run:${r.id}:input`, kind: 'confirm', title: `Confirm the facts for ${r.title}`, detail: r.next_action ?? 'Drafting starts once the listing is confirmed.', link: `/runs/${r.id}`, priority: 2 });

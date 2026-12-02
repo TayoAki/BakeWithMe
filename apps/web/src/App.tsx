@@ -14,6 +14,7 @@ import { api, ApiError, errorText, setWorkspaceId, type Me } from './api';
 import { Announcer, EventStream, SessionContext } from './hooks';
 import { Shell } from './Shell';
 import { Login, Signup } from './pages/Auth';
+import { Landing } from './Landing';
 import { Welcome } from './pages/Welcome';
 import { ListingsPage } from './pages/Listings';
 import { ListingDetailPage } from './pages/ListingDetail';
@@ -84,6 +85,7 @@ export function App() {
         <Routes>
           <Route path="/login" element={<Login onDone={reload} />} />
           <Route path="/signup" element={<Signup onDone={reload} />} />
+          <Route path="/" element={pendingInvite() ? <Navigate to="/login" replace /> : <Landing />} />
           <Route path="*" element={<Navigate to="/login" replace />} />
         </Routes>
       </Announcer>

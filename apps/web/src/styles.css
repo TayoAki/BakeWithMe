@@ -1647,3 +1647,8 @@ table.rows tbody tr.is-bar th:first-child { border-left: 4px solid #b9661c; bord
 .gd-rich ul { list-style: disc; }
 .gd-rich ol { list-style: decimal; }
 .gd-tool { font-size: 17px; min-width: 36px; }
+
+/* ---------- my media ---------- */
+@container main (min-width: 900px) { .split-media { grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr); } }
+.plain-steps { margin: 0; padding-left: 22px; display: grid; gap: 12px; color: var(--muted); }
+.plain-steps strong { color: var(--text); }

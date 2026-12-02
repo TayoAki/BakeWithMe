@@ -31,6 +31,6 @@ export const toLocal = (utc: Date | string, zone: string) =>
 export function proposeSlots(zone: string, now = new Date()): string[] {
   const base = DateTime.fromJSDate(now, { zone }).startOf('day');
   // Slots 1 to 3 are the launch posts on consecutive days; 4 is the Story on launch day; 5 is the Reel.
-  const times = [[9, 0, 1], [12, 30, 2], [18, 0, 3], [9, 30, 1], [17, 0, 2]];
+  const times = [[9, 0, 1], [12, 30, 2], [18, 0, 3], [9, 30, 1], [17, 0, 2], [11, 0, 4], [11, 0, 5], [11, 0, 6], [11, 0, 7]];
   return times.map(([h, m, d]) => base.plus({ days: d }).set({ hour: h, minute: m }).toFormat("yyyy-MM-dd'T'HH:mm"));
 }

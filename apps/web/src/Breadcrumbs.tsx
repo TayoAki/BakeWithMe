@@ -10,7 +10,7 @@ const TOP: Record<string, string> = {
 };
 const CLIENTS: Record<string, string> = { nurture: 'CRM nurture', 'post-close': 'Post-close follow-up', showings: 'Buyer showings', transactions: 'Contract to close', packs: 'Seller packs', team: 'Team & roles' };
 const TABS: Record<string, Record<string, string>> = {
-  content: { performance: 'Performance', recurring: 'Recurring', calendar: 'Calendar' }, leads: { leads: 'Leads', quizzes: 'Quizzes', guides: 'Guides' },
+  content: { performance: 'Performance', recurring: 'Recurring', calendar: 'Calendar', media: 'My media' }, leads: { leads: 'Leads', quizzes: 'Quizzes', guides: 'Guides' },
 };
 const isId = (s?: string) => !!s && /^[0-9a-f-]{36}$/.test(s);
 

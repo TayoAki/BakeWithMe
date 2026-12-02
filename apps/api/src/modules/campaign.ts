@@ -11,7 +11,8 @@ import { invalidateSlot } from './delivery.js';
 import sharp from 'sharp';
 import { config } from '../config.js';
 import { FormeUnavailable, formeRenderEnabled, renderDesign, renderToken } from '../lib/formeRender.js';
-import { buildDesign, checkDesign, setRoleText } from './design.js';
+import { buildDesign, checkDesign, plainDesign, setRoleText } from './design.js';
+import { addPhoto } from './listings.js';
 import { activePreset } from './presets.js';
 
 /** Where the editor and the renderer fetch a listing photo from. Same origin, so the canvas can be exported. */
@@ -327,15 +328,69 @@ export async function addReel(ws: string, userId: string, campaignId: string, fi
   });
 }
 
-/** Removes the Reel from a campaign that has not published it. The launch posts and the Story cannot be removed. */
+const isVideo = (b: Buffer) => b.length >= 12 && b.subarray(4, 8).toString('latin1') === 'ftyp' && !/^(heic|heix|mif1|avif)/.test(b.subarray(8, 12).toString('latin1'));
+/**
+ * The agent's own media for a listing. Photos become a post of their own (one photo, or a carousel of up to ten) that
+ * can be opened on the design canvas; a video becomes the Reel. They join the listing's open launch, or start a
+ * review of their own when there is none.
+ */
+export async function addOwnMedia(ws: string, userId: string, listingId: string, files: { name: string; mime: string; body: Buffer }[], rightsConfirmed: boolean) {
+  if (!files.length) throw new HttpError(400, 'Choose a photo or a video to upload.');
+  if (!rightsConfirmed) throw new HttpError(422, 'Confirm that you have the right to post this.');
+  const video = files.find((f) => isVideo(f.body));
+  if (video && files.length > 1) throw new HttpError(422, 'Upload a video on its own. Photos can be uploaded together as a carousel.');
+  if (files.length > 10) throw new HttpError(422, 'A carousel can have at most 10 photos.');
+  const run = await withWorkspace(ws, async (db) => {
+    const l = await one(db, 'select id, title, status, current_revision_id from listings where id = $1 for update', [listingId]);
+    if (!l) throw new HttpError(404, 'Listing not found.');
+    if (l.status !== 'verified') throw new HttpError(409, 'Confirm the listing facts first, so captions can be checked against them.');
+    const open = await one(db, `select r.id, c.id as campaign_id from workflow_runs r join campaigns c on c.run_id = r.id
+      where r.listing_id = $1 and r.status in ('needs_review','scheduled','needs_attention') and c.listing_revision_id = $2 order by r.created_at desc limit 1`, [listingId, l.current_revision_id]);
+    if (open) return { runId: open.id as string, campaignId: open.campaign_id as string, title: l.title as string };
+    const n = await one(db, `select count(*)::int as n from workflow_runs where listing_id = $1 and definition = 'own_media'`, [listingId]);
+    const r = await one(db, `insert into workflow_runs(workspace_id, definition, trigger_key, listing_id, status, stage, next_action, created_by)
+      values ($1,'own_media',$2,$3,'needs_review','review','Review and schedule your post',$4) returning id`, [ws, `own:${listingId}:${n.n + 1}`, listingId, userId]);
+    const c = await one(db, 'insert into campaigns(workspace_id, run_id, listing_id, listing_revision_id, brief) values ($1,$2,$3,$4,$5) returning id', [ws, r.id, listingId, l.current_revision_id, { goal: 'Posts from your own media', source: 'upload' }]);
+    await audit(db, ws, { type: 'user', id: userId }, 'run.created', r.id, { listingId, own: true });
+    await emit(db, ws, 'run.updated', { runId: r.id, status: 'needs_review' }, { runId: r.id });
+    return { runId: r.id as string, campaignId: c.id as string, title: l.title as string };
+  });
+  if (video) { const reel = await addReel(ws, userId, run.campaignId, video, true); return { runId: run.runId, postId: reel.id, slot: 5, kind: 'reel' }; }
+  const assetIds: string[] = [];
+  for (const f of files) {
+    try { assetIds.push(await withWorkspace(ws, (db) => addPhoto(db, ws, listingId, f.body))); }
+    catch (e) { throw new HttpError(422, `${f.name || 'One file'} could not be read as a photo. Use JPEG, PNG or WebP.`); }
+  }
+  const unique = [...new Set(assetIds)];
+  const post = await withWorkspace(ws, async (db) => {
+    await db.query(`update assets set rights = 'agent_confirmed' where id = any($1)`, [unique]);
+    const taken = (await many(db, 'select slot from post_versions where campaign_id = $1 and is_current and slot >= 6', [run.campaignId])).map((r) => r.slot as number);
+    const slot = [6, 7, 8, 9].find((x) => !taken.includes(x));
+    if (!slot) throw new HttpError(409, 'This review already has four posts of your own. Schedule or remove one first.');
+    const facts = (await one(db, 'select rev.facts from campaigns c join listing_revisions rev on rev.id = c.listing_revision_id where c.id = $1', [run.campaignId])).facts as Facts;
+    const where = [facts.city, facts.state].filter(Boolean).join(', ');
+    const caption = `${facts.address}${where ? `, ${where}` : ''}.${facts.price ? ` Listed at $${facts.price.toLocaleString('en-US')}.` : ''} Message me for details or a private tour.`;
+    const doc = { template: unique.length > 1 ? 'carousel' : 'feature', slides: unique.map((a) => ({ photoAssetId: a, eyebrow: '', headline: '', sub: '', footer: '' })) };
+    const design = plainDesign(`${facts.address ?? 'Listing'} · your post`, unique, (a) => assetUrl(ws, a));
+    const p = await one(db, `insert into post_versions(workspace_id, campaign_id, slot, version, kind, caption, alt_text, doc, warnings, created_by, design)
+      values ($1,$2,$3,1,$4,$5,$6,$7,$8,$9,$10) returning id`, [ws, run.campaignId, slot, unique.length > 1 ? 'carousel' : 'photo', caption, `Photo of ${facts.address}.`, doc, validateCaption(caption, facts).warnings, userId, design]);
+    await audit(db, ws, { type: 'user', id: userId }, 'post.own_media_added', p.id, { photos: unique.length });
+    return { id: p.id as string, slot };
+  });
+  await renderPostVersion(ws, post.id, run.runId);
+  await withWorkspace(ws, async (db) => { const { refreshRunStatus } = await import('./runs.js'); await refreshRunStatus(db, ws, run.runId); });
+  return { runId: run.runId, postId: post.id, slot: post.slot, kind: unique.length > 1 ? 'carousel' : 'photo' };
+}
+
+/** Removes a Reel, or one of the agent's own posts, that has not been published. The drafted posts and the Story stay. */
 export async function removeReel(ws: string, userId: string, postVersionId: string) {
   return withWorkspace(ws, async (db) => {
     const p = await one(db, `select p.id, p.slot, p.kind, p.campaign_id, c.run_id from post_versions p join campaigns c on c.id = p.campaign_id where p.id = $1 and p.is_current for update of p`, [postVersionId]);
     if (!p) throw new HttpError(404, 'Post not found.');
-    if (p.kind !== 'reel') throw new HttpError(422, 'Only the Reel can be removed from a launch.');
+    if (p.kind !== 'reel' && p.slot < 6) throw new HttpError(422, 'Only the Reel and your own posts can be removed from a launch.');
     const live = await one(db, `select 1 from deliveries where post_version_id = $1 and status in ('confirmed','publishing','unknown')`, [p.id]);
     if (live) throw new HttpError(409, 'This Reel is already published or publishing.');
-    await invalidateSlot(db, ws, p.campaign_id, p.slot, 'The Reel was removed.');
+    await invalidateSlot(db, ws, p.campaign_id, p.slot, 'The post was removed.');
     await db.query('update post_versions set is_current = false where id = $1', [p.id]);
     await audit(db, ws, { type: 'user', id: userId }, 'post.reel_removed', p.id);
     await emit(db, ws, 'post.updated', { postVersionId: p.id }, { runId: p.run_id });

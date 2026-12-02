@@ -15,7 +15,7 @@ import { HttpError } from './lib/http.js';
 import { storage, verifyLocalMediaUrl } from './lib/storage.js';
 import { isZone, toLocal } from './lib/time.js';
 import { approveBatch, cancelDelivery, markPublished, releaseHeld, retryDelivery } from './modules/delivery.js';
-import { addReel, assetUrl, editPost, removeReel, saveDesign } from './modules/campaign.js';
+import { addOwnMedia, addReel, assetUrl, editPost, removeReel, saveDesign } from './modules/campaign.js';
 import { publishedContent, refreshWorkspaceStats } from './modules/stats.js';
 import { buildDesign } from './modules/design.js';
 import { activePreset, deletePreset, listPresets, presetFromReference, savePreset, setActivePreset } from './modules/presets.js';
@@ -355,7 +355,7 @@ export async function buildServer() {
   });
   app.post('/api/campaigns/:id/approve', W, async (req) => {
     const b = z.object({ connectionId: z.string().uuid(), zone: z.string().refine(isZone, 'Unknown time zone'),
-      items: z.array(z.object({ postVersionId: z.string().uuid(), version: z.number().int(), scheduledLocal: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/) })).min(1).max(5) }).parse(req.body);
+      items: z.array(z.object({ postVersionId: z.string().uuid(), version: z.number().int(), scheduledLocal: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/) })).min(1).max(9) }).parse(req.body);
     const key = req.headers['idempotency-key'];
     return tx(req, async (db) => {
       await requirePerm(db, req.userId, 'approve_posts');
@@ -376,6 +376,15 @@ export async function buildServer() {
     return addReel(req.ws, req.userId, id(req), file, rights);
   });
   app.delete('/api/posts/:id', W, (req) => removeReel(req.ws, req.userId, id(req)));
+  // The agent's own photos or video for a listing, as posts they can design and schedule.
+  app.post('/api/listings/:id/media', W, async (req) => {
+    const files: { name: string; mime: string; body: Buffer }[] = []; let rights = false;
+    for await (const part of req.parts({ limits: { fileSize: 80 * 1024 * 1024 + 1, files: 10 } })) {
+      if (part.type === 'file') files.push({ name: part.filename, mime: part.mimetype, body: await part.toBuffer() });
+      else if (part.fieldname === 'rightsConfirmed') rights = String(part.value) === 'true';
+    }
+    return addOwnMedia(req.ws, req.userId, id(req), files, rights);
+  });
   // ---------- bug reports ----------
   const reportLimit = new Map<string, number[]>();
   app.post('/api/bug-reports', W, async (req) => {

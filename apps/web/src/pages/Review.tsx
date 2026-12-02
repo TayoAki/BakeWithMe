@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, ApiError, type Connection, type Post, type RunDetail } from '../api';
 import { useAction, useAnnounce, useQuery, useSession } from '../hooks';
 import { Chip, ErrorNote, Field, Icon, PageHeader, PageState, fmtLocal, zoneLabel } from '../ui';
@@ -19,7 +19,8 @@ const I = {
   instagram: (s = 26) => ico(<><rect x="3.500" y="3.500" width="17" height="17" rx="5" /><circle cx="12" cy="12" r="4" /><circle cx="17.200" cy="6.800" r="0.600" fill="currentColor" /></>, s),
   stack: (s = 16) => ico(<><rect x="8" y="8" width="12" height="12" rx="2.500" /><path d="M16 8V6.500A2.500 2.500 0 0 0 13.500 4h-7A2.500 2.500 0 0 0 4 6.500v7A2.500 2.500 0 0 0 6.500 16H8" /></>, s),
 };
-const POST_NAMES = ['Just listed', 'Inside the home', 'Home tour', 'Story', 'Reel'];
+const POST_NAMES = ['Just listed', 'Inside the home', 'Home tour', 'Story', 'Reel', 'Your post', 'Your post 2', 'Your post 3', 'Your post 4'];
+const titleOf = (post: Post, total: number) => (post.kind === 'story' ? 'Story' : post.kind === 'reel' ? 'Reel' : post.slot >= 6 ? POST_NAMES[post.slot - 1] : `Post ${post.slot} of ${total}`);
 const KIND_SHORT: Record<string, string> = { photo: 'Single photo', carousel: 'Carousel', story: 'Story', reel: 'Reel' };
 const kindLabel = (p: Post) => (p.kind === 'carousel' ? `Carousel${p.images.length ? `, ${p.images.length} images` : ''}` : p.kind === 'story' ? 'Story · 24 hours' : p.kind === 'reel' ? 'Reel · video' : 'Single photo');
 const ready = (p: Post) => (p.kind === 'reel' ? !!p.video : p.images.length > 0);
@@ -96,7 +97,7 @@ function PostEditor({ post, total, handle, place, zone, time, setTime, error, on
   return (
     <article className="card rv-post" aria-labelledby={`rp-${post.slot}`} hidden={hidden}>
       <header className="rv-post-head">
-        <h2 id={`rp-${post.slot}`}>{post.kind === 'story' ? 'Story' : post.kind === 'reel' ? 'Reel' : `Post ${post.slot} of ${total}`}</h2>
+        <h2 id={`rp-${post.slot}`}>{titleOf(post, total)}</h2>
         <span className="rv-kind">{kindLabel(post)}</span>
         {post.delivery && post.delivery.status !== 'cancelled' && <Chip status={post.delivery.status} />}
       </header>
@@ -113,7 +114,7 @@ function PostEditor({ post, total, handle, place, zone, time, setTime, error, on
             </>
           )}
           {!live && n > 0 && post.kind !== 'reel' && <button type="button" className="btn btn-small rv-design" disabled={dirty} title={dirty ? 'Save or discard your text edits first' : undefined} onClick={() => setDesigning(true)}>{I.pencil(16)}Edit design</button>}
-          {designing && <FormeEditor postId={post.id} title={post.kind === 'story' ? 'Story' : `Post ${post.slot} of ${total}`} onClose={() => setDesigning(false)} onSaved={onSaved} />}
+          {designing && <FormeEditor postId={post.id} title={titleOf(post, total)} onClose={() => setDesigning(false)} onSaved={onSaved} />}
         </div>
 
         <div className="rv-side">
@@ -193,9 +194,9 @@ function PostEditor({ post, total, handle, place, zone, time, setTime, error, on
           )}
         </>
       )}
-      {!live && post.kind === 'reel' && !dirty && (
+      {!live && (post.kind === 'reel' || post.slot >= 6) && !dirty && (
         <div className="row wrap">
-          <button type="button" className="btn btn-quiet btn-small" disabled={!!act.busy} onClick={() => { if (window.confirm('Remove the Reel from this launch? The other posts are not affected.')) void act.run('remove', async () => { await api(`/api/posts/${post.id}`, { method: 'DELETE' }); announce('Reel removed.'); await onSaved(); }); }}>{act.busy === 'remove' ? 'Removing…' : 'Remove Reel'}</button>
+          <button type="button" className="btn btn-quiet btn-small" disabled={!!act.busy} onClick={() => { if (window.confirm(post.kind === 'reel' ? 'Remove the Reel from this launch? The other posts are not affected.' : 'Remove this post? The photos stay on the listing.')) void act.run('remove', async () => { await api(`/api/posts/${post.id}`, { method: 'DELETE' }); announce(post.kind === 'reel' ? 'Reel removed.' : 'Post removed.'); await onSaved(); }); }}>{act.busy === 'remove' ? 'Removing…' : post.kind === 'reel' ? 'Remove Reel' : 'Remove this post'}</button>
         </div>
       )}
       {error && <p className="note note-red" role="alert">{error}</p>}
@@ -222,7 +223,8 @@ function Review({ d, connections, reload }: { d: RunDetail; connections: Connect
   const [dirty, setDirty] = useState<Record<number, boolean>>({});
   const onDirty = useMemo(() => (slot: number, v: boolean) => setDirty((s) => (s[slot] === v ? s : { ...s, [slot]: v })), []);
   const [postErrors, setPostErrors] = useState<Record<string, string>>({});
-  const [selected, setSelected] = useState<number>(posts[0]?.slot ?? 1);
+  const [query] = useSearchParams();
+  const [selected, setSelected] = useState<number>(posts.find((p) => p.id === query.get('post'))?.slot ?? posts[0]?.slot ?? 1);
   const [how, setHow] = useState(false);
   const idem = useRef(newKey());
   const act = useAction();
@@ -279,7 +281,7 @@ function Review({ d, connections, reload }: { d: RunDetail; connections: Connect
         <div className="rv-posts">
           {posts.length === 0 && <p className="muted">Drafts appear here once Shebly has written them.</p>}
           {posts.map((p) => (
-            <PostEditor key={p.id} post={p} total={posts.filter((x) => x.kind !== 'story' && x.kind !== 'reel').length} handle={handle} place={place} zone={zone} hidden={p.slot !== selected} time={times[p.slot] ?? ''}
+            <PostEditor key={p.id} post={p} total={posts.filter((x) => x.kind !== 'story' && x.kind !== 'reel' && x.slot < 6).length} handle={handle} place={place} zone={zone} hidden={p.slot !== selected} time={times[p.slot] ?? ''}
               setTime={(t) => { setTimes((s) => ({ ...s, [p.slot]: t })); setPostErrors((s) => { const { [p.id]: _gone, ...rest } = s; return rest; }); }}
               error={postErrors[p.id]} onDirty={onDirty} onSaved={reload} />
           ))}

@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { closePools, many, one, ownerPool, withWorkspace } from '../db.js';
 import { HttpError } from '../lib/http.js';
-import { addReel, campaignView, removeReel } from '../modules/campaign.js';
+import { addOwnMedia, addReel, campaignView, removeReel } from '../modules/campaign.js';
 import { approveBatch, deliver } from '../modules/delivery.js';
 import { buildDesign, checkDesign } from '../modules/design.js';
 import { activePreset } from '../modules/presets.js';
@@ -9,7 +9,7 @@ import { buildReportData, plainSummary } from '../modules/routines.js';
 import { publishedContent, refreshWorkspaceStats, totals } from '../modules/stats.js';
 import { statsFromInsights } from '../providers/types.js';
 import { sandboxAdapter } from '../providers/sandbox.js';
-import { approve, currentPosts, deliveries, draftedRun, makeDue, makeWorkspace, runStatus, ZONE } from './helpers.js';
+import { approve, currentPosts, deliveries, draftedRun, makeDue, makeListing, makeWorkspace, photo, runStatus, ZONE } from './helpers.js';
 
 afterAll(closePools);
 const deliverAll = async (ws: string, runId: string) => { for (const d of await deliveries(ws, runId)) await deliver(ws, d.id); };
@@ -117,3 +117,49 @@ describe('engagement', () => {
     expect(totals([{ stats: s }, { stats: null }, { stats: { ...s, reach: null, likes: 4, partial: true } }])).toMatchObject({ measured: 2, reach: 120, likes: 4, saves: 14, partial: true });
   });
 });
+
+describe('own media', () => {
+  it('photos for a listing with no launch start their own review, can be designed, scheduled and published', async () => {
+    const w = await makeWorkspace();
+    const listingId = await makeListing(w, { verify: true });
+    const shot = async (n: number) => ({ name: `mine${n}.jpg`, mime: 'image/jpeg', body: await photo(40 + n) });
+    await expect(addOwnMedia(w.ws, w.userId, listingId, [await shot(1)], false)).rejects.toMatchObject({ status: 422 });
+    const one1 = await addOwnMedia(w.ws, w.userId, listingId, [await shot(1)], true);
+    expect(one1).toMatchObject({ slot: 6, kind: 'photo' });
+    expect(await runStatus(w.ws, one1.runId)).toBe('needs_review');
+    const run = await withWorkspace(w.ws, (db) => one(db, 'select definition from workflow_runs where id = $1', [one1.runId]));
+    expect(run.definition).toBe('own_media');
+    // a second upload joins the same review, as a carousel
+    const two = await addOwnMedia(w.ws, w.userId, listingId, [await shot(2), await shot(3), await shot(4)], true);
+    expect(two).toMatchObject({ runId: one1.runId, slot: 7, kind: 'carousel' });
+    const camp = (await withWorkspace(w.ws, (db) => one(db, 'select id from campaigns where run_id = $1', [one1.runId]))).id as string;
+    const view = await withWorkspace(w.ws, (db) => campaignView(db, camp));
+    expect(view.map((p) => [p.slot, p.kind, p.images.length])).toEqual([[6, 'photo', 1], [7, 'carousel', 3]]);
+    const design = (await withWorkspace(w.ws, (db) => one(db, 'select design from post_versions where id = $1', [one1.postId]))).design;
+    expect(design.pages[0].elements).toHaveLength(1); // only their photo; nothing was added to it
+    expect(design.pages[0].elements[0]).toMatchObject({ type: 'image', w: 1080, h: 1350 });
+    expect((await withWorkspace(w.ws, (db) => many(db, `select id from assets where listing_id = $1 and kind = 'photo'`, [listingId]))).length).toBe(7);
+    await approve(w, camp); await makeDue(w.ws, one1.runId); await deliverAll(w.ws, one1.runId);
+    expect(await runStatus(w.ws, one1.runId)).toBe('completed');
+    expect((await ownerPool.query(`select kind from sandbox_media where account_id = $1 and status = 'PUBLISHED' and kind in ('photo','carousel') order by kind`, [w.accountId])).rows.map((r) => r.kind)).toEqual(['carousel', 'photo']);
+  });
+
+  it('joins an open launch, takes a video as the Reel, and refuses what it cannot post', async () => {
+    const w = await makeWorkspace();
+    const { runId, campaignId } = await draftedRun(w);
+    const listingId = (await withWorkspace(w.ws, (db) => one(db, 'select listing_id from campaigns where id = $1', [campaignId]))).listing_id as string;
+    const mine = await addOwnMedia(w.ws, w.userId, listingId, [{ name: 'a.jpg', mime: 'image/jpeg', body: await photo(61) }], true);
+    expect(mine).toMatchObject({ runId, slot: 6 });
+    expect(await addOwnMedia(w.ws, w.userId, listingId, [video(9)], true)).toMatchObject({ runId, slot: 5, kind: 'reel' });
+    expect((await currentPosts(w.ws, campaignId)).length).toBe(6);
+    await expect(addOwnMedia(w.ws, w.userId, listingId, [video(8), { name: 'b.jpg', mime: 'image/jpeg', body: await photo(62) }], true)).rejects.toMatchObject({ status: 422 });
+    await expect(addOwnMedia(w.ws, w.userId, listingId, [{ name: 'notes.txt', mime: 'text/plain', body: Buffer.from('hello there, not a photo') }], true)).rejects.toMatchObject({ status: 422 });
+    await removeReel(w.ws, w.userId, mine.postId);
+    expect((await currentPosts(w.ws, campaignId)).length).toBe(5);
+    const draft = await makeListing(w, { verify: false, address: '5 Unconfirmed Way' });
+    await expect(addOwnMedia(w.ws, w.userId, draft, [{ name: 'a.jpg', mime: 'image/jpeg', body: await photo(63) }], true)).rejects.toMatchObject({ status: 409 });
+    const other = await makeWorkspace();
+    await expect(addOwnMedia(other.ws, other.userId, listingId, [{ name: 'a.jpg', mime: 'image/jpeg', body: await photo(64) }], true)).rejects.toMatchObject({ status: 404 });
+  });
+});
+

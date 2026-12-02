@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, type ListingRow, type Profile, type RunSummary } from '../api';
 import { Calendar } from './Profile';
 import { useAction, useAnnounce, useQuery, useSession } from '../hooks';
@@ -177,6 +177,60 @@ function Performance() {
   );
 }
 
+/** Upload your own photos or a video for a listing. Photos open on the design canvas; a video becomes a Reel. */
+function MyMedia() {
+  const listings = useQuery<ListingRow[]>('/api/listings', ['listing.updated']);
+  const navigate = useNavigate();
+  const act = useAction();
+  const announce = useAnnounce();
+  const [listingId, setListingId] = useState('');
+  const [files, setFiles] = useState<File[]>([]);
+  const [rights, setRights] = useState(false);
+  const ids = { listing: useId(), files: useId() };
+  const ready = (listings.data ?? []).filter((l) => l.status === 'verified');
+  const chosen = listingId || ready[0]?.id || '';
+  const video = files.find((f) => f.type.startsWith('video/') || /\.(mp4|mov)$/i.test(f.name));
+  const problem = video && files.length > 1 ? 'Upload a video on its own. Photos can go together as a carousel.' : files.length > 10 ? 'A carousel can have at most 10 photos.' : files.some((f) => f.size > 80 * 1024 * 1024) ? 'A file is larger than 80 MB.' : null;
+  const upload = () => void act.run('up', async () => {
+    const fd = new FormData();
+    fd.append('rightsConfirmed', String(rights));
+    files.forEach((f) => fd.append('media', f, f.name));
+    const r = await api<{ runId: string; postId: string; kind: string }>(`/api/listings/${chosen}/media`, { method: 'POST', form: fd });
+    announce(r.kind === 'reel' ? 'Your video was added as a Reel.' : 'Your post is ready to design and schedule.');
+    navigate(`/runs/${r.runId}/review?post=${r.postId}`);
+  });
+  return (
+    <PageState q={listings}>{() => ready.length === 0 ? (
+      <Empty title="Confirm a listing first"><p className="muted">Your own photos and videos are posted for a listing whose facts you have confirmed, so captions can be checked against them.</p><div className="row center"><Link className="btn btn-primary" to="/listings">Open listings</Link></div></Empty>
+    ) : (
+      <div className="split split-media">
+        <section className="card stack" aria-labelledby="mm-title">
+          <h2 id="mm-title">Post your own photos or video</h2>
+          <p className="muted">Shot something yourself? Upload it for a listing. Photos become a post you can design on the canvas, with a caption drafted from the listing. A video becomes a Reel.</p>
+          <div className="field"><label htmlFor={ids.listing}>Listing</label><select id={ids.listing} value={chosen} onChange={(e) => setListingId(e.target.value)}>{ready.map((l) => <option key={l.id} value={l.id}>{l.title}</option>)}</select></div>
+          <div className="field"><label htmlFor={ids.files}>Photos or a video</label>
+            <input id={ids.files} type="file" multiple accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime,.mov" onChange={(e) => { setFiles(Array.from(e.target.files ?? [])); act.setError(null); }} />
+            <p className="hint">Up to 10 photos (JPEG, PNG or WebP), or one MP4 or MOV video up to 80 MB.</p></div>
+          {files.length > 0 && !problem && <p className="note"><span>{video ? 'This will be added as a Reel.' : files.length > 1 ? `These ${files.length} photos will be one carousel, in this order.` : 'This will be one photo post.'}</span></p>}
+          {problem && <p className="note note-red" role="alert">{problem}</p>}
+          {files.length > 0 && <label className="check"><input type="checkbox" checked={rights} onChange={(e) => setRights(e.target.checked)} /><span>I have the right to post {files.length > 1 ? 'these' : 'this'}, including any people or music in {files.length > 1 ? 'them' : 'it'}.</span></label>}
+          <ErrorNote error={act.error} />
+          <div className="row"><button type="button" className="btn btn-primary btn-large" disabled={!files.length || !rights || !!problem || !chosen || !!act.busy} onClick={upload}>{act.busy ? 'Uploading…' : 'Upload and review'}</button></div>
+        </section>
+        <section className="card stack" aria-labelledby="mm-how">
+          <h2 id="mm-how">What happens next</h2>
+          <ol className="plain-steps">
+            <li><strong>It opens in Review.</strong> Your upload sits beside any posts already drafted for that listing.</li>
+            <li><strong>Edit the design.</strong> Add a headline, your name or a tag on the canvas, or leave the photo as it is.</li>
+            <li><strong>Check the caption and pick a time.</strong> Nothing publishes until you approve it.</li>
+          </ol>
+          <p className="muted small">Photos you upload are also added to the listing's photo library.</p>
+        </section>
+      </div>
+    )}</PageState>
+  );
+}
+
 /** The month view of what has gone out and what is planned, in place under Content. */
 function CalendarTab() {
   const q = useQuery<Profile>('/api/profile', ['delivery.updated', 'run.updated']);
@@ -190,18 +244,18 @@ function CalendarTab() {
 
 export function ContentPage() {
   const [params, setParams] = useSearchParams();
-  const tab = (['recurring', 'performance', 'calendar'] as const).find((t) => t === params.get('tab')) ?? 'posts';
+  const tab = (['recurring', 'performance', 'calendar', 'media'] as const).find((t) => t === params.get('tab')) ?? 'posts';
   const [adding, setAdding] = useState(false);
   const handle = useQuery<SeriesList>('/api/recurring').data?.handle;
   return (
     <div className="page page-xl">
-      <PageHeader title={tab === 'recurring' ? 'Recurring content' : tab === 'performance' ? 'Performance' : tab === 'calendar' ? 'Calendar' : 'Content'} actions={tab === 'recurring' ? <button type="button" className="btn btn-primary btn-large" onClick={() => setAdding(true)}><Icon name="plus" size={18} />New series</button> : <Link className="btn" to="/runs">All runs</Link>}>
-        <p className="muted lead-line">{tab === 'recurring' ? 'Plan the series your audience sees regularly.' : tab === 'performance' ? 'How your published posts, stories and Reels are doing on Instagram.' : tab === 'calendar' ? 'What has gone out and what is planned, by day.' : 'Every post Shebly has drafted, scheduled or published.'}</p>
+      <PageHeader title={tab === 'recurring' ? 'Recurring content' : tab === 'performance' ? 'Performance' : tab === 'calendar' ? 'Calendar' : tab === 'media' ? 'My media' : 'Content'} actions={tab === 'recurring' ? <button type="button" className="btn btn-primary btn-large" onClick={() => setAdding(true)}><Icon name="plus" size={18} />New series</button> : <Link className="btn" to="/runs">All runs</Link>}>
+        <p className="muted lead-line">{tab === 'recurring' ? 'Plan the series your audience sees regularly.' : tab === 'performance' ? 'How your published posts, stories and Reels are doing on Instagram.' : tab === 'calendar' ? 'What has gone out and what is planned, by day.' : tab === 'media' ? 'Your own photos and videos, designed and scheduled like any other post.' : 'Every post Shebly has drafted, scheduled or published.'}</p>
         <Handle handle={handle} />
       </PageHeader>
       <Tabs label="Content sections" value={tab} onChange={(t) => setParams(t === 'posts' ? {} : { tab: t })}
-        tabs={[{ id: 'posts', label: 'Posts' }, { id: 'performance', label: 'Performance' }, { id: 'calendar', label: 'Calendar' }, { id: 'recurring', label: 'Recurring' }]} />
-      {tab === 'recurring' ? <Recurring adding={adding} setAdding={setAdding} /> : tab === 'performance' ? <Performance /> : tab === 'calendar' ? <CalendarTab /> : <Posts />}
+        tabs={[{ id: 'posts', label: 'Posts' }, { id: 'media', label: 'My media' }, { id: 'performance', label: 'Performance' }, { id: 'calendar', label: 'Calendar' }, { id: 'recurring', label: 'Recurring' }]} />
+      {tab === 'recurring' ? <Recurring adding={adding} setAdding={setAdding} /> : tab === 'performance' ? <Performance /> : tab === 'calendar' ? <CalendarTab /> : tab === 'media' ? <MyMedia /> : <Posts />}
     </div>
   );
 }

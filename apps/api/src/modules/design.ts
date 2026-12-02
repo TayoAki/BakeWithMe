@@ -108,6 +108,12 @@ export function buildDesign(opts: { title: string; preset: Preset; slides: Slide
   return { id: id(), title: opts.title, width: W, height: H, format: opts.story ? 'Instagram story' : 'Instagram portrait', updated: Date.now(), pages, ros: { auto: true, preset: opts.preset.id } };
 }
 
+/** A design that is just the agent's own image on each page. Nothing is added; they can add to it on the canvas. */
+export function plainDesign(title: string, assetIds: string[], photoUrl: (assetId: string) => string) {
+  return { id: id(), title, width: W, height: H, format: 'Instagram portrait', updated: Date.now(), ros: { auto: false, own: true },
+    pages: assetIds.map((a) => ({ id: id(), background: '#111111', ros: {}, elements: [{ id: id(), type: 'image', x: 0, y: 0, w: W, h: H, src: photoUrl(a), label: 'Your photo', crop: { x: 0, y: 0, zoom: 1 }, ros: { role: 'photo', assetId: a } }] })) };
+}
+
 /** Stacks a text block against its anchor. The embedded page runs the same rule after measuring real heights. */
 export function layoutBlock(block: any[], anchor: { edge: 'bottom' | 'top' | 'center'; y: number }) {
   const total = block.reduce((sum, b, i) => sum + b.h + (i < block.length - 1 ? b.ros.gapAfter ?? 0 : 0), 0);
