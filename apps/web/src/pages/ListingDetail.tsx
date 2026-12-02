@@ -63,9 +63,9 @@ function FactSummary({ listing }: { listing: Listing }) {
   return <dl className="fact-summary">{items.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>;
 }
 
-function PhotoTile({ photo, index, total, busy, onOpen, onMove, onCover, onRemoved }: {
+function PhotoTile({ photo, index, total, busy, onOpen, onMove, onCover, onRemoved, onSaved }: {
   photo: ListingPhoto; index: number; total: number; busy: boolean;
-  onOpen: () => void; onMove: (by: -1 | 1) => void; onCover: () => void; onRemoved: () => Promise<void>;
+  onOpen: () => void; onMove: (by: -1 | 1) => void; onCover: () => void; onRemoved: () => Promise<void>; onSaved: () => Promise<void>;
 }) {
   const announce = useAnnounce();
   const id = useId();
@@ -84,6 +84,7 @@ function PhotoTile({ photo, index, total, busy, onOpen, onMove, onCover, onRemov
     try {
       await api(`/api/photos/${photo.id}`, { method: 'PATCH', body: { altText: next } });
       setAltState('saved'); announce(next ? `Alt text saved for photo ${index + 1}.` : `Alt text cleared for photo ${index + 1}.`);
+      void onSaved();
     } catch (e) { setAltState(errorText(e)); }
   };
   const onRemove = () => void remove.run('remove', async () => {
@@ -178,7 +179,7 @@ function PhotoManager({ listing, reload, onOpen, head }: { listing: Listing; rel
         : (
           <ul className="pm-grid" ref={gridRef}>
             {photos.map((p, i) => (
-              <PhotoTile key={p.id} photo={p} index={i} total={photos.length} busy={!!order.busy} onOpen={() => onOpen(i)} onMove={(by) => move(i, by)} onCover={() => cover(i)} onRemoved={reload} />
+              <PhotoTile key={p.id} photo={p} index={i} total={photos.length} busy={!!order.busy} onOpen={() => onOpen(i)} onMove={(by) => move(i, by)} onCover={() => cover(i)} onRemoved={reload} onSaved={reload} />
             ))}
           </ul>
         )}

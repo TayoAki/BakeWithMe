@@ -281,6 +281,7 @@ const ACTIONS: Record<string, string> = {
   'run.resumed': 'resumed a run',
   'run.retried': 'retried a failed step in a run',
   'run.cancelled': 'cancelled a run',
+  'workspace.created': 'created the workspace',
   'workspace.updated': 'updated the workspace settings',
 };
 /** "delivery.window_missed" becomes "did: delivery, window missed". */

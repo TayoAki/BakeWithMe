@@ -241,6 +241,7 @@ export async function buildServer() {
     return tx(req, async (db) => {
       const a = await one(db, `update assets set alt_text = $2 where id = $1 and kind = 'photo' returning listing_id`, [id(req), b.altText.trim() || null]);
       if (!a) throw new HttpError(404, 'Photo not found.');
+      await audit(db, req.ws, { type: 'user', id: req.userId }, 'photo.alt_text_edited', a.listing_id);
       await emit(db, req.ws, 'listing.updated', { listingId: a.listing_id });
       return { ok: true };
     });
@@ -263,6 +264,7 @@ export async function buildServer() {
       const have = await many(db, `select id from assets where listing_id = $1 and kind = 'photo' order by position`, [id(req)]);
       if (have.length !== b.ids.length || have.some((h) => !b.ids.includes(h.id))) throw new HttpError(409, 'The photos changed. Reload and try again.');
       for (let i = 0; i < b.ids.length; i++) await db.query('update assets set position = $2 where id = $1', [b.ids[i], i]);
+      await audit(db, req.ws, { type: 'user', id: req.userId }, 'photo.reordered', id(req), { cover: b.ids[0] });
       await emit(db, req.ws, 'listing.updated', { listingId: id(req) });
       return { ok: true };
     });
