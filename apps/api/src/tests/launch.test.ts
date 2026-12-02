@@ -207,6 +207,24 @@ describe('approval covers exactly what was reviewed', () => {
     expect(fresh.caption).toContain('$699,000');
   });
 
+  it('re-approving after one post is live schedules only the remaining posts', async () => {
+    const w = await makeWorkspace();
+    const { runId, campaignId } = await draftedRun(w);
+    await approve(w, campaignId); await makeDue(w.ws, runId);
+    const ds = await deliveries(w.ws, runId);
+    await deliver(w.ws, ds[0].id);
+    await withWorkspace(w.ws, (db) => cancelDelivery(db, w.ws, w.userId, ds[1].id));
+    expect(await runStatus(w.ws, runId)).toBe('needs_review');
+    await expect(approve(w, campaignId)).rejects.toMatchObject({ status: 409 }); // all three, including the live one
+    const { approveBatch } = await import('../modules/delivery.js');
+    const posts = await currentPosts(w.ws, campaignId);
+    await withWorkspace(w.ws, (db) => approveBatch(db, w.ws, w.userId, campaignId, { connectionId: w.connectionId, zone: 'America/Chicago',
+      items: posts.slice(1).map((p, i) => ({ postVersionId: p.id, version: p.version, scheduledLocal: `2031-01-0${i + 1}T09:00` })) }));
+    await makeDue(w.ws, runId); await deliverAll(w.ws, runId);
+    expect(await publishedOnAccount(w.accountId)).toBe(3);
+    expect(await runStatus(w.ws, runId)).toBe('completed');
+  });
+
   it('a read-only connection cannot be used to schedule', async () => {
     const w = await makeWorkspace();
     const { campaignId } = await draftedRun(w);

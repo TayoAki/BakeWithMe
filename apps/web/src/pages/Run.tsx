@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { api, type Delivery, type Post, type RunDetail, type RunSummary } from '../api';
+import { api, type Post, type RunDetail, type RunSummary } from '../api';
 import { useAction, useAnnounce, useQuery, useSession } from '../hooks';
-import { Chip, ErrorNote, Field, Icon, PageState, fmtInstant, fmtLocal, statusLabel, zoneLabel } from '../ui';
+import { Chip, ErrorNote, Field, Icon, IconTile, PageState, fmtInstant, fmtLocal, statusLabel, zoneLabel } from '../ui';
 
 export const RUN_EVENTS = ['run.updated', 'step.updated', 'delivery.updated', 'post.updated', 'campaign.drafted', 'listing.updated'] as const;
 
@@ -127,7 +127,7 @@ function buildTimeline(d: RunDetail): TimelineItem[] {
   return items.sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
 }
 
-export function RunView({ runId, inPane, onClose }: { runId: string; inPane?: boolean; onClose?: () => void }) {
+export function RunView({ runId }: { runId: string }) {
   const { workspace } = useSession();
   const announce = useAnnounce();
   const q = useQuery<RunDetail>(`/api/runs/${runId}`, RUN_EVENTS, (e) => !e.data.runId || e.data.runId === runId);
@@ -143,7 +143,6 @@ export function RunView({ runId, inPane, onClose }: { runId: string; inPane?: bo
   }, [status, announce]);
   useEffect(() => { lastStatus.current = null; setConfirmCancel(false); }, [runId]);
 
-  const Heading = inPane ? 'h2' : 'h1';
   return (
     <PageState q={q}>{(d) => {
       const { run, posts } = d;
@@ -180,19 +179,17 @@ export function RunView({ runId, inPane, onClose }: { runId: string; inPane?: bo
       const timeline = buildTimeline(d);
 
       return (
-        <div className={`run ${inPane ? 'run-pane' : ''}`}>
+        <div className="run">
           <header className="page-header">
-            {!inPane && <Link to="/today" className="back-link"><Icon name="back" size={16} />Today</Link>}
+            <Link to="/today" className="back-link"><Icon name="back" size={16} />Today</Link>
             <div className="page-header-row">
               <div>
                 <p className="eyebrow">Instagram launch</p>
-                <Heading className="title">{run.listing_title ?? 'Listing'}</Heading>
+                <h1>{run.listing_title ?? 'Listing'}</h1>
               </div>
               <div className="row">
                 {run.paused && !finished && <Chip status="paused" />}
                 <Chip status={run.status} />
-                {inPane && <Link className="btn btn-small" to={`/runs/${runId}`}>Open full page</Link>}
-                {inPane && onClose && <button type="button" className="icon-btn" aria-label="Close run pane" onClick={onClose}><Icon name="close" size={18} /></button>}
               </div>
             </div>
             {run.listing_id && <p className="muted meta-line"><Link to={`/listings/${run.listing_id}`}>Listing details</Link> · Started {fmtInstant(run.created_at, zone)}</p>}
@@ -205,8 +202,9 @@ export function RunView({ runId, inPane, onClose }: { runId: string; inPane?: bo
             </div>
           )}
 
-          <section className={`next next-${next.tone}`} aria-labelledby={`next-${runId}`}>
-            <div>
+          <section className="next" aria-labelledby={`next-${runId}`}>
+            <IconTile name={next.tone === 'red' ? 'alert' : next.tone === 'amber' ? 'review' : run.status === 'completed' ? 'check' : 'today'} tone={next.tone === 'red' ? 'red' : next.tone === 'amber' ? 'warm' : run.status === 'completed' ? 'green' : undefined} />
+            <div className="hero-main">
               <p className="eyebrow">Next action</p>
               <h2 id={`next-${runId}`}>{next.title}</h2>
               {next.text && <p>{next.text}</p>}
@@ -249,7 +247,7 @@ export function RunView({ runId, inPane, onClose }: { runId: string; inPane?: bo
             <h2 id={`timeline-${runId}`} className="section-title">Timeline</h2>
             <p className="hint">Newest first. Times are in {zoneLabel(zone)}.</p>
             {timeline.length === 0 ? <p className="muted">Nothing has happened yet.</p> : (
-              <ol className="timeline">
+              <div className="card timeline-card"><ol className="timeline">
                 {timeline.map((t) => (
                   <li key={t.key} className={t.tone ? `tl-${t.tone}` : ''}>
                     <time dateTime={t.at}>{fmtInstant(t.at, zone, { seconds: true })}</time>
@@ -260,7 +258,7 @@ export function RunView({ runId, inPane, onClose }: { runId: string; inPane?: bo
                     </div>
                   </li>
                 ))}
-              </ol>
+              </ol></div>
             )}
           </section>
         </div>
@@ -269,6 +267,3 @@ export function RunView({ runId, inPane, onClose }: { runId: string; inPane?: bo
   );
 }
 
-export function deliverySummary(d: Delivery | null) {
-  return d ? statusLabel(d.status) : 'Not scheduled';
-}

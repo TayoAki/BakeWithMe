@@ -2,7 +2,9 @@
   "name": "realtoros",
   "private": true,
   "version": "0.1.0",
-  "workspaces": ["packages/*", "apps/*"],
+  "workspaces": [
+    "apps/*"
+  ],
   "scripts": {
     "db:setup": "npm run -w apps/api db:setup",
     "dev:api": "npm run -w apps/api dev",
@@ -12,5 +14,7 @@
     "test": "npm run -w apps/api test",
     "ops": "npm run -w apps/api ops --"
   },
-  "engines": { "node": ">=20" }
+  "engines": {
+    "node": ">=20"
+  }
 }

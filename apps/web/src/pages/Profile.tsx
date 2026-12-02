@@ -53,7 +53,7 @@ export function ProfilePage() {
             {tiles.length === 0 ? (
               <Empty title={view === 'published' ? 'Nothing is published yet' : 'No posts yet'}>
                 <p className="muted">{view === 'published' && planned.length ? 'Switch to "With upcoming" to see what is scheduled.' : 'Approved posts appear here at their place in the grid, then turn into live posts when they publish.'}</p>
-                <div className="row center"><Link className="btn" to="/"><Icon name="chat" size={16} />Ask Shebly to launch a listing</Link></div>
+                <div className="row center"><Link className="btn" to="/chat"><Icon name="chat" size={16} />Ask Shebly to launch a listing</Link></div>
               </Empty>
             ) : (
               <ul className="tiles">{tiles.map((t) => <li key={t.id}><Tile tile={t} /></li>)}</ul>

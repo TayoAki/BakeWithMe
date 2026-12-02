@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, type Connection, type PrivacyRequest, type Usage, type WorkspaceSettings } from '../api';
 import { useAction, useAnnounce, useQuery, useSession } from '../hooks';
@@ -78,7 +78,7 @@ function ConnectionCard() {
   const drop = (c: Connection) => void act.run(`drop-${c.id}`, async () => { await api(`/api/connections/${c.id}`, { method: 'DELETE' }); setConfirmDrop(null); announce(`Disconnected @${c.handle}.`); await q.reload(); });
 
   return (
-    <section className="card" id="instagram" aria-labelledby="ig-title" tabIndex={-1}>
+    <section className="card" aria-labelledby="ig-title">
       <h2 id="ig-title">Instagram connection</h2>
       {connected && <p className="note note-green" role="status"><span>Instagram is connected.</span><button type="button" className="btn btn-small" onClick={clearParams}>Dismiss</button></p>}
       {connectError && <p className="note note-red" role="alert"><span>{connectError}</span><button type="button" className="btn btn-small" onClick={clearParams}>Dismiss</button></p>}
@@ -132,7 +132,7 @@ function WorkflowCard({ s, reload }: { s: WorkspaceSettings; reload: () => Promi
   });
   return (
     <section className="card" aria-labelledby="wf-title">
-      <h2 id="wf-title">Workflow</h2>
+      <h2 id="wf-title">Publishing workflow</h2>
       {s.workspace.kill_switch && <p className="note note-red">Publishing is stopped for this workspace by the RealtorOS team. Scheduled posts are on hold.</p>}
       {s.policy && s.policy.mode !== 'approve' && <p className="note note-amber">Publishing is turned off for listing launches (mode: {s.policy.mode}). Posts cannot be approved until it is turned back on.</p>}
       <div className="switch-row">
@@ -172,7 +172,7 @@ function NotificationsCard({ s, reload }: { s: WorkspaceSettings; reload: () => 
           <Field label="Quiet hours start">{(id) => hours(id, qs, setQs)}</Field>
           <Field label="Quiet hours end">{(id) => hours(id, qe, setQe)}</Field>
         </div>
-        <p className="hint">Times are in the workspace time zone. During quiet hours nothing is emailed; notifications still appear in the bell.</p>
+        <p className="hint">Times are in the workspace time zone. The digest is never sent during quiet hours. Notifications still appear in the bell.</p>
         <ErrorNote error={act.error} />
         <div className="row"><button type="submit" className="btn" disabled={!!act.busy}>{act.busy ? 'Saving…' : 'Save notification settings'}</button></div>
       </form>
@@ -221,7 +221,7 @@ function PrivacyCard() {
       {confirming ? (
         <div className="confirm-box" role="group" aria-label="Confirm privacy request">
           <p>{confirming === 'export'
-            ? <><strong>Request an export?</strong> The team prepares a copy of your listings, posts and history and contacts you at your account email.</>
+            ? <><strong>Request an export?</strong> The team prepares a copy of your listings, posts and history.</>
             : <><strong>Request deletion of this workspace?</strong> The team removes your listings, photos, drafts and history. Posts already on Instagram are not removed. This cannot be undone once it is completed.</>}</p>
           <div className="row wrap">
             <button type="button" className={`btn ${confirming === 'delete' ? 'btn-danger' : 'btn-primary'}`} disabled={!!act.busy} onClick={() => request(confirming)}>{act.busy ? 'Sending…' : confirming === 'export' ? 'Yes, request export' : 'Yes, request deletion'}</button>
@@ -266,27 +266,31 @@ function AccountCard() {
   );
 }
 
+const SECTIONS = [
+  { id: 'workspace', label: 'Workspace' }, { id: 'instagram', label: 'Instagram' }, { id: 'publishing', label: 'Publishing' },
+  { id: 'notifications', label: 'Notifications' }, { id: 'usage', label: 'Usage' }, { id: 'privacy', label: 'Privacy' }, { id: 'account', label: 'Account' },
+];
+
 export function SettingsPage() {
   const q = useQuery<WorkspaceSettings>('/api/workspace');
-  const { hash } = useLocation();
-  const ready = q.data !== undefined;
-  useEffect(() => {
-    if (!ready || !hash) return;
-    const el = document.getElementById(hash.slice(1));
-    if (el) { el.scrollIntoView({ block: 'start' }); el.focus({ preventScroll: true }); }
-  }, [hash, ready]);
+  const { hash, search } = useLocation();
+  const navigate = useNavigate();
+  const section = SECTIONS.find((x) => x.id === hash.slice(1))?.id ?? (/connect_error|connected/.test(search) ? 'instagram' : 'workspace');
   return (
     <div className="page">
       <PageHeader title="Settings" />
       <PageState q={q}>{(s) => (
         <div className="stack-l">
-          <WorkspaceCard key={`ws-${s.workspace.id}`} s={s} reload={q.reload} />
-          <ConnectionCard />
-          <WorkflowCard s={s} reload={q.reload} />
-          <NotificationsCard s={s} reload={q.reload} />
-          <UsageCard />
-          <PrivacyCard />
-          <AccountCard />
+          <div className="segmented segmented-scroll" role="group" aria-label="Settings sections">
+            {SECTIONS.map((x) => <button key={x.id} type="button" aria-pressed={section === x.id} onClick={() => navigate({ search, hash: x.id }, { replace: true })}>{x.label}</button>)}
+          </div>
+          {section === 'workspace' && <WorkspaceCard key={`ws-${s.workspace.id}`} s={s} reload={q.reload} />}
+          {section === 'instagram' && <ConnectionCard />}
+          {section === 'publishing' && <WorkflowCard s={s} reload={q.reload} />}
+          {section === 'notifications' && <NotificationsCard s={s} reload={q.reload} />}
+          {section === 'usage' && <UsageCard />}
+          {section === 'privacy' && <PrivacyCard />}
+          {section === 'account' && <AccountCard />}
         </div>
       )}</PageState>
     </div>

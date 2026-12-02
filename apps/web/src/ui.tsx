@@ -68,7 +68,7 @@ export function Chip({ status, label, tone }: { status?: string; label?: string;
 const PATHS: Record<string, ReactNode> = {
   chat: <path d="M4 5.5h16v10.5H9.5L5.5 19.5V16H4z" />,
   today: <><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></>,
-  listings: <><path d="M3.5 11 12 4l8.5 7" /><path d="M6 9.5V20h12V9.5" /><path d="M10 20v-5.5h4V20" /></>,
+  listings: <><rect x="5" y="3.5" width="14" height="17" rx="2.5" /><path d="M9 8h2M13 8h2M9 12h2M13 12h2M10.5 20.5V17h3v3.5" /></>,
   profile: <><rect x="4" y="4" width="6.5" height="6.5" /><rect x="13.5" y="4" width="6.5" height="6.5" /><rect x="4" y="13.5" width="6.5" height="6.5" /><rect x="13.5" y="13.5" width="6.5" height="6.5" /></>,
   settings: <><path d="M4 7h9M17 7h3M4 17h3M11 17h9" /><circle cx="15" cy="7" r="2" /><circle cx="9" cy="17" r="2" /></>,
   bell: <><path d="M6 16.5V11a6 6 0 1 1 12 0v5.5l1.5 1.5h-15z" /><path d="M10 20.5h4" /></>,
@@ -80,9 +80,18 @@ const PATHS: Record<string, ReactNode> = {
   left: <path d="M14 6l-6 6 6 6" />,
   right: <path d="M10 6l6 6-6 6" />,
   history: <path d="M4 6.5h16M4 12h16M4 17.5h10" />,
+  home: <><path d="M4 10.5 12 4l8 6.5V20H4z" /><path d="M10 20v-5h4v5" /></>,
+  search: <><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4 4" /></>,
+  sidebar: <><rect x="3.5" y="5" width="17" height="14" rx="3" /><path d="M9.5 5v14" /></>,
+  up: <path d="M12 19V5M6.5 10.5 12 5l5.5 5.5" />,
+  down: <path d="M12 5v14M6.5 13.5 12 19l5.5-5.5" />,
+  enter: <path d="M19 6v6a2 2 0 0 1-2 2H6m3.5-3.5L6 14l3.5 3.5" />,
+  alert: <><path d="M12 4.5 3.5 19h17z" /><path d="M12 10v4.5M12 17v.2" /></>,
+  check: <path d="m5 12.5 4.5 4.5L19 7.5" />,
+  review: <><rect x="4" y="4" width="16" height="16" rx="3" /><path d="m8.5 12.5 2.5 2.5 4.5-5" /></>,
 };
 export function Icon({ name, size = 20 }: { name: string; size?: number }) {
-  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">{PATHS[name]}</svg>;
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">{PATHS[name]}</svg>;
 }
 
 // ---------- feedback ----------
@@ -97,13 +106,33 @@ export function ErrorNote({ error, onReload, children }: { error: unknown; onRel
     </div>
   );
 }
-export function Loading({ label = 'Loading' }: { label?: string }) {
-  return <p className="muted loading" role="status">{label}…</p>;
+/** Grey bars inside white cards while a page loads. */
+export function Skeleton({ cards = 2 }: { cards?: number }) {
+  return (
+    <div className="skeleton" role="status" aria-label="Loading">
+      {Array.from({ length: cards }, (_, i) => (
+        <div key={i} className="card skeleton-card"><span className="sk sk-title" /><span className="sk sk-line" /><span className="sk sk-block" /></div>
+      ))}
+    </div>
+  );
+}
+export const Loading = () => <Skeleton cards={1} />;
+export function Kbd({ children }: { children: ReactNode }) { return <kbd className="kbd">{children}</kbd>; }
+export function IconTile({ name, tone }: { name: string; tone?: 'warm' | 'red' | 'green' }) {
+  return <span className={`icon-tile ${tone ? `icon-tile-${tone}` : ''}`} aria-hidden="true"><Icon name={name} size={18} /></span>;
+}
+/** "2h", "5m", then "Nov 7". */
+export function relTime(iso: string) {
+  const mins = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+  if (mins < 1) return 'now';
+  if (mins < 60) return `${mins}m`;
+  if (mins < 24 * 60) return `${Math.round(mins / 60)}h`;
+  return fmtDay(iso);
 }
 export function PageState<T>({ q, children }: { q: { data: T | undefined; error: unknown; loading: boolean; reload: () => void }; children: (data: T) => ReactNode }) {
   if (q.data !== undefined) return <>{children(q.data)}</>;
   if (q.error) return <div className="note note-red" role="alert"><span>{errorText(q.error)}</span><button type="button" className="btn btn-small" onClick={() => q.reload()}>Try again</button></div>;
-  return <Loading />;
+  return <Skeleton />;
 }
 export function Empty({ title, children }: { title: string; children?: ReactNode }) {
   return <div className="empty"><p className="empty-title">{title}</p>{children}</div>;

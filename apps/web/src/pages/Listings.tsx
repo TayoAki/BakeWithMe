@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, type ListingRow } from '../api';
 import { useAction, useQuery } from '../hooks';
 import { Chip, Empty, ErrorNote, Field, Icon, PageHeader, PageState, money } from '../ui';
@@ -53,7 +53,9 @@ function AddListing({ onClose }: { onClose: () => void }) {
 
 export function ListingsPage() {
   const q = useQuery<ListingRow[]>('/api/listings', ['listing.updated']);
-  const [adding, setAdding] = useState(false);
+  const [params, setParams] = useSearchParams();
+  const adding = params.get('add') === '1';
+  const setAdding = (v: boolean) => setParams(v ? { add: '1' } : {}, { replace: true });
   return (
     <div className="page">
       <PageHeader title="Listings" actions={!adding && <button type="button" className="btn btn-primary" onClick={() => setAdding(true)}><Icon name="plus" size={16} />Add listing</button>} />

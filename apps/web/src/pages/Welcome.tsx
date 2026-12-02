@@ -4,7 +4,7 @@ import { api, type Me } from '../api';
 import { useAction } from '../hooks';
 import { ErrorNote, Field, ZoneSelect } from '../ui';
 
-export const DEFAULT_COLOR = '#1f3a34';
+export const DEFAULT_COLOR = '#1a1a1a';
 
 export function Welcome({ me, onDone }: { me: Me; onDone: () => Promise<void> }) {
   const navigate = useNavigate();

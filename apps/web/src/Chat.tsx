@@ -1,0 +1,211 @@
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type FormEvent, type RefObject } from 'react';
+import { Link } from 'react-router-dom';
+import { api, errorText, type Card, type ListingRow, type Message, type RunSummary, type Thread } from './api';
+import { useLiveEvent, useQuery, useSession, type Query } from './hooks';
+import { Chip, Icon, IconTile, Kbd, relTime } from './ui';
+import { runNext } from './pages/Run';
+
+interface CardCtx { runs: RunSummary[] | undefined; listings: ListingRow[] | undefined; send: (text: string) => void; busy: boolean }
+const Ctx = createContext<CardCtx>({ runs: undefined, listings: undefined, send: () => {}, busy: false });
+
+// ---------- cards: every button navigates the main pane; the chat stays where it is ----------
+function RunCard({ runId }: { runId: string }) {
+  const { runs } = useContext(Ctx);
+  const { workspace } = useSession();
+  const run = runs?.find((r) => r.id === runId);
+  if (!run) return <div className="chat-card">{runs ? <p className="muted">This run is no longer available.</p> : <><span className="sk sk-title" /><span className="sk sk-line" /></>}</div>;
+  const next = runNext(run, workspace.timezone);
+  const special = next.action && next.action.label !== 'Open run';
+  return (
+    <div className="chat-card">
+      <div className="chat-card-head">
+        <IconTile name={run.status === 'needs_attention' ? 'alert' : run.status === 'completed' ? 'check' : 'listings'} tone={['needs_input', 'needs_review'].includes(run.status) ? 'warm' : undefined} />
+        <div className="chat-card-title">
+          <p className="chat-card-name">{run.listing_title ?? 'Listing'}</p>
+          <p className="muted small">Instagram launch</p>
+        </div>
+        <Chip status={run.paused && !['completed', 'cancelled'].includes(run.status) ? 'paused' : run.status} />
+      </div>
+      <p className="chat-card-next">{next.text}</p>
+      <div className="row wrap">
+        {special && <Link className="btn btn-primary btn-small" to={next.action!.to}>{next.action!.label}</Link>}
+        <Link className={`btn btn-small ${special ? '' : 'btn-primary'}`} to={`/runs/${run.id}`}>Open run</Link>
+      </div>
+    </div>
+  );
+}
+
+function MessageCard({ card }: { card: Card }) {
+  const { listings, send, busy } = useContext(Ctx);
+  switch (card.type) {
+    case 'run': return <RunCard runId={card.runId} />;
+    case 'runs': return <div className="stack-s">{card.runIds.map((id) => <RunCard key={id} runId={id} />)}</div>;
+    case 'listing': {
+      const l = listings?.find((x) => x.id === card.listingId);
+      return (
+        <div className="chat-card">
+          <div className="chat-card-head">
+            <IconTile name="listings" />
+            <div className="chat-card-title"><p className="chat-card-name">{l?.title ?? 'Listing'}</p><p className="muted small">Listing</p></div>
+            {l && <Chip status={l.status} />}
+          </div>
+          <div className="row"><Link className="btn btn-primary btn-small" to={`/listings/${card.listingId}`}>{l?.status === 'verified' ? 'Open listing' : 'Verify listing'}</Link></div>
+        </div>
+      );
+    }
+    case 'choices': return <div className="row wrap">{card.options.map((o) => <button key={o.message} type="button" className="btn btn-small" disabled={busy} onClick={() => send(o.message)}>{o.label}</button>)}</div>;
+    case 'link': return <div className="row"><Link className="btn btn-small" to={card.to}>{card.label}</Link></div>;
+    case 'manual': return <div className="chat-card chat-card-dashed"><p className="eyebrow">Left for you to handle</p><p>{card.text}</p></div>;
+    default: return null;
+  }
+}
+
+// ---------- previous chats ----------
+export function ThreadList({ threads, threadId, onSelect, onNew, onClose }: { threads: Query<Thread[]>; threadId: string | null; onSelect: (id: string) => void; onNew: () => void; onClose?: () => void }) {
+  const [q, setQ] = useState('');
+  const rows = threads.data?.filter((t) => !q.trim() || t.title.toLowerCase().includes(q.trim().toLowerCase()));
+  return (
+    <aside className="threads" aria-label="Previous chats">
+      <div className="threads-top">
+        <div className="search-pill">
+          <Icon name="search" size={17} />
+          <label htmlFor="thread-search" className="sr-only">Search recent chats</label>
+          <input id="thread-search" type="search" placeholder="Search recent" value={q} onChange={(e) => setQ(e.target.value)} />
+        </div>
+        {onClose && <button type="button" className="icon-btn" aria-label="Close previous chats" onClick={onClose}><Icon name="close" size={18} /></button>}
+      </div>
+      <button type="button" className="btn btn-block new-chat" onClick={onNew}><Icon name="plus" size={16} />New chat</button>
+      {threads.data === undefined && !threads.error && <div className="thread-skeleton" role="status" aria-label="Loading chats"><span className="sk sk-line" /><span className="sk sk-line" /><span className="sk sk-line" /></div>}
+      {threads.data?.length === 0 && <p className="muted threads-empty">Your chats with Shebly show up here.</p>}
+      {rows && threads.data!.length > 0 && rows.length === 0 && <p className="muted threads-empty">No chat matches "{q.trim()}".</p>}
+      <ul>
+        {rows?.map((t) => (
+          <li key={t.id}>
+            <button type="button" className={`thread-row ${t.id === threadId ? 'is-active' : ''}`} aria-current={t.id === threadId ? 'true' : undefined} onClick={() => onSelect(t.id)}>
+              <IconTile name="chat" />
+              <span className="thread-title">{t.title}</span>
+              <span className="thread-date">{relTime(t.updated_at)}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </aside>
+  );
+}
+
+// ---------- chat pane ----------
+interface ChatProps {
+  threads: Query<Thread[]>; threadId: string | null; setThreadId: (id: string | null) => void; onNew: () => void;
+  inputRef: RefObject<HTMLTextAreaElement>; chatsOpen: boolean; toggleChats: () => void;
+}
+
+export function ChatPane({ threads, threadId, setThreadId, onNew, inputRef, chatsOpen, toggleChats }: ChatProps) {
+  const { me } = useSession();
+  const runs = useQuery<RunSummary[]>('/api/runs', ['run.updated', 'delivery.updated', 'step.updated']);
+  const listings = useQuery<ListingRow[]>('/api/listings', ['listing.updated']);
+  const thread = useQuery<{ thread: Thread; messages: Message[] }>(threadId ? `/api/threads/${threadId}` : null, ['message.created'], (e) => e.data.threadId === threadId);
+
+  const [text, setText] = useState('');
+  const [sending, setSending] = useState<{ threadId: string | null; text: string; base: number } | null>(null);
+  const [progress, setProgress] = useState<string | null>(null);
+  const [sendError, setSendError] = useState<string | null>(null);
+  const [placeholder, setPlaceholder] = useState('Ask Shebly to launch a listing');
+  const endRef = useRef<HTMLDivElement>(null);
+  const reloadThread = useRef(thread.reload); reloadThread.current = thread.reload;
+  const reloadThreads = threads.reload;
+
+  useLiveEvent((e) => { if (e.name === 'assistant.progress' && sending && e.data.threadId === sending.threadId && typeof e.data.text === 'string') setProgress(e.data.text); });
+  // A thread that no longer exists (deleted workspace data, stale id) falls back to a new chat.
+  useEffect(() => { if (thread.error && !thread.data && (thread.error as any).status === 404) setThreadId(null); }, [thread.error, thread.data, setThreadId]);
+
+  const messages = thread.data?.messages ?? [];
+  const count = messages.length;
+  const send = useCallback(async (raw: string) => {
+    const t = raw.trim();
+    if (!t || sending) return;
+    setSendError(null); setProgress(null);
+    let id = threadId;
+    try {
+      if (!id) {
+        setSending({ threadId: null, text: t, base: 0 });
+        id = (await api<Thread>('/api/threads', { method: 'POST' })).id;
+        setThreadId(id);
+      }
+      setSending({ threadId: id, text: t, base: threadId ? count : 0 });
+      await api(`/api/threads/${id}/messages`, { body: { text: t } });
+    } catch (e) {
+      setSendError(errorText(e)); setText((cur) => cur || t);
+    } finally {
+      await Promise.all([reloadThread.current(), reloadThreads()]);
+      setSending(null); setProgress(null);
+    }
+  }, [sending, threadId, count, setThreadId, reloadThreads]);
+
+  const showPending = !!sending && (sending.threadId === threadId || sending.threadId === null) && count <= sending.base;
+  useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }); }, [count, showPending, progress, threadId]);
+  useEffect(() => { const el = inputRef.current; if (el) { el.style.height = 'auto'; el.style.height = `${Math.min(el.scrollHeight, 160)}px`; } }, [text, inputRef]);
+
+  const submit = (e?: FormEvent) => { e?.preventDefault(); if (!text.trim() || sending) return; const t = text; setText(''); void send(t); };
+  const chips = [
+    { label: 'Launch a listing', run: () => { setText('Launch '); inputRef.current?.focus(); } },
+    { label: 'What needs me?', run: () => void send('What needs me?') },
+    { label: 'Paste a listing link', run: () => { setPlaceholder('Paste the listing link here'); inputRef.current?.focus(); } },
+  ];
+  const empty = !threadId || (thread.data !== undefined && count === 0 && !sending);
+  const title = threadId ? thread.data?.thread.title ?? threads.data?.find((t) => t.id === threadId)?.title ?? 'Chat' : 'New chat';
+
+  return (
+    <Ctx.Provider value={{ runs: runs.data, listings: listings.data, send: (t) => void send(t), busy: !!sending }}>
+      <section className="chat" aria-label="Chat with Shebly">
+        <header className="chat-head">
+          <button type="button" className="icon-btn" aria-label={chatsOpen ? 'Hide previous chats' : 'Show previous chats'} aria-expanded={chatsOpen} onClick={toggleChats}><Icon name="sidebar" /></button>
+          <h2 className="chat-title">{title}</h2>
+          <button type="button" className="icon-btn" aria-label="New chat" title="New chat" onClick={onNew}><Icon name="plus" /></button>
+        </header>
+
+        <div className="chat-scroll">
+          {empty && !showPending ? (
+            <div className="chat-empty">
+              <IconTile name="chat" tone="warm" />
+              <p className="chat-empty-title">What should Shebly handle, {me.user.name.split(' ')[0]}?</p>
+              <p className="muted">Name a listing to launch or paste a listing link. Shebly drafts three Instagram posts, you approve them once, and they publish on schedule.</p>
+            </div>
+          ) : (
+            <div className="chat-msgs">
+              {thread.data === undefined && !thread.error && threadId && !sending && <div role="status" aria-label="Loading chat" className="stack-s"><span className="sk sk-line" /><span className="sk sk-block" /></div>}
+              {thread.error && !thread.data ? <p className="note note-red" role="alert">{errorText(thread.error)}</p> : null}
+              {messages.map((m) => (
+                <div key={m.id} className={`msg msg-${m.role}`}>
+                  <span className="sr-only">{m.role === 'user' ? 'You: ' : 'Shebly: '}</span>
+                  {m.role === 'assistant' && <p className="msg-who" aria-hidden="true">Shebly</p>}
+                  <div className="msg-text">{m.content}</div>
+                  {m.card && <div className="msg-card"><MessageCard card={m.card} /></div>}
+                </div>
+              ))}
+              {showPending && <div className="msg msg-user is-pending"><div className="msg-text">{sending!.text}</div></div>}
+              {sending && <p className="working" role="status"><span className="working-dot" aria-hidden="true" />{progress ?? 'Working'}…</p>}
+              <div ref={endRef} />
+            </div>
+          )}
+        </div>
+
+        <div className="chat-foot">
+          {sendError && <p className="note note-red" role="alert">{sendError}</p>}
+          <form className="composer" onSubmit={submit}>
+            <label htmlFor="composer" className="sr-only">Message Shebly</label>
+            <textarea id="composer" ref={inputRef} rows={2} placeholder={placeholder} value={text} maxLength={4000}
+              onChange={(e) => setText(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); } }} />
+            <div className="composer-row">
+              <div className="composer-chips" role="group" aria-label="Suggestions">
+                {chips.map((c) => <button key={c.label} type="button" className="chip-btn" disabled={!!sending} onClick={c.run}>{c.label}</button>)}
+              </div>
+              <button type="submit" className="send-btn" aria-label="Send message" disabled={!!sending || !text.trim()}><Icon name="send" size={18} /></button>
+            </div>
+          </form>
+          <p className="composer-hint"><Kbd>Enter</Kbd> to send / <Kbd>Shift</Kbd> + <Kbd>Enter</Kbd> for a new line</p>
+        </div>
+      </section>
+    </Ctx.Provider>
+  );
+}

@@ -1,12 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { api, type Notification } from './api';
-import { useAnnounce, useLiveEvent, useQuery, useSession } from './hooks';
-import { Icon, fmtInstant } from './ui';
+import { api, type Notification, type Thread } from './api';
+import { useAnnounce, useLiveEvent, useMedia, useQuery, useSession } from './hooks';
+import { ChatPane, ThreadList } from './Chat';
+import { Palette, type Command } from './Palette';
+import { Icon, Kbd, fmtInstant } from './ui';
 
-const NAV = [
-  { to: '/', label: 'Home', icon: 'chat', match: (p: string) => p === '/' || p === '/chats' || p.startsWith('/c/') },
-  { to: '/today', label: 'Today', icon: 'today', match: (p: string) => p.startsWith('/today') || p.startsWith('/runs') },
+const isToday = (p: string) => p === '/' || p.startsWith('/today') || p.startsWith('/runs');
+const NAV: { to: string; label: string; mobileLabel?: string; icon: string; mobileIcon?: string; match: (p: string) => boolean }[] = [
+  { to: '/chat', label: 'Home', mobileLabel: 'Chat', icon: 'home', mobileIcon: 'chat', match: (p: string) => p === '/chat' },
+  { to: '/today', label: 'Today', icon: 'today', match: isToday },
   { to: '/listings', label: 'Listings', icon: 'listings', match: (p: string) => p.startsWith('/listings') },
   { to: '/profile', label: 'Profile', icon: 'profile', match: (p: string) => p.startsWith('/profile') },
   { to: '/settings', label: 'Settings', icon: 'settings', match: (p: string) => p.startsWith('/settings') },
@@ -16,16 +19,36 @@ function backFor(path: string): { to: string; label: string } | null {
   if (/^\/runs\/[^/]+\/review/.test(path)) return { to: path.replace(/\/review.*$/, ''), label: 'Run' };
   if (path.startsWith('/runs/')) return { to: '/today', label: 'Today' };
   if (path.startsWith('/listings/')) return { to: '/listings', label: 'Listings' };
-  if (path.startsWith('/c/')) return { to: '/chats', label: 'Chats' };
-  if (path === '/chats') return { to: '/', label: 'New chat' };
   return null;
 }
+const stored = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
+const store = (k: string, v: string | null) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* storage unavailable */ } };
 
 export function Shell() {
-  const { workspace } = useSession();
+  const { me, workspace } = useSession();
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const announce = useAnnounce();
+  const mobile = useMedia('(max-width: 899px)');
+  const wide = useMedia('(min-width: 1200px)');
+
+  // ---------- chat: one selected thread, kept across every route ----------
+  const threadKey = `thread:${workspace.id}`;
+  const threads = useQuery<Thread[]>('/api/threads', ['message.created']);
+  const [threadId, setThreadIdState] = useState<string | null>(() => stored(threadKey));
+  const setThreadId = useCallback((id: string | null) => { setThreadIdState(id); store(threadKey, id); }, [threadKey]);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const [chatsPinned, setChatsPinned] = useState(() => stored('chats') !== 'closed');
+  const [chatsDrawer, setChatsDrawer] = useState(false);
+  const chatsOpen = wide ? chatsPinned : chatsDrawer;
+  const toggleChats = () => { if (wide) { setChatsPinned((v) => { store('chats', v ? 'closed' : 'open'); return !v; }); } else setChatsDrawer((v) => !v); };
+  const focusComposer = useCallback(() => window.setTimeout(() => inputRef.current?.focus(), 0), []);
+  const newChat = useCallback(() => { setThreadId(null); setChatsDrawer(false); if (mobile) navigate('/chat'); focusComposer(); }, [setThreadId, mobile, navigate, focusComposer]);
+  const selectThread = (id: string) => { setThreadId(id); setChatsDrawer(false); };
+  useEffect(() => { if (wide) setChatsDrawer(false); }, [wide]);
+  useEffect(() => { if (pathname === '/chat' && !mobile) focusComposer(); }, [pathname, mobile, focusComposer]);
+
+  // ---------- notifications ----------
   const [open, setOpen] = useState(false);
   const bellRef = useRef<HTMLButtonElement>(null);
   const mobileBellRef = useRef<HTMLButtonElement>(null);
@@ -33,7 +56,6 @@ export function Shell() {
   const notes = useQuery<Notification[]>('/api/notifications', ['notification.created', 'run.updated', 'delivery.updated']);
   const unread = notes.data?.filter((n) => n.state === 'unread').length ?? 0;
   useLiveEvent((e) => { if (e.name === 'notification.created' && e.data.title) announce(`New notification: ${e.data.title}`); });
-
   useEffect(() => { setOpen(false); }, [pathname]);
   useEffect(() => {
     if (!open) return;
@@ -47,42 +69,90 @@ export function Shell() {
     document.addEventListener('mousedown', onDown);
     return () => { document.removeEventListener('keydown', onKey); document.removeEventListener('mousedown', onDown); };
   }, [open]);
-
   const openNote = async (n: Notification) => {
     setOpen(false);
     if (n.state === 'unread') { try { await api(`/api/notifications/${n.id}/read`, { method: 'POST' }); } catch { /* still navigate */ } void notes.reload(); }
     if (n.link) navigate(n.link);
   };
+
+  // ---------- command palette ----------
+  const [palette, setPalette] = useState(false);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPalette((v) => !v); } };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+  const commands = useMemo<Command[]>(() => [
+    { id: 'today', group: 'Go to', label: 'Today', sub: 'What needs you, what is running', icon: 'today', detail: 'Your current priority, runs in progress and what finished this week.', run: () => navigate('/today') },
+    { id: 'listings', group: 'Go to', label: 'Listings', sub: 'Facts, photos and launches', icon: 'listings', detail: 'Every listing with its facts, photos and confirmation status.', run: () => navigate('/listings') },
+    { id: 'profile', group: 'Go to', label: 'Profile', sub: 'Published and upcoming posts', icon: 'profile', detail: 'Your Instagram grid, with upcoming posts marked at their scheduled time.', run: () => navigate('/profile') },
+    { id: 'settings', group: 'Go to', label: 'Settings', sub: 'Workspace, Instagram, publishing', icon: 'settings', detail: 'Brand, the Instagram connection, pausing, notifications, usage and privacy.', run: () => navigate('/settings') },
+    { id: 'new-chat', group: 'Actions', label: 'New chat', sub: 'Start fresh with Shebly', icon: 'chat', detail: 'Opens an empty chat and puts the cursor in the composer.', run: newChat },
+    { id: 'add-listing', group: 'Actions', label: 'Add listing', sub: 'Paste a link or enter facts', icon: 'plus', detail: 'Opens the add listing form on the Listings page.', run: () => navigate('/listings?add=1') },
+  ], [navigate, newChat]);
+
   const back = backFor(pathname);
   const bellLabel = unread ? `Notifications, ${unread} unread` : 'Notifications';
+  const initials = me.user.name.split(/\s+/).map((s) => s[0]).slice(0, 2).join('').toUpperCase() || '?';
+  const onChat = pathname === '/chat';
+  const showChat = !mobile || onChat;
+  const showMain = !mobile || !onChat;
+  const list = <ThreadList threads={threads} threadId={threadId} onSelect={selectThread} onNew={newChat} onClose={wide ? undefined : () => setChatsDrawer(false)} />;
 
   return (
-    <div className="shell">
+    <div className={`shell ${wide && chatsPinned ? 'with-chats' : ''}`}>
       <a href="#main" className="skip-link">Skip to content</a>
       <nav className="rail" aria-label="Main">
         <div className="rail-mark" aria-hidden="true">R</div>
         <ul>
-          {NAV.map((n) => (
-            <li key={n.to}>
-              <NavLink to={n.to} className={() => `rail-link ${n.match(pathname) ? 'is-active' : ''}`} aria-current={n.match(pathname) ? 'page' : undefined} title={n.label}>
-                <Icon name={n.icon} /><span className="rail-label">{n.label}</span>
-              </NavLink>
-            </li>
-          ))}
+          {NAV.map((n) => {
+            const on = n.match(pathname);
+            return (
+              <li key={n.to}>
+                <NavLink to={n.to} className={() => `rail-link ${on ? 'is-active' : ''}`} aria-current={on ? 'page' : undefined} title={n.label}>
+                  <Icon name={mobile ? n.mobileIcon ?? n.icon : n.icon} size={22} /><span className="rail-label">{mobile ? n.mobileLabel ?? n.label : n.label}</span>
+                </NavLink>
+              </li>
+            );
+          })}
         </ul>
-        <button type="button" ref={bellRef} className={`rail-link rail-bell ${open ? 'is-active' : ''}`} aria-label={bellLabel} aria-expanded={open} title="Notifications" onClick={() => setOpen((o) => !o)}>
-          <Icon name="bell" />{unread > 0 && <span className="badge" aria-hidden="true">{unread > 9 ? '9+' : unread}</span>}
+        <button type="button" className="rail-link rail-extra" aria-label="Open command palette" title="Command palette (Ctrl or Cmd + K)" onClick={() => setPalette(true)}><Icon name="search" size={22} /></button>
+        <button type="button" ref={bellRef} className={`rail-link rail-extra ${open ? 'is-active' : ''}`} aria-label={bellLabel} aria-expanded={open} title="Notifications" onClick={() => setOpen((o) => !o)}>
+          <Icon name="bell" size={22} />{unread > 0 && <span className="badge" aria-hidden="true">{unread > 9 ? '9+' : unread}</span>}
         </button>
+        <NavLink to="/settings#account" className="avatar rail-extra" aria-label={`Account: ${me.user.name}`} title={me.user.name}>{initials}</NavLink>
       </nav>
 
       <header className="topbar">
-        {back
+        {back && !onChat
           ? <NavLink to={back.to} className="topbar-back"><Icon name="back" size={18} />{back.label}</NavLink>
           : <span className="topbar-name">{workspace.name}</span>}
-        <button type="button" ref={mobileBellRef} className="icon-btn" aria-label={bellLabel} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-          <Icon name="bell" />{unread > 0 && <span className="badge" aria-hidden="true">{unread > 9 ? '9+' : unread}</span>}
-        </button>
+        <div className="row">
+          <button type="button" className="icon-btn" aria-label="Open command palette" onClick={() => setPalette(true)}><Icon name="search" /></button>
+          <button type="button" ref={mobileBellRef} className="icon-btn" aria-label={bellLabel} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+            <Icon name="bell" />{unread > 0 && <span className="badge" aria-hidden="true">{unread > 9 ? '9+' : unread}</span>}
+          </button>
+        </div>
       </header>
+
+      {wide && chatsPinned && <div className="col-chats">{list}</div>}
+      {!wide && chatsDrawer && (
+        <div className="drawer-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) setChatsDrawer(false); }} onKeyDown={(e) => { if (e.key === 'Escape') setChatsDrawer(false); }}>
+          <div className="drawer">{list}</div>
+        </div>
+      )}
+
+      {showChat && (
+        <div className="col-chat">
+          <ChatPane threads={threads} threadId={threadId} setThreadId={setThreadId} onNew={newChat} inputRef={inputRef} chatsOpen={chatsOpen} toggleChats={toggleChats} />
+        </div>
+      )}
+
+      {showMain && (
+        <main id="main" className="main" tabIndex={-1}>
+          <Outlet />
+        </main>
+      )}
 
       {open && (
         <div className="notif-panel" role="dialog" aria-label="Notifications" tabIndex={-1} ref={panelRef}>
@@ -102,12 +172,10 @@ export function Shell() {
               </li>
             ))}
           </ul>
+          <p className="notif-foot"><Kbd>Esc</Kbd> to close</p>
         </div>
       )}
-
-      <main id="main" className="main" tabIndex={-1}>
-        <Outlet />
-      </main>
+      {palette && <Palette commands={commands} onClose={() => setPalette(false)} />}
     </div>
   );
 }

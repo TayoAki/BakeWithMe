@@ -18,7 +18,6 @@
     "@fastify/cookie": "^11.0.1",
     "@fastify/multipart": "^9.0.1",
     "@fastify/static": "^8.0.3",
-    "@realtoros/contracts": "0.1.0",
     "fastify": "^5.1.0",
     "graphile-worker": "^0.16.6",
     "luxon": "^3.5.0",

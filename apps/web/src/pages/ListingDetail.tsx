@@ -24,7 +24,7 @@ function Detail({ listing, reload }: { listing: Listing; reload: () => Promise<v
   const dirtyKeys = Object.keys(form).filter((k) => form[k].trim() !== saved[k]);
   const dirty = dirtyKeys.length > 0;
   const verified = listing.status === 'verified';
-  // New facts from the server (another window, an import) replace the form only when nothing is being edited.
+  // A newer saved version (this save, another window) replaces what is in the form.
   const version = useRef(listing.version);
   useEffect(() => { if (version.current !== listing.version) { version.current = listing.version; setForm(toForm(listing)); } }, [listing]);
   useEffect(() => { if (!verified) setRights(false); }, [verified]);
@@ -78,7 +78,7 @@ function Detail({ listing, reload }: { listing: Listing; reload: () => Promise<v
               {(id, hint) => <textarea id={id} rows={4} maxLength={2000} aria-describedby={hint} value={form.description} onChange={(e) => setForm((s) => ({ ...s, description: e.target.value }))} />}
             </Field>
           </div>
-          {dirty && <p className="note note-amber">{verified ? 'Saving changes un-confirms this listing. You will need to confirm it again, and posts drafted from the old facts cannot be approved.' : 'You have unsaved changes.'}</p>}
+          {dirty && <p className="note note-amber">{verified ? 'Saving changes un-confirms this listing and withdraws any posts already scheduled from the old facts. You will need to confirm it again.' : 'You have unsaved changes.'}</p>}
           <ErrorNote error={save.error} onReload={() => void reload().then(() => save.setError(null))} />
           <div className="row">
             <button type="submit" className="btn" disabled={!dirty || !!save.busy}>{save.busy ? 'Saving…' : 'Save facts'}</button>

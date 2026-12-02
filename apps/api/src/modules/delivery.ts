@@ -52,8 +52,15 @@ export async function approveBatch(db: Db, ws: string, userId: string, campaignI
   if (!conn || conn.state !== 'active') throw new HttpError(409, 'Reconnect the Instagram account before scheduling.', { repair: 'reconnect' });
   if (!conn.can_publish) throw new HttpError(409, `@${conn.handle} is connected for reading only. Reconnect it with publishing access.`, { repair: 'reconnect' });
 
-  const current = await many(db, 'select id, slot, version, asset_ids, alt_text from post_versions where campaign_id = $1 and is_current order by slot', [campaignId]);
-  if (input.items.length !== current.length) throw new HttpError(422, 'Approve all three posts together.');
+  // Posts that are already live, or being published right now, are never approved again.
+  const settled = await many(db, `select distinct p.slot from deliveries d join post_versions p on p.id = d.post_version_id
+    where d.run_id = $1 and d.status in ('confirmed','publishing','unknown')`, [camp.run_id]);
+  const current = (await many(db, 'select id, slot, version, asset_ids, alt_text from post_versions where campaign_id = $1 and is_current order by slot', [campaignId]))
+    .filter((p) => !settled.some((s) => s.slot === p.slot));
+  if (!current.length) throw new HttpError(409, 'Every post in this run is already published or publishing.');
+  if (input.items.length !== current.length || input.items.some((it) => !current.some((c) => c.id === it.postVersionId))) {
+    throw new HttpError(settled.length ? 409 : 422, settled.length ? 'Some posts are already live. Reload and approve only the remaining ones.' : 'Approve all three posts together.');
+  }
   const errors: Record<string, string> = {};
   const resolved = input.items.map((it) => {
     const p = current.find((c) => c.id === it.postVersionId);

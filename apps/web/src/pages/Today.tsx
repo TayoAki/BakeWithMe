@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import type { RunSummary, Today } from '../api';
 import { useQuery, useSession } from '../hooks';
-import { Chip, Empty, PageHeader, PageState, fmtInstant } from '../ui';
+import { Chip, Empty, IconTile, PageHeader, PageState, fmtInstant } from '../ui';
 import { runNext } from './Run';
 
 function RunRow({ run, zone }: { run: RunSummary; zone: string }) {
@@ -43,7 +43,7 @@ export function TodayPage() {
           return (
             <Empty title="Nothing is in motion yet">
               <p className="muted">Add a listing, then ask Shebly to launch it. Runs that need you, runs in progress and this week's finished work all show up here.</p>
-              <div className="row wrap center"><Link className="btn btn-primary" to="/listings">Add a listing</Link><Link className="btn" to="/">Ask Shebly</Link></div>
+              <div className="row wrap center"><Link className="btn btn-primary" to="/listings">Add a listing</Link><Link className="btn" to="/chat">Ask Shebly</Link></div>
             </Empty>
           );
         }
@@ -52,8 +52,9 @@ export function TodayPage() {
         return (
           <>
             {top && next ? (
-              <section className={`hero ${top.status === 'needs_attention' ? 'hero-red' : 'hero-amber'}`} aria-labelledby="hero-title">
-                <div>
+              <section className="hero" aria-labelledby="hero-title">
+                <IconTile name={top.status === 'needs_attention' ? 'alert' : top.status === 'needs_review' ? 'review' : 'listings'} tone={top.status === 'needs_attention' ? 'red' : 'warm'} />
+                <div className="hero-main">
                   <p className="eyebrow">Current priority</p>
                   <h2 id="hero-title">{top.listing_title ?? 'Listing'}</h2>
                   <p>{next.text}</p>
@@ -64,8 +65,9 @@ export function TodayPage() {
                 </div>
               </section>
             ) : (
-              <section className="hero hero-calm" aria-labelledby="hero-title">
-                <div>
+              <section className="hero" aria-labelledby="hero-title">
+                <IconTile name="check" tone="green" />
+                <div className="hero-main">
                   <p className="eyebrow">Current priority</p>
                   <h2 id="hero-title">Nothing needs you right now</h2>
                   <p>Shebly is on schedule. You will get a notification when something needs a decision.</p>

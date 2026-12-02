@@ -63,7 +63,7 @@ function PostEditor({ post, handle, zone, time, setTime, error, onDirty, onSaved
         </div>
         {post.warnings?.map((w) => <p key={w} className="note note-amber">{w}</p>)}
         {live ? (
-          <p className="note">This post is already live{post.delivery?.permalink ? <> at <a href={post.delivery.permalink} target="_blank" rel="noreferrer">its Instagram link</a></> : ''}. To change it, edit it in Instagram.</p>
+          <p className="note"><span>This post is already live{post.delivery?.permalink ? <> at <a href={post.delivery.permalink} target="_blank" rel="noreferrer">its live link<span className="sr-only"> (opens in a new tab)</span></a></> : ''}. To change it, edit it in Instagram.</span></p>
         ) : (
           <>
             <Field label="Caption" hint={`${caption.length} of 2,200 characters`}>
@@ -115,16 +115,18 @@ function Review({ d, connections, reload }: { d: RunDetail; connections: Connect
   const finished = ['completed', 'cancelled'].includes(run.status);
   const livePosts = posts.filter((p) => p.delivery?.status === 'confirmed');
   const busyPosts = posts.filter((p) => p.delivery && ['publishing', 'unknown'].includes(p.delivery.status));
+  // Live or in-flight posts are settled; only the rest can be approved.
+  const pending = posts.filter((p) => !livePosts.includes(p) && !busyPosts.includes(p));
   const anyDirty = Object.values(dirty).some(Boolean);
-  const rendering = posts.some((p) => p.images.length === 0);
-  const missingTime = posts.some((p) => !times[p.slot]);
-  const allScheduled = posts.length > 0 && posts.every((p) => p.delivery?.status === 'scheduled');
-  const unchanged = allScheduled && posts.every((p) => p.delivery!.dueLocal === times[p.slot] && p.delivery!.handle === conn?.handle);
+  const rendering = pending.some((p) => p.images.length === 0);
+  const missingTime = pending.some((p) => !times[p.slot]);
+  const allScheduled = pending.length > 0 && pending.every((p) => p.delivery?.status === 'scheduled');
+  const unchanged = allScheduled && pending.every((p) => p.delivery!.dueLocal === times[p.slot] && p.delivery!.handle === conn?.handle);
   const blocker = finished ? 'This run is finished.'
     : posts.length === 0 ? 'The drafts are not ready yet.'
-    : livePosts.length ? `Post ${livePosts.map((p) => p.slot).join(' and ')} is already live. Approving the batch again would publish it a second time, so approval is turned off here.`
+    : pending.length === 0 ? 'Every post in this run is already live.'
     : busyPosts.length ? 'A post is being published right now. Wait for it to finish.'
-    : run.staleFacts ? 'The listing facts changed after these posts were drafted. Confirm the listing, then start a new launch.'
+    : run.staleFacts ? 'The listing facts changed after these posts were drafted. Cancel this run, confirm the listing, then launch it again.'
     : !conn ? 'Connect an Instagram account that can publish.'
     : anyDirty ? 'Save or discard your edits first, so the previews show exactly what will be published.'
     : rendering ? 'An image is still rendering. This page updates by itself.'
@@ -137,17 +139,17 @@ function Review({ d, connections, reload }: { d: RunDetail; connections: Connect
     try {
       await api(`/api/campaigns/${run.campaignId}/approve`, {
         headers: { 'Idempotency-Key': idem.current },
-        body: { connectionId, zone, items: posts.map((p) => ({ postVersionId: p.id, version: p.version, scheduledLocal: times[p.slot] })) },
+        body: { connectionId, zone, items: pending.map((p) => ({ postVersionId: p.id, version: p.version, scheduledLocal: times[p.slot] })) },
       });
     } catch (e) {
       if (e instanceof ApiError && e.extra.errors && typeof e.extra.errors === 'object') setPostErrors(e.extra.errors as Record<string, string>);
       throw e;
     }
     idem.current = newKey();
-    announce(`Approved. ${posts.length} posts are scheduled.`);
+    announce(`Approved. ${pending.length} ${pending.length === 1 ? 'post is' : 'posts are'} scheduled.`);
     navigate(`/runs/${run.id}`);
   });
-  const ordered = [...posts].sort((a, b) => (times[a.slot] ?? '').localeCompare(times[b.slot] ?? ''));
+  const ordered = [...pending].sort((a, b) => (times[a.slot] ?? '').localeCompare(times[b.slot] ?? ''));
 
   return (
     <>
@@ -188,12 +190,13 @@ function Review({ d, connections, reload }: { d: RunDetail; connections: Connect
             <li>Editing a post after approval withdraws that post's approval.</li>
             <li>You can pause or cancel from the run until a post is published.</li>
           </ul>
-          {blocker && <p className={`note ${livePosts.length || !conn ? 'note-red' : 'note-amber'}`} role="status">{blocker}</p>}
+          {livePosts.length > 0 && pending.length > 0 && <p className="note">Post {livePosts.map((p) => p.slot).join(' and ')} {livePosts.length === 1 ? 'is' : 'are'} already live and will not be published again.</p>}
+          {blocker && <p className={`note ${!conn ? 'note-red' : 'note-amber'}`} role="status">{blocker}</p>}
           <ErrorNote error={act.error} onReload={() => void reload().then(() => { act.setError(null); setPostErrors({}); })}>
             {act.error instanceof ApiError && act.error.extra.repair === 'reconnect' && <Link className="btn btn-small" to="/settings#instagram">Open Settings</Link>}
           </ErrorNote>
           <button type="button" className="btn btn-primary btn-block btn-large" disabled={!!blocker || !!act.busy} onClick={approve}>
-            {act.busy ? 'Scheduling…' : `Approve and schedule ${posts.length || 3} posts`}
+            {act.busy ? 'Scheduling…' : `Approve and schedule ${pending.length || 3} ${pending.length === 1 ? 'post' : 'posts'}`}
           </button>
         </aside>
       </div>

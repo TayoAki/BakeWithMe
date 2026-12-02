@@ -5,7 +5,6 @@ import { Announcer, EventStream, SessionContext } from './hooks';
 import { Shell } from './Shell';
 import { Login, Signup } from './pages/Auth';
 import { Welcome } from './pages/Welcome';
-import { Home } from './pages/Home';
 import { TodayPage } from './pages/Today';
 import { ListingsPage } from './pages/Listings';
 import { ListingDetailPage } from './pages/ListingDetail';
@@ -71,10 +70,9 @@ export function App() {
         <EventStream workspaceId={workspace.id} />
         <Routes>
           <Route element={<Shell />}>
-            <Route index element={<Home />} />
-            <Route path="chats" element={<Home history />} />
-            <Route path="c/:threadId" element={<Home />} />
+            <Route index element={<TodayPage />} />
             <Route path="today" element={<TodayPage />} />
+            <Route path="chat" element={<TodayPage />} />
             <Route path="listings" element={<ListingsPage />} />
             <Route path="listings/:id" element={<ListingDetailPage />} />
             <Route path="runs/:id" element={<RunPage />} />
