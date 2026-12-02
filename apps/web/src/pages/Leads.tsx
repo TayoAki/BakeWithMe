@@ -1,0 +1,249 @@
+import { useEffect, useId, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { api, type ListingRow } from '../api';
+import { useAction, useAnnounce, useQuery } from '../hooks';
+import { Chip, Empty, ErrorNote, Field, Icon, PageHeader, PageState, relTime } from '../ui';
+
+interface Lead {
+  id: string; source: string; name: string; email: string | null; phone: string | null; handle: string | null; message: string; answers: Record<string, string>;
+  status: 'new' | 'contacted' | 'qualified' | 'won' | 'lost'; notes: string; followUpAt: string | null; followUpDraft: string | null; createdAt: string;
+  listingId: string | null; listingTitle: string | null; pageTitle: string | null; inboxItemId: string | null;
+}
+interface Leads { leads: Lead[]; counts: { new: number; active: number; won: number; due: number } }
+interface PageRow { id: string; slug: string; kind: 'bio' | 'listing' | 'quiz' | 'guide'; title: string; published: boolean; views: number; leads: number; listingId: string | null; listingTitle: string | null; listingStatus: string | null }
+interface Content { headline: string; intro: string; cta: string; links: { label: string; url: string }[]; showListings: boolean; questions: { id: string; label: string; options: string[] }[]; sections: { heading: string; body: string }[] }
+interface PageFull extends PageRow { content: Content }
+
+const STATUS: Record<Lead['status'], { label: string; tone: 'amber' | 'accent' | 'green' | 'neutral' }> = {
+  new: { label: 'New', tone: 'amber' }, contacted: { label: 'Contacted', tone: 'accent' }, qualified: { label: 'Qualified', tone: 'accent' }, won: { label: 'Won', tone: 'green' }, lost: { label: 'Closed', tone: 'neutral' },
+};
+const SOURCE: Record<string, string> = { page: 'Buyer page', quiz: 'Buyer quiz', guide: 'Guide', dm: 'Instagram message', comment: 'Instagram comment', manual: 'Added by you' };
+const KIND: Record<PageRow['kind'], string> = { bio: 'Link in bio', listing: 'Listing page', quiz: 'Buyer quiz', guide: 'Guide' };
+const QUESTION: Record<string, string> = { timeline: 'Timeline', budget: 'Budget', beds: 'Bedrooms', financing: 'Financing' };
+
+function LeadCard({ lead, focus, onChanged }: { lead: Lead; focus: boolean; onChanged: () => Promise<void> }) {
+  const [openState, setOpen] = useState(focus);
+  const [notes, setNotes] = useState(lead.notes);
+  const [draft, setDraft] = useState(lead.followUpDraft ?? '');
+  const act = useAction();
+  const announce = useAnnounce();
+  const ref = useRef<HTMLLIElement>(null);
+  const ids = { status: useId(), notes: useId(), draft: useId() };
+  useEffect(() => { setDraft(lead.followUpDraft ?? ''); }, [lead.followUpDraft]);
+  useEffect(() => { if (focus) ref.current?.scrollIntoView({ block: 'center' }); }, [focus]);
+  const who = lead.name || lead.email || (lead.handle ? `@${lead.handle}` : 'Someone');
+  const due = lead.followUpAt && new Date(lead.followUpAt) <= new Date() && !['won', 'lost'].includes(lead.status);
+  const patch = (key: string, body: Record<string, unknown>, said?: string) => void act.run(key, async () => { await api(`/api/leads/${lead.id}`, { method: 'PATCH', body }); if (said) announce(said); await onChanged(); });
+  const write = () => void act.run('draft', async () => { const r = await api<{ draft: string }>(`/api/leads/${lead.id}/follow-up`, { body: {} }); setDraft(r.draft); });
+  const copy = () => void navigator.clipboard?.writeText(draft).then(() => announce('Follow-up copied.'));
+  const remove = () => { if (window.confirm(`Delete ${who} and their details? This cannot be undone.`)) void act.run('delete', async () => { await api(`/api/leads/${lead.id}`, { method: 'DELETE' }); await onChanged(); }); };
+  const answers = Object.entries(lead.answers ?? {});
+  return (
+    <li ref={ref} className={`card lead ${focus ? 'is-focus' : ''}`}>
+      <button type="button" className="lead-head" aria-expanded={openState} onClick={() => setOpen((o) => !o)}>
+        <span className="inbox-avatar" aria-hidden="true">{who.replace('@', '').slice(0, 1).toUpperCase()}</span>
+        <span className="lead-who"><strong>{who}</strong><span className="muted small">{SOURCE[lead.source] ?? lead.source}{lead.listingTitle ? ` · ${lead.listingTitle}` : ''} · {relTime(lead.createdAt)}</span></span>
+        {due && <Chip tone="red" label={lead.status === 'new' ? 'Contact today' : 'Follow up'} />}
+        <Chip tone={STATUS[lead.status].tone} label={STATUS[lead.status].label} />
+        <span className={`chev ${openState ? 'is-open' : ''}`}><Icon name="right" size={18} /></span>
+      </button>
+      {openState && (
+        <div className="lead-body">
+          <div className="row wrap">
+            {lead.email && <a className="btn btn-small" href={`mailto:${lead.email}${draft ? `?body=${encodeURIComponent(draft)}` : ''}`}>Email {lead.email}</a>}
+            {lead.phone && <a className="btn btn-small" href={`tel:${lead.phone.replace(/[^0-9+]/g, '')}`}>Call {lead.phone}</a>}
+            {lead.inboxItemId && <Link className="btn btn-small" to={`/inbox?item=${lead.inboxItemId}`}>Open the conversation</Link>}
+            {lead.listingId && <Link className="btn btn-small btn-quiet" to={`/listings/${lead.listingId}`}>View the listing</Link>}
+          </div>
+          {lead.message && <p className="inbox-body">{lead.message}</p>}
+          {answers.length > 0 && <dl className="lead-answers">{answers.map(([k, v]) => <div key={k}><dt>{QUESTION[k] ?? k}</dt><dd>{v}</dd></div>)}</dl>}
+          <div className="lead-grid">
+            <div className="field"><label htmlFor={ids.status}>Status</label>
+              <select id={ids.status} value={lead.status} disabled={!!act.busy} onChange={(e) => patch('status', { status: e.target.value }, `${who} marked ${STATUS[e.target.value as Lead['status']].label.toLowerCase()}.`)}>
+                {Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+              </select>
+              {lead.followUpAt && !['won', 'lost'].includes(lead.status) && <p className="hint">Next follow-up {new Date(lead.followUpAt).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}</p>}
+            </div>
+            <div className="field"><label htmlFor={ids.notes}>Notes</label>
+              <textarea id={ids.notes} rows={2} maxLength={4000} value={notes} onChange={(e) => setNotes(e.target.value)} onBlur={() => { if (notes !== lead.notes) patch('notes', { notes }); }} placeholder="Only you see these" />
+            </div>
+          </div>
+          <div className="field"><label htmlFor={ids.draft}>Follow-up message</label>
+            <textarea id={ids.draft} rows={4} maxLength={2000} value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={() => { if (draft !== (lead.followUpDraft ?? '')) patch('draftsave', { followUpDraft: draft }); }} placeholder="Ask Shebly to write one, or write your own. You send it yourself." />
+          </div>
+          <ErrorNote error={act.error} />
+          <div className="row wrap">
+            <button type="button" className="btn btn-small btn-primary" disabled={!!act.busy} onClick={write}>{act.busy === 'draft' ? 'Writing…' : draft ? 'Write another' : 'Write a follow-up'}</button>
+            {draft && <button type="button" className="btn btn-small" onClick={copy}>Copy</button>}
+            {lead.status === 'new' && <button type="button" className="btn btn-small" disabled={!!act.busy} onClick={() => patch('status', { status: 'contacted' }, `${who} marked contacted.`)}>Mark contacted</button>}
+            <button type="button" className="btn btn-small btn-danger-quiet" disabled={!!act.busy} onClick={remove}>Delete</button>
+          </div>
+        </div>
+      )}
+    </li>
+  );
+}
+
+function AddLead({ onDone }: { onDone: () => Promise<void> }) {
+  const [v, setV] = useState({ name: '', email: '', phone: '', message: '' });
+  const act = useAction();
+  const save = (e: React.FormEvent) => { e.preventDefault(); void act.run('add', async () => { await api('/api/leads', { body: v }); await onDone(); }); };
+  const input = (label: string, k: keyof typeof v, type = 'text') => <Field label={label}>{(id) => <input id={id} type={type} value={v[k]} onChange={(e) => setV({ ...v, [k]: e.target.value })} />}</Field>;
+  return (
+    <form className="card stack" onSubmit={save}>
+      <h2>Add a lead</h2>
+      <div className="lead-grid">{input('Name', 'name')}{input('Email', 'email', 'email')}{input('Phone', 'phone', 'tel')}{input('What they asked for', 'message')}</div>
+      <ErrorNote error={act.error} />
+      <div className="row"><button type="submit" className="btn btn-primary" disabled={!!act.busy}>{act.busy ? 'Saving…' : 'Save lead'}</button><button type="button" className="btn btn-quiet" onClick={() => void onDone()}>Cancel</button></div>
+    </form>
+  );
+}
+
+function LeadsTab({ focus }: { focus: string | null }) {
+  const q = useQuery<Leads>('/api/leads', ['lead.created', 'lead.updated']);
+  const [adding, setAdding] = useState(false);
+  return (
+    <PageState q={q}>{(d) => (
+      <>
+        <div className="kpis">
+          <div className="kpi"><span className="kpi-n">{d.counts.due}</span><span className="muted small">to contact today</span></div>
+          <div className="kpi"><span className="kpi-n">{d.counts.new}</span><span className="muted small">new</span></div>
+          <div className="kpi"><span className="kpi-n">{d.counts.active}</span><span className="muted small">in progress</span></div>
+          <div className="kpi"><span className="kpi-n">{d.counts.won}</span><span className="muted small">won</span></div>
+        </div>
+        {adding ? <AddLead onDone={async () => { setAdding(false); await q.reload(); }} /> : <div className="row"><button type="button" className="btn" onClick={() => setAdding(true)}><Icon name="plus" size={16} />Add a lead</button></div>}
+        {d.leads.length === 0 ? (
+          <Empty title="No leads yet"><p className="muted">People who ask about a home through a buyer page, a message or a comment show up here with a follow-up ready to send.</p></Empty>
+        ) : <ul className="inbox-list">{d.leads.map((l) => <LeadCard key={l.id} lead={l} focus={l.id === focus} onChanged={q.reload} />)}</ul>}
+      </>
+    )}</PageState>
+  );
+}
+
+function PageEditor({ id, origin, onDone }: { id: string; origin: string; onDone: () => Promise<void> }) {
+  const q = useQuery<PageFull>(`/api/pages/${id}`);
+  const [p, setP] = useState<PageFull | null>(null);
+  const act = useAction();
+  const announce = useAnnounce();
+  useEffect(() => { if (q.data && !p) setP(q.data); }, [q.data, p]);
+  if (!p) return <div className="card"><ErrorNote error={q.error} /><span className="sk sk-block" /></div>;
+  const c = p.content;
+  const set = (patch: Partial<Content>) => setP({ ...p, content: { ...c, ...patch } });
+  const save = () => void act.run('save', async () => { await api(`/api/pages/${id}`, { method: 'PATCH', body: { title: p.title, slug: p.slug, content: c } }); announce('Page saved.'); await onDone(); });
+  return (
+    <section className="card stack" aria-label={`Edit ${p.title}`}>
+      <h2>Edit {KIND[p.kind].toLowerCase()}</h2>
+      <div className="lead-grid">
+        <Field label="Page name">{(i) => <input id={i} type="text" maxLength={120} value={p.title} onChange={(e) => setP({ ...p, title: e.target.value })} />}</Field>
+        <Field label="Link" hint={`${origin}/p/${p.slug}`}>{(i, h) => <input id={i} aria-describedby={h} type="text" maxLength={60} spellCheck={false} value={p.slug} onChange={(e) => setP({ ...p, slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-') })} />}</Field>
+        <Field label="Headline">{(i) => <input id={i} type="text" maxLength={120} value={c.headline} onChange={(e) => set({ headline: e.target.value })} />}</Field>
+        <Field label="Button label">{(i) => <input id={i} type="text" maxLength={40} value={c.cta} onChange={(e) => set({ cta: e.target.value })} />}</Field>
+      </div>
+      <Field label={p.kind === 'listing' ? 'Description (leave empty to use the listing description)' : 'Introduction'}>{(i) => <textarea id={i} rows={3} maxLength={600} value={c.intro} onChange={(e) => set({ intro: e.target.value })} />}</Field>
+      {p.kind === 'bio' && (
+        <>
+          <label className="check"><input type="checkbox" checked={c.showListings} onChange={(e) => set({ showListings: e.target.checked })} /> Show my confirmed listings</label>
+          <h3>Extra links</h3>
+          {c.links.map((l, n) => (
+            <div key={n} className="page-link-row">
+              <input type="text" aria-label={`Link ${n + 1} label`} placeholder="Label" maxLength={60} value={l.label} onChange={(e) => set({ links: c.links.map((x, k) => (k === n ? { ...x, label: e.target.value } : x)) })} />
+              <input type="url" aria-label={`Link ${n + 1} address`} placeholder="https://" maxLength={300} value={l.url} onChange={(e) => set({ links: c.links.map((x, k) => (k === n ? { ...x, url: e.target.value } : x)) })} />
+              <button type="button" className="icon-btn" aria-label={`Remove link ${n + 1}`} onClick={() => set({ links: c.links.filter((_, k) => k !== n) })}><Icon name="close" size={18} /></button>
+            </div>
+          ))}
+          {c.links.length < 8 && <div className="row"><button type="button" className="btn btn-small" onClick={() => set({ links: [...c.links, { label: '', url: 'https://' }] })}><Icon name="plus" size={16} />Add a link</button></div>}
+        </>
+      )}
+      {p.kind === 'guide' && c.sections.map((s, n) => (
+        <div key={n} className="stack page-section">
+          <Field label={`Section ${n + 1}${n === 0 ? ' (shown before the form)' : ''}`}>{(i) => <input id={i} type="text" maxLength={120} value={s.heading} onChange={(e) => set({ sections: c.sections.map((x, k) => (k === n ? { ...x, heading: e.target.value } : x)) })} />}</Field>
+          <textarea aria-label={`Section ${n + 1} text`} rows={4} maxLength={2500} value={s.body} onChange={(e) => set({ sections: c.sections.map((x, k) => (k === n ? { ...x, body: e.target.value } : x)) })} />
+        </div>
+      ))}
+      {p.kind === 'quiz' && <p className="muted small">The quiz asks about timeline, budget, bedrooms and financing, then shows your confirmed listings that fit.</p>}
+      <ErrorNote error={act.error} />
+      <div className="row wrap"><button type="button" className="btn btn-primary" disabled={!!act.busy} onClick={save}>{act.busy ? 'Saving…' : 'Save page'}</button><button type="button" className="btn btn-quiet" onClick={() => void onDone()}>Cancel</button></div>
+    </section>
+  );
+}
+
+function PagesTab() {
+  const q = useQuery<{ pages: PageRow[]; origin: string }>('/api/pages', ['page.updated', 'lead.created']);
+  const listings = useQuery<ListingRow[]>('/api/listings', ['listing.updated']);
+  const act = useAction();
+  const announce = useAnnounce();
+  const [editing, setEditing] = useState<string | null>(null);
+  const [listingId, setListingId] = useState('');
+  const [topic, setTopic] = useState('');
+  const ids = { listing: useId(), topic: useId() };
+  const create = (key: string, body: Record<string, unknown>) => void act.run(key, async () => { const r = await api<{ id: string }>('/api/pages', { body }); await q.reload(); setEditing(r.id); });
+  const publish = (p: PageRow) => void act.run(`pub-${p.id}`, async () => { await api(`/api/pages/${p.id}`, { method: 'PATCH', body: { published: !p.published } }); announce(p.published ? `${p.title} is no longer public.` : `${p.title} is live.`); await q.reload(); });
+  const remove = (p: PageRow) => { if (window.confirm(`Delete "${p.title}"? Its link stops working. Leads it collected are kept.`)) void act.run(`del-${p.id}`, async () => { await api(`/api/pages/${p.id}`, { method: 'DELETE' }); await q.reload(); }); };
+  return (
+    <PageState q={q}>{(d) => {
+      const has = (k: PageRow['kind']) => d.pages.some((p) => p.kind === k);
+      const free = (listings.data ?? []).filter((l) => !d.pages.some((p) => p.kind === 'listing' && p.listingId === l.id));
+      if (editing) return <PageEditor id={editing} origin={d.origin} onDone={async () => { setEditing(null); await q.reload(); }} />;
+      return (
+        <>
+          <ErrorNote error={act.error} />
+          {d.pages.length === 0 ? <Empty title="No buyer pages yet"><p className="muted">A buyer page is a public link you put in your Instagram bio or a post. Visitors leave their details and land in your leads.</p></Empty> : (
+            <ul className="card list">
+              {d.pages.map((p) => {
+                const url = `${d.origin}/p/${p.slug}`;
+                return (
+                  <li key={p.id} className="page-row">
+                    <div className="page-row-main">
+                      <p><strong>{p.title}</strong> <span className="muted small">· {KIND[p.kind]}</span></p>
+                      <p className="muted small">{p.published ? <a href={url} target="_blank" rel="noreferrer">{url.replace(/^https?:\/\//, '')}</a> : 'Not public yet'} · {p.views} {p.views === 1 ? 'view' : 'views'} · {p.leads} {p.leads === 1 ? 'lead' : 'leads'}</p>
+                      {p.kind === 'listing' && p.listingStatus !== 'verified' && <p className="hint">Confirm the listing facts before this page can go live.</p>}
+                    </div>
+                    <div className="row wrap">
+                      <Chip tone={p.published ? 'green' : 'neutral'} label={p.published ? 'Live' : 'Draft'} />
+                      {p.published && <button type="button" className="btn btn-small" onClick={() => void navigator.clipboard?.writeText(url).then(() => announce('Link copied.'))}>Copy link</button>}
+                      <button type="button" className="btn btn-small" onClick={() => setEditing(p.id)}>Edit</button>
+                      <button type="button" className={`btn btn-small ${p.published ? '' : 'btn-primary'}`} disabled={!!act.busy} onClick={() => publish(p)}>{p.published ? 'Unpublish' : 'Publish'}</button>
+                      <button type="button" className="btn btn-small btn-quiet" disabled={!!act.busy} aria-label={`Delete ${p.title}`} onClick={() => remove(p)}>Delete</button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          <section className="card stack" aria-labelledby="new-page">
+            <h2 id="new-page">Create a page</h2>
+            <div className="page-new">
+              {!has('bio') && <div><h3>Link in bio</h3><p className="muted small">One link for your Instagram profile: your listings, your other pages and a contact form.</p><button type="button" className="btn btn-small" disabled={!!act.busy} onClick={() => create('bio', { kind: 'bio' })}>Create</button></div>}
+              <div><h3>Listing page</h3><p className="muted small">Photos, facts and a showing request form for one home.</p>
+                <label htmlFor={ids.listing} className="sr-only">Listing</label>
+                <select id={ids.listing} value={listingId} onChange={(e) => setListingId(e.target.value)}><option value="">Choose a listing</option>{free.map((l) => <option key={l.id} value={l.id}>{l.title}</option>)}</select>
+                <button type="button" className="btn btn-small" disabled={!!act.busy || !listingId} onClick={() => create('listing', { kind: 'listing', listingId })}>Create</button></div>
+              {!has('quiz') && <div><h3>Buyer quiz</h3><p className="muted small">Four questions, then the homes that fit. Captures serious buyers.</p><button type="button" className="btn btn-small" disabled={!!act.busy} onClick={() => create('quiz', { kind: 'quiz' })}>Create</button></div>}
+              <div><h3>Guide</h3><p className="muted small">Shebly writes a short guide on a topic you choose. Visitors leave an email to read all of it.</p>
+                <label htmlFor={ids.topic} className="sr-only">Guide topic</label>
+                <input id={ids.topic} type="text" maxLength={120} placeholder="e.g. Buying your first home in Atlanta" value={topic} onChange={(e) => setTopic(e.target.value)} />
+                <button type="button" className="btn btn-small" disabled={!!act.busy} onClick={() => create('guide', { kind: 'guide', topic })}>{act.busy === 'guide' ? 'Writing…' : 'Create'}</button></div>
+            </div>
+          </section>
+        </>
+      );
+    }}</PageState>
+  );
+}
+
+export function LeadsPage() {
+  const [params, setParams] = useSearchParams();
+  const tab = params.get('tab') === 'pages' ? 'pages' : 'leads';
+  return (
+    <div className="page">
+      <PageHeader title="Leads" back={{ to: '/today', label: 'Today' }}>
+        <p className="muted">Everyone who asked about a home, and the public pages that bring them in.</p>
+      </PageHeader>
+      <div className="segmented" role="group" aria-label="Section">
+        <button type="button" aria-pressed={tab === 'leads'} onClick={() => setParams({})}>Leads</button>
+        <button type="button" aria-pressed={tab === 'pages'} onClick={() => setParams({ tab: 'pages' })}>Buyer pages</button>
+      </div>
+      {tab === 'leads' ? <LeadsTab focus={params.get('lead')} /> : <PagesTab />}
+    </div>
+  );
+}

@@ -1,3 +1,6 @@
+import { InboxPage } from './pages/Inbox';
+import { LeadsPage } from './pages/Leads';
+import { ReportsPage } from './pages/Reports';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Navigate, Route, Routes, useParams } from 'react-router-dom';
 import { api, ApiError, errorText, setWorkspaceId, type Me } from './api';
@@ -81,6 +84,9 @@ export function App() {
             <Route path="notifications" element={<NotificationsPage />} />
             <Route path="runs/:id" element={<RunPage />} />
             <Route path="runs/:id/review" element={<ReviewPage />} />
+            <Route path="inbox" element={<InboxPage />} />
+            <Route path="leads" element={<LeadsPage />} />
+            <Route path="reports" element={<ReportsPage />} />
             <Route path="profile" element={<ProfilePage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="login" element={<Navigate to="/" replace />} />

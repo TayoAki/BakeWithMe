@@ -1,3 +1,4 @@
+import { AutomationCard } from './Automation';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, errorText, type Listing, type ListingPhoto } from '../api';
@@ -327,6 +328,7 @@ function Detail({ listing, reload }: { listing: Listing; reload: () => Promise<v
           </>
         )}
       </section>
+      <AutomationCard listingId={listing.id} onChanged={reload} />
     </>
   );
 }

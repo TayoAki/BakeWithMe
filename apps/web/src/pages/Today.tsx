@@ -1,6 +1,6 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import type { Notification, RunSummary, Today, TodayListing } from '../api';
+import { api, type Notification, type RunSummary, type Today, type TodayListing } from '../api';
 import { useQuery, useSession } from '../hooks';
 import { Chip, Empty, Icon, IconTile, PageHeader, PageState, Thumb, fmtInstant, fmtLocal } from '../ui';
 import { runNext } from './Run';
@@ -45,6 +45,38 @@ function Group({ title, runs, zone, empty, showWait, all }: { title: string; run
         {all && <Link to="/runs" className="section-link">See all runs</Link>}
       </div>
       {runs.length === 0 ? <p className="muted">{empty}</p> : <ul className="card list">{runs.map((r) => <RunRow key={r.id} run={r} zone={zone} showWait={showWait} />)}</ul>}
+    </section>
+  );
+}
+
+interface PlanItem { key: string; kind: string; title: string; detail: string; link: string; priority: number; done: boolean }
+interface Plan { date: string; items: PlanItem[]; open: number; summary: string }
+const PLAN_ICON: Record<string, string> = { fix: 'alert', review: 'review', confirm: 'check', reply: 'inbox', follow_up: 'leads', listing_change: 'listings', publishing: 'today', setup: 'settings' };
+const PLAN_EVENTS = ['run.updated', 'delivery.updated', 'inbox.updated', 'lead.created', 'lead.updated', 'listing.updated'] as const;
+
+/** Today's plan: everything that needs the agent, most urgent first, with a tick box for what is handled. */
+function PlanWidget() {
+  const q = useQuery<Plan>('/api/plan', PLAN_EVENTS);
+  const [local, setLocal] = useState<Plan | null>(null);
+  const plan = local ?? q.data;
+  useEffect(() => { setLocal(null); }, [q.data]);
+  if (!plan || plan.items.length === 0) return null;
+  const tick = async (item: PlanItem) => {
+    setLocal({ ...plan, items: plan.items.map((i) => (i.key === item.key ? { ...i, done: !i.done } : i)) });
+    try { setLocal(await api<Plan>('/api/plan/done', { body: { key: item.key, done: !item.done } })); } catch { setLocal(null); }
+  };
+  return (
+    <section className="card widget plan" aria-labelledby="plan-title">
+      <header className="widget-head"><div><h2 className="widget-title" id="plan-title">Your plan for today</h2><p className="muted small">{plan.summary}</p></div></header>
+      <ul className="plan-list">
+        {plan.items.map((i) => (
+          <li key={i.key} className={`plan-item ${i.done ? 'is-done' : ''} ${i.priority === 0 && !i.done ? 'is-urgent' : ''}`}>
+            <input type="checkbox" checked={i.done} aria-label={`Done: ${i.title}`} onChange={() => void tick(i)} />
+            <span className="plan-icon" aria-hidden="true"><Icon name={PLAN_ICON[i.kind] ?? 'check'} size={18} /></span>
+            <Link to={i.link} className="plan-main"><strong>{i.title}</strong><span className="muted small">{i.detail}</span></Link>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }
@@ -264,6 +296,8 @@ export function TodayPage() {
                 {!d.running.length && <div className="hero-side"><Link className="btn btn-primary" to="/listings">Choose a listing</Link></div>}
               </section>
             )}
+
+            <PlanWidget />
 
             <div className="widgets">
               <WeekWidget week={d.week} />

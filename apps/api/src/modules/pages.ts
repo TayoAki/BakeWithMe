@@ -247,7 +247,7 @@ main{max-width:640px;margin:0 auto;padding:28px 20px 56px;display:grid;gap:26px}
 h1{font:600 32px/1.15 Georgia,"Times New Roman",serif;margin:0 0 8px;text-wrap:balance}h2{font-size:19px;margin:0 0 12px}p{margin:0}
 .tag{color:var(--c);font-weight:600;font-size:13px;letter-spacing:.08em;text-transform:uppercase;margin-bottom:6px}.facts{font-size:18px;font-weight:600}.body{white-space:pre-line}
 .bio{text-align:center;display:grid;gap:6px;justify-items:center}.avatar{width:72px;height:72px;border-radius:50%;background:var(--c);color:#fff;display:grid;place-items:center;font:600 30px Georgia,serif;margin-bottom:8px}
-.links{display:grid;gap:10px}.btn,button{display:block;text-align:center;padding:14px 18px;border-radius:12px;background:var(--c);color:#fff;font:600 16px/1.2 inherit;text-decoration:none;border:0;cursor:pointer;width:100%}
+.links{display:grid;gap:10px}.btn,button{display:block;text-align:center;padding:14px 18px;border-radius:12px;background:var(--c);color:#fff;font:inherit;font-weight:600;line-height:1.2;text-decoration:none;border:0;cursor:pointer;width:100%}
 .btn.ghost{background:#fff;color:var(--ink);border:1px solid var(--line)}button:disabled{opacity:.6}
 .cards{display:grid;gap:12px}.card{display:grid;grid-template-columns:96px 1fr;gap:14px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:14px;padding:10px;color:inherit;text-decoration:none}
 .card img{width:96px;height:96px;object-fit:cover;border-radius:10px}.card span{display:grid;gap:2px}.card small{color:var(--muted);font-size:14px}
@@ -255,7 +255,7 @@ h1{font:600 32px/1.15 Georgia,"Times New Roman",serif;margin:0 0 8px;text-wrap:b
 dl{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:0}dt{color:var(--muted);font-size:13px}dd{margin:0;font-weight:600}
 form,article,fieldset{background:#fff;border:1px solid var(--line);border-radius:16px;padding:20px;display:grid;gap:12px;margin:0}
 #quiz{display:grid;gap:14px}legend{font-weight:600;padding:0 6px}.choice{display:flex;gap:10px;align-items:center;padding:6px 0;font-weight:400}
-label{display:grid;gap:6px;font-weight:600;font-size:14px}.opt{font-weight:400;color:var(--muted)}
+label{display:block;font-weight:600;font-size:14px}label>input:not([type=checkbox]):not([type=radio]),label>textarea{display:block;margin-top:6px}.opt{font-weight:400;color:var(--muted)}
 input:not([type=checkbox]):not([type=radio]),textarea{font:inherit;padding:12px;border:1px solid #cfcabd;border-radius:10px;width:100%;background:#fff}
 input:focus-visible,textarea:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid color-mix(in srgb,var(--c) 45%,transparent);outline-offset:2px}
 .consent{display:flex;gap:10px;align-items:flex-start;font-weight:400}.consent input,.choice input{width:20px;height:20px;margin-top:2px;accent-color:var(--c)}

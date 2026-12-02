@@ -11,6 +11,9 @@ const NAV: { to: string; label: string; mobileLabel?: string; icon: string; mobi
   { to: '/chat', label: 'Home', mobileLabel: 'Chat', icon: 'home', mobileIcon: 'chat', match: (p: string) => p === '/chat' || p === '/' },
   { to: '/today', label: 'Today', icon: 'today', match: isToday },
   { to: '/listings', label: 'Listings', icon: 'listings', match: (p: string) => p.startsWith('/listings') },
+  { to: '/inbox', label: 'Inbox', icon: 'inbox', match: (p: string) => p.startsWith('/inbox') },
+  { to: '/leads', label: 'Leads', icon: 'leads', match: (p: string) => p.startsWith('/leads') },
+  { to: '/reports', label: 'Reports', icon: 'reports', match: (p: string) => p.startsWith('/reports') },
   { to: '/profile', label: 'Profile', icon: 'profile', match: (p: string) => p.startsWith('/profile') },
   { to: '/settings', label: 'Settings', icon: 'settings', match: (p: string) => p.startsWith('/settings') },
 ];
@@ -119,6 +122,10 @@ export function Shell() {
       { id: 'home', group: 'Go to', label: 'Home', sub: 'Just the chat with Shebly', icon: 'home', detail: 'Closes the app panel and gives the chat the whole stage.', run: () => navigate('/chat') },
       { id: 'today', group: 'Go to', label: 'Today', sub: needs ? `${needs} ${needs === 1 ? 'needs' : 'need'} you` : 'What needs you, what is running', icon: 'today', detail: 'Your current priority, runs in progress and what finished this week.', stats: [['Need you', String(needs)], ['Running', String(live)], ['All runs', String(rs.length)]], run: () => navigate('/today') },
       { id: 'listings', group: 'Go to', label: 'Listings', sub: `${ls.length} ${ls.length === 1 ? 'listing' : 'listings'}`, icon: 'listings', detail: 'Every listing with its facts, photos and confirmation status.', stats: [['Confirmed', String(ls.filter((l) => l.status === 'verified').length)], ['Waiting to confirm', String(ls.filter((l) => l.status !== 'verified').length)]], run: () => navigate('/listings') },
+      { id: 'inbox', group: 'Go to', label: 'Inbox', sub: 'Instagram messages and comments', icon: 'inbox', detail: 'Messages and comments sorted by urgency, each with a reply ready to send.', run: () => navigate('/inbox') },
+      { id: 'leads', group: 'Go to', label: 'Leads', sub: 'People who asked about a home', icon: 'leads', detail: 'Every lead with contact details, status and a follow-up ready to send.', run: () => navigate('/leads') },
+      { id: 'pages', group: 'Go to', label: 'Buyer pages', sub: 'Link in bio, listing pages, quiz, guide', icon: 'external', detail: 'Public pages that collect leads from your Instagram audience.', run: () => navigate('/leads?tab=pages') },
+      { id: 'reports', group: 'Go to', label: 'Reports', sub: 'Weekly summary', icon: 'reports', detail: 'Posts, messages and leads for each week, with a short written summary.', run: () => navigate('/reports') },
       { id: 'runs', group: 'Go to', label: 'Runs', sub: `${rs.length} ${rs.length === 1 ? 'run' : 'runs'} in the history`, icon: 'history', detail: 'Every Instagram launch, with its status, what it needs next and how many posts are published.', stats: [['Need you', String(needs)], ['Running', String(live)], ['All runs', String(rs.length)]], run: () => navigate('/runs') },
       { id: 'notifications-page', group: 'Go to', label: 'Notifications', sub: unread ? `${unread} unread` : 'Everything Shebly has flagged', icon: 'bell', detail: 'The full inbox of notifications, including the ones already handled.', run: () => navigate('/notifications') },
       { id: 'profile', group: 'Go to', label: 'Profile', sub: 'Published and upcoming posts', icon: 'profile', detail: 'Your Instagram grid, with upcoming posts marked at their scheduled time.', run: () => navigate('/profile') },
@@ -146,7 +153,7 @@ export function Shell() {
       <nav className="rail" aria-label="Main">
         <div className="rail-mark" aria-hidden="true">R</div>
         <ul>
-          {NAV.map((n) => {
+          {NAV.filter((n) => !mobile || n.to !== '/reports').map((n) => {
             const on = n.match(pathname);
             return (
               <li key={n.to}>

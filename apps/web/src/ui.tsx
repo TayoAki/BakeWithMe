@@ -88,6 +88,9 @@ const PATHS: Record<string, ReactNode> = {
   enter: <path d="M19 6v6a2 2 0 0 1-2 2H6m3.5-3.5L6 14l3.5 3.5" />,
   alert: <><path d="M12 4.5 3.5 19h17z" /><path d="M12 10v4.5M12 17v.2" /></>,
   check: <path d="m5 12.5 4.5 4.5L19 7.5" />,
+  inbox: <><path d="M4 13.5 6.5 5h11L20 13.5V19H4z" /><path d="M4 13.500h4.500l1 2.500h5l1-2.500H20" /></>,
+  leads: <><circle cx="9" cy="9" r="3.2" /><path d="M3.500 19c.6-3 2.800-4.500 5.500-4.500s4.900 1.500 5.500 4.500" /><circle cx="17" cy="8" r="2.400" /><path d="M16.500 13.200c2.200.2 3.600 1.500 4 3.800" /></>,
+  reports: <><path d="M4.500 19.500h15" /><path d="M7.500 16v-5M12 16V6M16.500 16v-8" /></>,
   review: <><rect x="4" y="4" width="16" height="16" rx="3" /><path d="m8.5 12.5 2.5 2.5 4.5-5" /></>,
 };
 export function Icon({ name, size = 20 }: { name: string; size?: number }) {
