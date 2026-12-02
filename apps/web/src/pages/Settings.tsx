@@ -1,0 +1,294 @@
+import { useEffect, useState, type FormEvent } from 'react';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { api, type Connection, type PrivacyRequest, type Usage, type WorkspaceSettings } from '../api';
+import { useAction, useAnnounce, useQuery, useSession } from '../hooks';
+import { Chip, ErrorNote, Field, Loading, PageHeader, PageState, ZoneSelect, fmtInstant, hourLabel, usd } from '../ui';
+import { DEFAULT_COLOR } from './Welcome';
+
+const HOURS = Array.from({ length: 24 }, (_, h) => h);
+const KIND_LABEL: Record<string, string> = { render: 'Image renders', source_fetch: 'Listing page imports', model_fast: 'Writing (fast model)', model_smart: 'Writing (larger model)' };
+const kindLabel = (k: string) => KIND_LABEL[k] ?? k.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
+
+function WorkspaceCard({ s, reload }: { s: WorkspaceSettings; reload: () => Promise<void> }) {
+  const session = useSession();
+  const announce = useAnnounce();
+  const w = s.workspace;
+  const [name, setName] = useState(w.name);
+  const [timezone, setTimezone] = useState(w.timezone);
+  const [displayName, setDisplayName] = useState(w.brand?.displayName ?? '');
+  const [color, setColor] = useState(w.brand?.color ?? DEFAULT_COLOR);
+  const [tagline, setTagline] = useState(w.brand?.tagline ?? '');
+  const [kept, setKept] = useState(0);
+  const act = useAction();
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    void act.run('save', async () => {
+      const brand: Record<string, string> = { color };
+      if (displayName.trim()) brand.displayName = displayName.trim();
+      if (tagline.trim()) brand.tagline = tagline.trim();
+      const r = await api<{ scheduledPostsKeepApprovedTime: number }>('/api/workspace', { method: 'PATCH', body: { name: name.trim(), timezone, brand } });
+      setKept(r.scheduledPostsKeepApprovedTime ?? 0);
+      announce('Workspace saved.');
+      await Promise.all([reload(), session.reload()]);
+    });
+  };
+  return (
+    <section className="card" aria-labelledby="ws-title">
+      <h2 id="ws-title">Workspace and brand</h2>
+      <form onSubmit={submit} className="stack">
+        <div className="grid-2">
+          <Field label="Workspace name">{(id) => <input id={id} type="text" required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />}</Field>
+          <Field label="Time zone" hint={timezone !== w.timezone ? 'Posts that are already scheduled keep the exact moment you approved.' : undefined}>{(id) => <ZoneSelect id={id} value={timezone} onChange={setTimezone} />}</Field>
+          <Field label="Name shown on your posts">{(id) => <input id={id} type="text" maxLength={80} value={displayName} onChange={(e) => setDisplayName(e.target.value)} />}</Field>
+          <Field label="Tagline">{(id) => <input id={id} type="text" maxLength={120} value={tagline} onChange={(e) => setTagline(e.target.value)} />}</Field>
+          <Field label="Brand color" hint="Used on the rendered post images.">{(id, hint) => <div className="color-row"><input id={id} type="color" aria-describedby={hint} value={color} onChange={(e) => setColor(e.target.value)} /><span className="mono">{color}</span></div>}</Field>
+        </div>
+        {kept > 0 && <p className="note note-amber">{kept} scheduled {kept === 1 ? 'post keeps' : 'posts keep'} the exact moment you approved. Open the run to reschedule if you want the new time zone to apply.</p>}
+        <ErrorNote error={act.error} />
+        <div className="row"><button type="submit" className="btn btn-primary" disabled={!!act.busy}>{act.busy ? 'Saving…' : 'Save workspace'}</button></div>
+      </form>
+    </section>
+  );
+}
+
+const yesNo = (ok: boolean) => <Chip tone={ok ? 'green' : 'red'} label={ok ? 'Yes' : 'No'} />;
+
+function ConnectionCard() {
+  const { me, workspace } = useSession();
+  const announce = useAnnounce();
+  const q = useQuery<Connection[]>('/api/connections');
+  const [params, setParams] = useSearchParams();
+  const [handle, setHandle] = useState('');
+  const [confirmDrop, setConfirmDrop] = useState<string | null>(null);
+  const act = useAction();
+  const sandbox = me.providerMode === 'sandbox';
+  const connectError = params.get('connect_error');
+  const connected = params.get('connected');
+  const clearParams = () => setParams({}, { replace: true });
+
+  const connectSandbox = (e: FormEvent) => {
+    e.preventDefault();
+    void act.run('connect', async () => {
+      const c = await api<Connection>('/api/connections/sandbox', { body: { handle: handle.trim().replace(/^@/, '') } });
+      setHandle(''); announce(`Connected simulated account @${c.handle}.`); await q.reload();
+    });
+  };
+  const connectLive = () => void act.run('live', async () => { const r = await api<{ url: string }>('/api/connections/instagram/start'); window.location.assign(r.url); });
+  const verify = (c: Connection) => void act.run(`verify-${c.id}`, async () => { const v = await api<Connection>(`/api/connections/${c.id}/verify`, { method: 'POST' }); announce(v.canPublish ? `@${v.handle} can publish.` : `@${v.handle} cannot publish. Reconnect it.`); await q.reload(); });
+  const drop = (c: Connection) => void act.run(`drop-${c.id}`, async () => { await api(`/api/connections/${c.id}`, { method: 'DELETE' }); setConfirmDrop(null); announce(`Disconnected @${c.handle}.`); await q.reload(); });
+
+  return (
+    <section className="card" id="instagram" aria-labelledby="ig-title" tabIndex={-1}>
+      <h2 id="ig-title">Instagram connection</h2>
+      {connected && <p className="note note-green" role="status"><span>Instagram is connected.</span><button type="button" className="btn btn-small" onClick={clearParams}>Dismiss</button></p>}
+      {connectError && <p className="note note-red" role="alert"><span>{connectError}</span><button type="button" className="btn btn-small" onClick={clearParams}>Dismiss</button></p>}
+      {q.data === undefined && !q.error && <Loading />}
+      <ErrorNote error={q.error} />
+      {q.data?.length === 0 && <p className="muted">No account is connected. Posts cannot be scheduled until an account that can publish is connected.</p>}
+      <ul className="conn-list">
+        {q.data?.map((c) => (
+          <li key={c.id} className="conn">
+            <div className="conn-main">
+              <p className="conn-handle">@{c.handle} {c.provider === 'sandbox' && <Chip tone="neutral" label="Simulated account" />} {c.state !== 'active' && <Chip tone="red" label="Needs reconnect" />}</p>
+              <dl className="conn-caps">
+                <div><dt>Can read</dt><dd>{yesNo(c.canRead)}</dd></div>
+                <div><dt>Can publish</dt><dd>{yesNo(c.canPublish)}</dd></div>
+              </dl>
+              <p className="muted small">{c.lastVerifiedAt ? `Last checked ${fmtInstant(c.lastVerifiedAt, workspace.timezone)}` : 'Not checked yet'}{c.expiresAt ? ` · Access expires ${fmtInstant(c.expiresAt, workspace.timezone)}` : ''}</p>
+            </div>
+            <div className="row wrap">
+              <button type="button" className="btn btn-small" disabled={!!act.busy} onClick={() => verify(c)}>{act.busy === `verify-${c.id}` ? 'Checking…' : 'Verify'}</button>
+              {confirmDrop === c.id
+                ? <><button type="button" className="btn btn-small btn-danger" disabled={!!act.busy} onClick={() => drop(c)}>Yes, disconnect</button><button type="button" className="btn btn-small" onClick={() => setConfirmDrop(null)}>Keep</button></>
+                : <button type="button" className="btn btn-small" onClick={() => setConfirmDrop(c.id)}>Disconnect</button>}
+            </div>
+            {confirmDrop === c.id && <p className="hint conn-warn">Scheduled posts for this account will stop and ask you to reconnect. Published posts stay up.</p>}
+          </li>
+        ))}
+      </ul>
+      <ErrorNote error={act.error} />
+      {sandbox ? (
+        <form onSubmit={connectSandbox} className="connect-form">
+          <Field label="Connect a simulated account" hint="This server runs in sandbox mode. Nothing is sent to Instagram; posts publish to a simulated account so you can try the full flow.">
+            {(id, hint) => <input id={id} type="text" required maxLength={30} pattern="@?[a-zA-Z0-9._]+" title="Letters, numbers, dots and underscores only" placeholder="your_handle" autoCapitalize="none" autoComplete="off" spellCheck={false} aria-describedby={hint} value={handle} onChange={(e) => setHandle(e.target.value)} />}
+          </Field>
+          <button type="submit" className="btn" disabled={!!act.busy || !handle.trim()}>{act.busy === 'connect' ? 'Connecting…' : 'Connect simulated account'}</button>
+        </form>
+      ) : (
+        <div className="row"><button type="button" className="btn" disabled={!!act.busy} onClick={connectLive}>{act.busy === 'live' ? 'Opening Instagram…' : q.data?.length ? 'Connect another account' : 'Connect Instagram'}</button></div>
+      )}
+    </section>
+  );
+}
+
+function WorkflowCard({ s, reload }: { s: WorkspaceSettings; reload: () => Promise<void> }) {
+  const announce = useAnnounce();
+  const act = useAction();
+  const paused = !!s.policy?.paused;
+  const toggle = () => void act.run('pause', async () => {
+    await api('/api/workspace/policy', { method: 'PATCH', body: { paused: !paused } });
+    announce(paused ? 'Publishing resumed.' : 'All publishing paused.');
+    await reload();
+  });
+  return (
+    <section className="card" aria-labelledby="wf-title">
+      <h2 id="wf-title">Workflow</h2>
+      {s.workspace.kill_switch && <p className="note note-red">Publishing is stopped for this workspace by the RealtorOS team. Scheduled posts are on hold.</p>}
+      {s.policy && s.policy.mode !== 'approve' && <p className="note note-amber">Publishing is turned off for listing launches (mode: {s.policy.mode}). Posts cannot be approved until it is turned back on.</p>}
+      <div className="switch-row">
+        <div>
+          <p className="switch-label" id="pause-label">Pause all publishing</p>
+          <p className="muted" id="pause-hint">{paused ? 'Paused. Scheduled posts are held and nothing publishes until you turn this off. Posts held too long ask for a new time.' : 'Holds every scheduled post in this workspace. Published posts stay up.'}</p>
+        </div>
+        <button type="button" role="switch" aria-checked={paused} aria-labelledby="pause-label" aria-describedby="pause-hint" className="switch" disabled={!!act.busy} onClick={toggle}><span className="switch-knob" /><span className="switch-text">{paused ? 'On' : 'Off'}</span></button>
+      </div>
+      <ErrorNote error={act.error} />
+    </section>
+  );
+}
+
+function NotificationsCard({ s, reload }: { s: WorkspaceSettings; reload: () => Promise<void> }) {
+  const announce = useAnnounce();
+  const [optIn, setOptIn] = useState(s.member.digest_opt_in);
+  const [hour, setHour] = useState(s.member.digest_hour);
+  const [qs, setQs] = useState(s.member.quiet_start);
+  const [qe, setQe] = useState(s.member.quiet_end);
+  const act = useAction();
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    void act.run('save', async () => {
+      await api('/api/workspace/notifications', { method: 'PATCH', body: { digestOptIn: optIn, digestHour: hour, quietStart: qs, quietEnd: qe } });
+      announce('Notification settings saved.'); await reload();
+    });
+  };
+  const hours = (id: string, v: number, set: (n: number) => void, disabled = false) => <select id={id} value={v} disabled={disabled} onChange={(e) => set(Number(e.target.value))}>{HOURS.map((h) => <option key={h} value={h}>{hourLabel(h)}</option>)}</select>;
+  return (
+    <section className="card" aria-labelledby="nt-title">
+      <h2 id="nt-title">Notifications</h2>
+      <form onSubmit={submit} className="stack">
+        <label className="check"><input type="checkbox" checked={optIn} onChange={(e) => setOptIn(e.target.checked)} /><span>Send me a daily email digest of what needs me</span></label>
+        <div className="grid-3">
+          <Field label="Digest time">{(id) => hours(id, hour, setHour, !optIn)}</Field>
+          <Field label="Quiet hours start">{(id) => hours(id, qs, setQs)}</Field>
+          <Field label="Quiet hours end">{(id) => hours(id, qe, setQe)}</Field>
+        </div>
+        <p className="hint">Times are in the workspace time zone. During quiet hours nothing is emailed; notifications still appear in the bell.</p>
+        <ErrorNote error={act.error} />
+        <div className="row"><button type="submit" className="btn" disabled={!!act.busy}>{act.busy ? 'Saving…' : 'Save notification settings'}</button></div>
+      </form>
+    </section>
+  );
+}
+
+function UsageCard() {
+  const q = useQuery<Usage>('/api/usage', ['delivery.updated', 'campaign.drafted']);
+  return (
+    <section className="card" aria-labelledby="us-title">
+      <h2 id="us-title">Usage this month</h2>
+      <PageState q={q}>{(u) => (
+        <>
+          <dl className="stats">
+            <div><dt>Month</dt><dd>{new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${u.month}-01T00:00:00Z`))}</dd></div>
+            <div><dt>Total</dt><dd>{usd(u.totalUsd)}</dd></div>
+            <div><dt>Posts published</dt><dd>{u.postsPublished}</dd></div>
+          </dl>
+          {u.byKind.length === 0 ? <p className="muted">No usage yet this month.</p> : (
+            <table className="table">
+              <thead><tr><th scope="col">Kind</th><th scope="col" className="num">Units</th><th scope="col" className="num">Cost</th></tr></thead>
+              <tbody>{u.byKind.map((k) => <tr key={k.kind}><th scope="row">{kindLabel(k.kind)}</th><td className="num">{k.units.toLocaleString('en-US')}</td><td className="num">{usd(k.cost)}</td></tr>)}</tbody>
+            </table>
+          )}
+        </>
+      )}</PageState>
+    </section>
+  );
+}
+
+function PrivacyCard() {
+  const { workspace } = useSession();
+  const announce = useAnnounce();
+  const q = useQuery<PrivacyRequest[]>('/api/privacy/requests');
+  const [confirming, setConfirming] = useState<'export' | 'delete' | null>(null);
+  const act = useAction();
+  const request = (kind: 'export' | 'delete') => void act.run(kind, async () => {
+    await api('/api/privacy/requests', { body: { kind } });
+    setConfirming(null); announce(kind === 'export' ? 'Export requested.' : 'Deletion requested.'); await q.reload();
+  });
+  return (
+    <section className="card" aria-labelledby="pv-title">
+      <h2 id="pv-title">Privacy</h2>
+      <p className="muted">Ask for a copy of this workspace's data, or for it to be deleted. The RealtorOS team completes these by hand, and the status updates here.</p>
+      {confirming ? (
+        <div className="confirm-box" role="group" aria-label="Confirm privacy request">
+          <p>{confirming === 'export'
+            ? <><strong>Request an export?</strong> The team prepares a copy of your listings, posts and history and contacts you at your account email.</>
+            : <><strong>Request deletion of this workspace?</strong> The team removes your listings, photos, drafts and history. Posts already on Instagram are not removed. This cannot be undone once it is completed.</>}</p>
+          <div className="row wrap">
+            <button type="button" className={`btn ${confirming === 'delete' ? 'btn-danger' : 'btn-primary'}`} disabled={!!act.busy} onClick={() => request(confirming)}>{act.busy ? 'Sending…' : confirming === 'export' ? 'Yes, request export' : 'Yes, request deletion'}</button>
+            <button type="button" className="btn" onClick={() => { setConfirming(null); act.setError(null); }}>Cancel</button>
+          </div>
+        </div>
+      ) : (
+        <div className="row wrap">
+          <button type="button" className="btn" onClick={() => setConfirming('export')}>Request export</button>
+          <button type="button" className="btn btn-danger-quiet" onClick={() => setConfirming('delete')}>Request deletion</button>
+        </div>
+      )}
+      <ErrorNote error={act.error} />
+      {q.data && q.data.length > 0 && (
+        <table className="table">
+          <thead><tr><th scope="col">Request</th><th scope="col">Requested</th><th scope="col">Status</th></tr></thead>
+          <tbody>{q.data.map((r) => (
+            <tr key={r.id}>
+              <th scope="row">{r.kind === 'export' ? 'Export' : 'Deletion'}</th>
+              <td>{fmtInstant(r.created_at, workspace.timezone)}</td>
+              <td><Chip tone={r.status === 'completed' ? 'green' : 'amber'} label={r.status === 'completed' ? `Completed${r.completed_at ? ` ${fmtInstant(r.completed_at, workspace.timezone)}` : ''}` : r.status.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase())} /></td>
+            </tr>
+          ))}</tbody>
+        </table>
+      )}
+    </section>
+  );
+}
+
+function AccountCard() {
+  const { me, reload } = useSession();
+  const navigate = useNavigate();
+  const act = useAction();
+  const logout = () => void act.run('out', async () => { await api('/api/auth/logout', { method: 'POST' }); navigate('/login'); await reload(); });
+  return (
+    <section className="card" aria-labelledby="ac-title">
+      <h2 id="ac-title">Account</h2>
+      <p>{me.user.name} <span className="muted">· {me.user.email}</span></p>
+      <ErrorNote error={act.error} />
+      <div className="row"><button type="button" className="btn" disabled={!!act.busy} onClick={logout}>Sign out</button></div>
+    </section>
+  );
+}
+
+export function SettingsPage() {
+  const q = useQuery<WorkspaceSettings>('/api/workspace');
+  const { hash } = useLocation();
+  const ready = q.data !== undefined;
+  useEffect(() => {
+    if (!ready || !hash) return;
+    const el = document.getElementById(hash.slice(1));
+    if (el) { el.scrollIntoView({ block: 'start' }); el.focus({ preventScroll: true }); }
+  }, [hash, ready]);
+  return (
+    <div className="page">
+      <PageHeader title="Settings" />
+      <PageState q={q}>{(s) => (
+        <div className="stack-l">
+          <WorkspaceCard key={`ws-${s.workspace.id}`} s={s} reload={q.reload} />
+          <ConnectionCard />
+          <WorkflowCard s={s} reload={q.reload} />
+          <NotificationsCard s={s} reload={q.reload} />
+          <UsageCard />
+          <PrivacyCard />
+          <AccountCard />
+        </div>
+      )}</PageState>
+    </div>
+  );
+}
