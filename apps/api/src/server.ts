@@ -28,9 +28,11 @@ import { adapterFor, toProviderConnection } from './providers/index.js';
 import { authorizeUrl, exchangeCode } from './providers/instagram.js';
 import { accountStatus, composioAdapter, composioEnabled, packToken, removeAccount, startLink } from './providers/composio.js';
 import { decryptToken } from './lib/crypto.js';
+import { accountOfEvent, outstandEnabled, removeOutstandAccount, startOutstandLink, verifyOutstandSignature, workspaceAccounts } from './providers/outstand.js';
 import { registerGrowthRoutes } from './growthRoutes.js';
 import { registerClientRoutes } from './clientRoutes.js';
 import { requirePerm } from './modules/team.js';
+import { syncWorkspaceInbox } from './modules/inbox.js';
 import { alert } from './lib/alerts.js';
 
 // A stray rejection from a library must not take every agent's session down with it. It is logged and alerted instead.
@@ -42,6 +44,7 @@ export async function buildServer() {
   const app = Fastify({ logger: process.env.NODE_ENV === 'test' ? false : { level: 'info' }, bodyLimit: 1024 * 1024, routerOptions: { maxParamLength: 512 }, trustProxy: config.trustProxyHops > 0 ? (_addr: string, hop: number) => hop < config.trustProxyHops : false });
   // An empty JSON body is treated as {} so bodyless POSTs work from fetch.
   app.addContentTypeParser('application/json', { parseAs: 'string' }, (_req, body, done) => {
+    (_req as any).rawBody = body; // kept for webhooks, whose signature covers the exact bytes received
     try { done(null, body ? JSON.parse(body as string) : {}); } catch { done(new HttpError(400, 'The request body is not valid JSON.')); }
   });
   await app.register(cookie);
@@ -172,6 +175,12 @@ export async function buildServer() {
     return tx(req, async (db) => connView(await upsertConnection(db, req.ws, req.userId, { provider: 'sandbox', accountId: `sbx_${b.handle.toLowerCase()}`, handle: b.handle, token: null, expiresAt: null })));
   });
   app.get('/api/connections/instagram/start', W, async (req) => {
+    if (config.providerMode === 'outstand') {
+      if (!outstandEnabled()) throw new HttpError(503, 'Instagram is not configured on this server yet.');
+      const base = `${req.ws}.${req.userId}.${Date.now() + 900_000}`;
+      try { return { url: await startOutstandLink(req.ws, `${config.publicBaseUrl}/api/connections/outstand/callback?state=${base}.${sign(base)}`) }; }
+      catch (e: any) { app.log.error(e); throw new HttpError(502, 'Could not start the Instagram connection. Try again in a moment.'); }
+    }
     if (config.providerMode === 'composio') {
       if (!composioEnabled()) throw new HttpError(503, 'Instagram is not configured on this server yet.');
       // The attempt is signed into the callback URL, so the callback can only complete the connection this user started.
@@ -202,6 +211,47 @@ export async function buildServer() {
       await withWorkspace(ws, (db) => upsertConnection(db, ws, userId, { provider: 'instagram', accountId: t.accountId, handle: t.accountId, token: t.token, expiresAt: t.expiresAt }));
     } catch (e: any) { return fail(e?.message ?? 'Could not connect Instagram.'); }
     return reply.redirect(`${config.webOrigin}/settings?connected=1`);
+  });
+  // Outstand sends the agent back here once Instagram access is granted. The accounts are read from Outstand by this
+  // workspace's own tenant id, so nothing in the address can attach somebody else's account.
+  app.get('/api/connections/outstand/callback', async (req, reply) => {
+    const q = req.query as Record<string, string>;
+    const parts = (q.state ?? '').split('.');
+    const sig = parts.pop() ?? '', state = parts.join('.');
+    const [ws, userId, exp] = parts;
+    const fail = (m: string) => reply.redirect(`${config.webOrigin}/settings?connect_error=${encodeURIComponent(m)}#instagram`);
+    if (!verifySig(state, sig) || Number(exp) < Date.now()) return fail('The connection request expired. Try again.');
+    if (!(await one(appPool, 'select is_member($1,$2) as role', [userId, ws]))?.role) return fail('Workspace not found.');
+    if (q.error) return fail('Instagram access was not granted.');
+    try {
+      const accounts = await workspaceAccounts(ws);
+      if (!accounts.length) return fail('Instagram has not finished connecting. Try again in a moment.');
+      await withWorkspace(ws, async (db) => {
+        for (const a of accounts) {
+          const c = await upsertConnection(db, ws, userId, { provider: 'outstand', accountId: String(a.id), handle: String(a.username ?? '').replace(/^@/, ''), token: null, expiresAt: null });
+          await db.query('update connections set can_inbox = true, can_insights = true where id = $1', [c.id]);
+        }
+      });
+    } catch (e: any) { return fail(e instanceof HttpError ? e.message : (e?.message ?? 'Could not connect Instagram.')); }
+    return reply.redirect(`${config.webOrigin}/settings?connected=1#instagram`);
+  });
+  // Events from Outstand: a new message or comment refreshes that workspace's inbox at once, instead of at the next poll.
+  app.post('/api/webhooks/outstand', async (req, reply) => {
+    const raw = String((req as any).rawBody ?? '');
+    if (!verifyOutstandSignature(raw, req.headers['x-outstand-signature'])) return reply.code(401).send({ error: 'Invalid signature.' });
+    const body = req.body as { event?: string; data?: any };
+    const event = String(body?.event ?? '');
+    try {
+      if (event === 'account.token_expired') {
+        if (body.data?.network === 'instagram' && body.data?.username) await ownerPool.query(`update connections set state = 'needs_reconnect' where provider = 'outstand' and lower(handle) = lower($1)`, [String(body.data.username).replace(/^@/, '')]);
+      } else if (/^(message\.(received|failed)|comment\.received|conversation\.started)$/.test(event)) {
+        const accountId = await accountOfEvent(event, body.data);
+        const conn = accountId ? await one(ownerPool, `select workspace_id from connections where provider = 'outstand' and account_id = $1 and state = 'active'`, [accountId]) : null;
+        if (conn && event === 'message.failed') await alert('message_failed', { workspaceId: conn.workspace_id, error: String(body.data?.error ?? '').slice(0, 200) });
+        else if (conn) await syncWorkspaceInbox(conn.workspace_id);
+      }
+    } catch (e) { app.log.error(e); }
+    return { ok: true };
   });
   app.get('/api/connections/composio/callback', async (req, reply) => {
     const q = req.query as Record<string, string>;
@@ -241,6 +291,7 @@ export async function buildServer() {
     const c = await one(db, `update connections set state = 'revoked', token_enc = null, can_publish = false, can_read = false where id = $1 returning id`, [id(req)]);
     if (!c) throw new HttpError(404, 'Connection not found.');
     // Disconnecting here also removes the grant held by Composio.
+    if (before?.provider === 'outstand') await removeOutstandAccount(before.account_id);
     if (before?.provider === 'composio' && before.token_enc) { try { await removeAccount(JSON.parse(decryptToken(before.token_enc)).ca); } catch { /* already gone */ } }
     await audit(db, req.ws, { type: 'user', id: req.userId }, 'connection.revoked', c.id);
     return { ok: true };

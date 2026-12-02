@@ -3,6 +3,7 @@
 import { randomBytes } from 'node:crypto';
 import { ownerPool } from '../db.js';
 import { composioExec } from './composio.js';
+import { outstandInbox } from './outstand.js';
 import { ProviderError, type ProviderConnection } from './types.js';
 
 export interface InboundItem {
@@ -108,5 +109,5 @@ const composioInbox: InboxAdapter = {
 };
 
 export function inboxFor(provider: string): InboxAdapter | null {
-  return provider === 'sandbox' ? sandboxInbox : provider === 'composio' ? composioInbox : null;
+  return provider === 'sandbox' ? sandboxInbox : provider === 'composio' ? composioInbox : provider === 'outstand' ? outstandInbox : null;
 }

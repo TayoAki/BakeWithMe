@@ -1,0 +1,230 @@
+// Instagram through Outstand (https://www.outstand.so/docs). Outstand holds the Instagram grant on its managed Meta
+// app, publishes posts, reads analytics, and carries direct messages and comments in both directions.
+//
+// How it maps onto this app:
+//  - A connection's account id is Outstand's social account id. Accounts are tagged with a tenant id derived from the
+//    workspace, so one Outstand organization can serve many workspaces and never mixes them up.
+//  - Outstand publishes a whole post in one request and reports the result afterwards. The delivery ledger's
+//    "container" is therefore the prepared request, kept until the publish step sends it with an idempotency key, so
+//    a retry after a timeout returns the first attempt's post instead of making a second one.
+//  - A published post is identified here by Outstand's post id; analytics and comment replies need that id.
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { config } from '../config.js';
+import type { InboundItem, InboxAdapter } from './inbox.js';
+import { emptyStats, ProviderError, type ContainerInput, type ContainerStatus, type MediaStats, type ProviderConnection, type ProviderMedia, type PublishingAdapter } from './types.js';
+
+const BASE = 'https://api.outstand.so';
+export const outstandEnabled = () => Boolean(config.outstandKey);
+/** Every workspace is one Outstand tenant. Only letters, digits, underscores and hyphens are allowed in a tenant id. */
+export const tenantOf = (workspaceId: string) => `ros_${workspaceId}`;
+/** Publishing, comments, insights and direct messages. Outstand does not ask for messages unless told to. */
+export const OUTSTAND_SCOPES = 'instagram_business_basic,instagram_business_content_publish,instagram_business_manage_comments,instagram_business_manage_insights,instagram_business_manage_messages';
+
+async function http(method: 'GET' | 'POST' | 'DELETE', path: string, body?: unknown, opts: { write?: boolean; headers?: Record<string, string>; timeoutMs?: number } = {}): Promise<any> {
+  if (!outstandEnabled()) throw new ProviderError('Instagram is not configured on this server yet.', 'definite', { permanent: true });
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}${path}`, {
+      method, headers: { authorization: `Bearer ${config.outstandKey}`, ...(body !== undefined ? { 'content-type': 'application/json' } : {}), ...opts.headers },
+      body: body !== undefined ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(opts.timeoutMs ?? 30000),
+    });
+  } catch (e: any) {
+    // The request may have arrived even though no answer came back.
+    throw new ProviderError(`Network error: ${e?.message ?? e}`, opts.write ? 'unknown' : 'definite');
+  }
+  const text = await res.text();
+  let json: any = null; try { json = text ? JSON.parse(text) : null; } catch { /* not JSON */ }
+  if (res.ok) return json ?? {};
+  const msg = String(json?.error?.message ?? json?.error ?? json?.message ?? text ?? `Outstand request failed (${res.status})`).slice(0, 300);
+  if (res.status >= 500) throw new ProviderError(msg, opts.write ? 'unknown' : 'definite');
+  if (res.status === 429) throw new ProviderError(msg, 'definite', { retryAfterSeconds: Number(res.headers.get('retry-after')) || 120 });
+  if (res.status === 401 || res.status === 403) throw new ProviderError(msg, 'definite', { permanent: true });
+  throw new ProviderError(msg, 'definite', { permanent: true });
+}
+export const outstandHttp = http;
+
+// ---------- connecting ----------
+/** The link the agent opens to sign in to Instagram. They come back to `redirectUri` when it is done. */
+export async function startOutstandLink(workspaceId: string, redirectUri: string): Promise<string> {
+  const r = await http('POST', '/v1/social-networks/instagram/auth-url', { redirect_uri: redirectUri, tenant_id: tenantOf(workspaceId), scopes: OUTSTAND_SCOPES, force_account_selection: true });
+  const url = r?.data?.auth_url;
+  if (!url) throw new ProviderError('Outstand did not start the connection.', 'definite');
+  return String(url);
+}
+export interface OutstandAccount { id: string; username: string; network: string; tenant_id: string | null; isActive?: number | boolean; createdAt?: string }
+/** The Instagram accounts connected for one workspace. Other tenants' accounts in the same Outstand organization are never returned. */
+export async function workspaceAccounts(workspaceId: string): Promise<OutstandAccount[]> {
+  const tenant = tenantOf(workspaceId);
+  const r = await http('GET', `/v1/social-accounts?tenantId=${encodeURIComponent(tenant)}&network=instagram&limit=50`);
+  // The filter is applied by Outstand; it is checked again here because a wrong match would cross workspaces.
+  return (r?.data ?? []).filter((a: OutstandAccount) => a.tenant_id === tenant && a.network === 'instagram');
+}
+export async function removeOutstandAccount(accountId: string) { await http('DELETE', `/v1/social-accounts/${encodeURIComponent(accountId)}`).catch(() => {}); }
+
+// ---------- publishing ----------
+interface Staged { n: string; kind: ContainerInput['kind']; caption: string; media: { url: string; filename: string; altText?: string }[] }
+const PREFIX = 'ost1.';
+const stage = (s: Staged) => PREFIX + Buffer.from(JSON.stringify(s)).toString('base64url');
+function staged(id: string): Staged {
+  if (!id.startsWith(PREFIX)) throw new ProviderError('This post was prepared for a different connection. Approve it again.', 'definite', { permanent: true });
+  return JSON.parse(Buffer.from(id.slice(PREFIX.length), 'base64url').toString());
+}
+const filenameOf = (url: string, video: boolean) => { const base = new URL(url).pathname.split('/').pop() || ''; return /\.[a-z0-9]{2,5}$/i.test(base) ? base : `${base || 'media'}.${video ? 'mp4' : 'jpg'}`; };
+const mine = (post: any, accountId: string) => (post?.socialAccounts ?? []).find((a: any) => String(a.id) === accountId) ?? post?.socialAccounts?.[0] ?? null;
+const postOf = (r: any) => r?.post ?? r?.data ?? r;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export const outstandAdapter: PublishingAdapter = {
+  async verify(conn) {
+    const list = await http('GET', `/v1/social-accounts?id=${encodeURIComponent(conn.accountId)}&limit=1`);
+    const acct = (list?.data ?? []).find((a: any) => String(a.id) === conn.accountId);
+    if (!acct) throw new ProviderError('This Instagram account is no longer connected.', 'definite', { reconnect: true });
+    const health = await http('GET', `/v1/social-accounts/${encodeURIComponent(conn.accountId)}/health`).catch(() => null);
+    const ok = health?.data?.healthy !== false;
+    if (!ok) throw new ProviderError('Instagram access has expired for this account.', 'definite', { reconnect: true });
+    return { handle: String(acct.username ?? conn.handle).replace(/^@/, ''), canRead: true, canPublish: true, scopes: OUTSTAND_SCOPES.split(',') };
+  },
+  // Nothing is sent yet. A carousel item is just its image; the post is assembled when the carousel is staged.
+  async createContainer(_conn, input) {
+    if (input.kind === 'carousel_item') return stage({ n: '', kind: 'carousel_item', caption: '', media: [{ url: input.imageUrl!, filename: filenameOf(input.imageUrl!, false), ...(input.altText ? { altText: input.altText.slice(0, 1000) } : {}) }] });
+    const n = randomBytes(12).toString('hex');
+    if (input.kind === 'carousel') return stage({ n, kind: 'carousel', caption: input.caption ?? '', media: (input.children ?? []).flatMap((c) => staged(c).media) });
+    const video = input.kind === 'reel';
+    const url = (video ? input.videoUrl : input.imageUrl)!;
+    return stage({ n, kind: input.kind, caption: input.caption ?? '', media: [{ url, filename: filenameOf(url, video), ...(input.altText && !video && input.kind !== 'story' ? { altText: input.altText.slice(0, 1000) } : {}) }] });
+  },
+  async containerStatus(_conn, containerId): Promise<ContainerStatus> {
+    // The media links are signed for a limited time. A post prepared too long ago is prepared again.
+    const soon = Date.now() / 1000 + 120;
+    const stale = staged(containerId).media.some((m) => { const exp = Number(new URL(m.url).searchParams.get('exp')); return exp > 0 && exp < soon; });
+    return stale ? 'EXPIRED' : 'FINISHED';
+  },
+  async publish(conn, containerId) {
+    const s = staged(containerId);
+    // The same prepared post always carries the same key, so asking twice can never publish twice.
+    const key = createHash('sha256').update(`${conn.accountId}:${containerId}`).digest('hex');
+    const body: Record<string, unknown> = { accounts: [conn.accountId], containers: [{ content: s.caption, media: s.media }] };
+    if (s.kind === 'story') body.instagram = { publishAsStory: true };
+    const made = postOf(await http('POST', '/v1/posts', body, { write: true, headers: { 'idempotency-key': key }, timeoutMs: 60000 }));
+    const postId = String(made?.id ?? '');
+    if (!postId) throw new ProviderError('Outstand did not return a post id.', 'unknown');
+    // Outstand publishes in the background. Video takes longer for Instagram to process than an image does.
+    const deadline = Date.now() + (s.kind === 'reel' ? 240_000 : 90_000);
+    for (let wait = 2000; ; wait = Math.min(wait + 1000, 6000)) {
+      const a = mine(postOf(await http('GET', `/v1/posts/${encodeURIComponent(postId)}`)), conn.accountId);
+      if (a?.status === 'published') return postId;
+      if (a?.status === 'failed') {
+        const why = String(a.error ?? 'Instagram refused the post.').slice(0, 300);
+        if (/token|expired|revoked|permission|reconnect|not authorized/i.test(why)) throw new ProviderError(why, 'definite', { reconnect: true });
+        if (/rate limit|too many|try again later/i.test(why)) throw new ProviderError(why, 'definite', { retryAfterSeconds: 300 });
+        throw new ProviderError(why, 'definite', { permanent: true });
+      }
+      if (Date.now() > deadline) throw new ProviderError('Instagram is still processing the post.', 'unknown');
+      await sleep(wait);
+    }
+  },
+  async media(conn, mediaId): Promise<ProviderMedia> {
+    const p = postOf(await http('GET', `/v1/posts/${encodeURIComponent(mediaId)}`));
+    const a = mine(p, conn.accountId);
+    if (!p?.id || a?.status !== 'published') throw new ProviderError('Post not found.', 'definite', { permanent: true });
+    return { id: String(p.id), caption: p.containers?.[0]?.content ?? null, permalink: a.platformPostUrl ?? '', timestamp: a.publishedAt ?? p.publishedAt, imageUrl: p.containers?.[0]?.media?.[0]?.url ?? null };
+  },
+  async recentMedia(conn, limit = 24) {
+    const r = await http('GET', `/v1/posts?social_account_id=${encodeURIComponent(conn.accountId)}&limit=${Math.min(limit, 100)}`);
+    const out: ProviderMedia[] = [];
+    for (const p of r?.posts ?? r?.data ?? []) {
+      const a = mine(p, conn.accountId);
+      if (a?.status !== 'published' || String(a.id) !== conn.accountId) continue;
+      out.push({ id: String(p.id), caption: p.containers?.[0]?.content ?? null, permalink: a.platformPostUrl ?? '', timestamp: a.publishedAt ?? p.publishedAt, imageUrl: p.containers?.[0]?.media?.[0]?.url ?? null });
+    }
+    return out;
+  },
+  async insights(conn, mediaId): Promise<MediaStats> {
+    const r = await http('GET', `/v1/posts/${encodeURIComponent(mediaId)}/analytics`);
+    const d = r?.data ?? r;
+    const per = d?.metrics_by_account;
+    const row = Array.isArray(per) ? per.find((x: any) => String(x.social_account?.id ?? x.social_account_id ?? '') === conn.accountId) ?? per[0] : null;
+    const m = row?.metrics;
+    if (!m) throw new ProviderError(String(row?.metrics_error?.message ?? 'No numbers are available for this post yet.').slice(0, 200), 'definite');
+    const n = (v: unknown) => (typeof v === 'number' ? v : null);
+    const ps = m.platform_specific ?? {};
+    const stats: MediaStats = { ...emptyStats(), views: n(m.views) ?? n(m.impressions), reach: n(m.reach), likes: n(m.likes), comments: n(m.comments), shares: n(m.shares), saves: n(m.saves) ?? n(ps.saves) ?? n(ps.saved), replies: n(m.replies) ?? n(ps.replies) };
+    const total = n(ps.total_interactions) ?? n(m.total_interactions);
+    stats.interactions = total ?? ([stats.likes, stats.comments, stats.saves, stats.shares, stats.replies].some((x) => x !== null) ? (stats.likes ?? 0) + (stats.comments ?? 0) + (stats.saves ?? 0) + (stats.shares ?? 0) + (stats.replies ?? 0) : null);
+    stats.partial = stats.reach === null && stats.views === null;
+    return stats;
+  },
+};
+
+// ---------- inbox ----------
+// A message's reference is its conversation; a comment's reference is the Outstand post it was left on.
+export const outstandInbox: InboxAdapter = {
+  async fetch(conn, since) {
+    const out: InboundItem[] = [], sinceMs = since.getTime();
+    let failures = 0, lastError: unknown;
+    try {
+      const convs = (await http('GET', `/v1/conversations?social_account_id=${encodeURIComponent(conn.accountId)}&limit=25`))?.data ?? [];
+      for (const c of convs.filter((x: any) => { const at = x.lastInboundAt ?? x.lastMessageAt; return !at || new Date(at).getTime() > sinceMs; }).slice(0, 12)) {
+        const msgs = (await http('GET', `/v1/conversations/${encodeURIComponent(c.id)}/messages?limit=5`))?.data ?? [];
+        // newest first: answer the latest thing the person said, unless we have already replied after it
+        const last = msgs[0];
+        if (!last || last.direction !== 'inbound') continue;
+        const at = last.sentAt ?? last.createdAt;
+        if (!at || new Date(at).getTime() <= sinceMs) continue;
+        const body = String(last.content ?? '').trim() || (last.story ? 'Replied to your story' : last.attachments?.length ? 'Sent an attachment' : '');
+        if (!body) continue;
+        out.push({ kind: 'dm', externalId: String(last.id), externalRef: String(c.id), fromHandle: String(c.participantUsername ?? c.participantDisplayName ?? c.participantId ?? '').replace(/^@/, ''), body, context: null, receivedAt: new Date(at).toISOString() });
+      }
+    } catch (e) { failures++; lastError = e; }
+    try {
+      const posts = (await http('GET', `/v1/posts?social_account_id=${encodeURIComponent(conn.accountId)}&limit=8`))?.posts ?? [];
+      for (const p of posts) {
+        const a = mine(p, conn.accountId);
+        if (a?.status !== 'published' || String(a.id) !== conn.accountId) continue;
+        const comments = (await http('GET', `/v1/posts/${encodeURIComponent(p.id)}/replies?network=instagram&include_replies=true`).catch(() => null))?.data ?? [];
+        for (const c of comments) {
+          const who = String(c.author_username ?? c.author?.username ?? c.author ?? '').replace(/^@/, '');
+          const at = c.created_at ?? c.createdAt;
+          if (!c?.id || !c.text || who === conn.handle || !at || new Date(at).getTime() <= sinceMs) continue;
+          if ((c.replies ?? []).some((r: any) => String(r.author_username ?? r.author?.username ?? r.author ?? '').replace(/^@/, '') === conn.handle)) continue;
+          out.push({ kind: 'comment', externalId: String(c.id), externalRef: String(p.id), fromHandle: who, body: String(c.text), context: p.containers?.[0]?.content ? String(p.containers[0].content).slice(0, 300) : null, receivedAt: new Date(at).toISOString() });
+        }
+      }
+    } catch (e) { failures++; lastError = e; }
+    if (failures === 2) throw lastError;
+    return out;
+  },
+  async reply(conn, item, text) {
+    if (!item.externalRef) throw new ProviderError('Instagram did not say where this came from, so it cannot be answered from here.', 'definite', { permanent: true });
+    if (item.kind === 'comment') { await http('POST', `/v1/posts/${encodeURIComponent(item.externalRef)}/replies`, { content: text.slice(0, 300), parent_comment_id: item.externalId, account_username: conn.handle }, { write: true }); return; }
+    await sendMessage(item.externalRef, text);
+  },
+  async message(_conn, recipientId, text) { await sendMessage(recipientId, text); },
+};
+/** Sends a direct message into a conversation. Outstand checks Instagram's 24-hour window before it accepts the message. */
+async function sendMessage(conversationId: string, text: string) {
+  try { await http('POST', `/v1/conversations/${encodeURIComponent(conversationId)}/messages`, { content: text.slice(0, 1000) }, { write: true }); }
+  catch (e) {
+    if (e instanceof ProviderError && /window|24|expired/i.test(e.message)) throw new ProviderError('Instagram only delivers a message within 24 hours of the person\'s last one. Send this one from the Instagram app.', 'definite', { permanent: true });
+    throw e;
+  }
+}
+
+// ---------- webhooks ----------
+/** Outstand signs the exact bytes it sent. The check is on the raw body, before it is parsed. */
+export function verifyOutstandSignature(rawBody: string, header: unknown): boolean {
+  if (!config.outstandWebhookSecret || typeof header !== 'string') return false;
+  const expected = Buffer.from(`sha256=${createHmac('sha256', config.outstandWebhookSecret).update(rawBody, 'utf8').digest('hex')}`, 'utf8');
+  const got = Buffer.from(header, 'utf8');
+  return got.length === expected.length && timingSafeEqual(got, expected);
+}
+/** Which connected account an event is about. Message events name the conversation, so that is looked up. */
+export async function accountOfEvent(event: string, data: any): Promise<string | null> {
+  if (data?.accountId && typeof data.accountId === 'string') return data.accountId;
+  if (Array.isArray(data?.socialAccounts) && data.socialAccounts[0]?.accountId) return String(data.socialAccounts[0].accountId);
+  if (data?.conversationId && /^(message|conversation)\./.test(event)) {
+    const c = (await http('GET', `/v1/conversations/${encodeURIComponent(data.conversationId)}`).catch(() => null))?.data;
+    return c ? String(c.socialAccountId ?? c.social_account_id ?? '') || null : null;
+  }
+  return null;
+}

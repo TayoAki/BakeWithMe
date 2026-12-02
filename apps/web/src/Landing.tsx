@@ -127,6 +127,14 @@ export function Landing() {
           <Reveal delay={120}><p className="lp-note">Have a walkthrough video? Upload it and it goes out as a Reel with a caption drafted from the same facts.</p></Reveal>
         </section>
 
+        <section className="lp-sec lp-film" aria-labelledby="film-h">
+          <Reveal><p className="lp-eyebrow">See it work</p><h2 id="film-h">The whole thing in 47 seconds.</h2></Reveal>
+          <Reveal className="lp-film-frame" delay={80}>
+            <video src="/landing/demo.mp4" poster="/landing/demo-poster.jpg" controls playsInline preload="none" aria-label="Product demo: paste a listing, approve posts, capture leads, answer messages" />
+          </Reveal>
+          <Reveal delay={120}><p className="lp-note">No sound needed. The people and homes in it are made up.</p></Reveal>
+        </section>
+
         <section className="lp-sec lp-how" id="how" aria-labelledby="how-h">
           <Reveal><p className="lp-eyebrow">How it works</p><h2 id="how-h">Three steps. Then back to your clients.</h2></Reveal>
           <ol className="lp-steps">
