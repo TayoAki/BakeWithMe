@@ -1,5 +1,6 @@
 import { InboxPage } from './pages/Inbox';
 import { QuizBuilderPage } from './pages/QuizBuilder';
+import { GuideBuilderPage } from './pages/GuideBuilder';
 import { DraftsPage } from './pages/Drafts';
 import { ContentPage } from './pages/Content';
 import { AutomationsPage } from './pages/Automations';
@@ -125,6 +126,7 @@ export function App() {
             <Route path="clients/team" element={<TeamPage />} />
             <Route path="invite/:token" element={<Navigate to="/" replace />} />
             <Route path="leads/quiz/:id" element={<QuizBuilderPage />} />
+            <Route path="leads/guide/:id" element={<GuideBuilderPage />} />
             <Route path="inbox" element={<InboxPage />} />
             <Route path="drafts" element={<DraftsPage />} />
             <Route path="content" element={<ContentPage />} />

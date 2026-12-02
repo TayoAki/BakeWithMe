@@ -51,30 +51,35 @@ function lines(text: string, size: number, width: number, isSerif: boolean) {
 function formePage(g: Guide, p: GuidePage, index: number, total: number, ctx: { guideTitle: string; agent: string; photoUrl: (assetId: string) => string }) {
   const b = g.branding, width = W - M * 2, els: any[] = [], block: any[] = [];
   const id = () => randomUUID();
-  const kicker = (b.kicker || ctx.guideTitle).toUpperCase();
+  // One line only: a long guide name is shortened rather than wrapped over the rule beneath it.
+  const full = (b.kicker || ctx.guideTitle).toUpperCase();
+  const kicker = full.length > 36 ? `${full.slice(0, 34).trimEnd()}…` : full;
   const image = (h: number) => ({ id: id(), type: 'image', x: M, y: 0, w: width, h, src: ctx.photoUrl(p.imageAssetId!), label: 'Page image', corner: 14, crop: { x: 0, y: 0, zoom: 1 }, ros: { role: 'image', assetId: p.imageAssetId, gapAfter: 34 } });
   const text = (role: string, value: string, size: number, font: string, weight: number, gapAfter: number, extra: Record<string, unknown> = {}) =>
     ({ id: id(), type: 'text', label: role, x: M, y: 0, w: width, h: Math.round(size * (extra.lineHeight as number ?? 1.1) * lines(value, size, width, serif(font)) + 6), text: value, size, font, weight, color: b.ink, align: 'left', ...extra, ros: { role, gapAfter } });
 
   if (p.layout === 'cover') {
-    if (p.imageAssetId) els.push({ id: id(), type: 'image', x: 0, y: 0, w: W, h: 720, src: ctx.photoUrl(p.imageAssetId), label: 'Cover image', crop: { x: 0, y: 0, zoom: 1 }, ros: { role: 'image', assetId: p.imageAssetId } });
-    else els.push({ id: id(), type: 'shape', kind: 'Rectangle', label: 'Cover band', x: 0, y: 0, w: W, h: 720, color: b.accent, ros: { role: 'band' } });
+    if (p.imageAssetId) els.push({ id: id(), type: 'image', x: 0, y: 0, w: W, h: 620, src: ctx.photoUrl(p.imageAssetId), label: 'Cover image', crop: { x: 0, y: 0, zoom: 1 }, ros: { role: 'image', assetId: p.imageAssetId } });
+    else els.push({ id: id(), type: 'shape', kind: 'Rectangle', label: 'Cover band', x: 0, y: 0, w: W, h: 620, color: b.accent, ros: { role: 'band' } });
     block.push(text('kicker', kicker, 26, b.bodyFont, 700, 22, { letterSpacing: 6, color: b.accent }));
-    block.push(text('title', p.title || ctx.guideTitle, 96, b.headingFont, 700, 26, { lineHeight: 1.04 }));
-    if (p.body) block.push(text('body', p.body, 36, b.bodyFont, 400, 0, { lineHeight: 1.4, opacity: 0.86 }));
+    const big = (p.title || ctx.guideTitle).length <= 34;
+    block.push(text('title', p.title || ctx.guideTitle, big ? 96 : 78, b.headingFont, 700, 26, { lineHeight: 1.04 }));
+    if (p.body) block.push(text('body', p.body.slice(0, 260), 34, b.bodyFont, 400, 34, { lineHeight: 1.4, opacity: 0.86 }));
+    // The agent's name follows the text in the same column, so it can never sit on top of it.
+    if (ctx.agent) block.push(text('agent', ctx.agent, 30, b.bodyFont, 700, 0));
     block.forEach((x, i) => { x.ros.stack = i; });
-    const anchor = { edge: 'top' as const, y: 790 };
+    const anchor = { edge: 'top' as const, y: 690 };
     layoutBlock(block, anchor);
     els.push(...block);
-    if (ctx.agent) els.push({ id: id(), type: 'text', label: 'Agent', x: M, y: H - M - 40, w: width, h: 42, text: ctx.agent, size: 30, font: b.bodyFont, weight: 700, color: b.ink, align: 'left', ros: { role: 'agent' } });
     return { id: id(), background: b.paper, elements: els, ros: { anchor } };
   }
 
+  const hasImage = Boolean(p.imageAssetId) && p.layout !== 'text';
   els.push({ id: id(), type: 'text', label: 'Guide name', x: M, y: M - 8, w: width, h: 34, text: kicker, size: 24, font: b.bodyFont, weight: 700, color: b.ink, align: 'left', letterSpacing: 6, ros: { role: 'kicker' } });
   els.push({ id: id(), type: 'shape', kind: 'Rectangle', label: 'Rule', x: M, y: M + 44, w: width, h: 3, color: b.accent, ros: { role: 'rule' } });
-  const hasImage = Boolean(p.imageAssetId) && p.layout !== 'text';
-  const long = p.body.length > 420;
-  const bodySize = long ? 32 : 38;
+  // Type is as large as the page allows: a page without an image has room for bigger text.
+  const long = p.body.length > (hasImage ? 360 : 520);
+  const bodySize = hasImage ? (long ? 30 : 36) : long ? 36 : 42;
   const imgH = long ? 400 : 500;
   const title = text('title', p.title || 'Untitled page', hasImage ? 76 : 84, b.headingFont, 700, 30, { lineHeight: 1.06 });
   const body = p.body ? text('body', p.body, bodySize, b.bodyFont, 400, 30, { lineHeight: 1.42 }) : null;
@@ -120,7 +125,9 @@ export async function publishGuide(ws: string, userId: string, pageId: string) {
   const { page, g, agent, docs } = await withWorkspace(ws, async (db) => {
     const page = await one(db, `select id, title, content from pages where id = $1 and kind = 'guide'`, [pageId]);
     if (!page) throw new HttpError(404, 'Guide not found.');
-    const g = guideSchema.parse(page.content.guide ?? {});
+    // A guide written before the builder existed has sections but no pages yet.
+    const raw = page.content.guide?.pages?.length ? page.content.guide : { ...(page.content.guide ?? {}), pages: pagesFromSections(page.title, page.content.intro ?? '', page.content.sections ?? []) };
+    const g = guideSchema.parse(raw);
     if (!g.pages.length) throw new HttpError(422, 'Add at least one page before publishing.');
     const empty = g.pages.find((p) => !p.title.trim() && !p.body.trim() && !p.imageAssetId);
     if (empty) throw new HttpError(422, `Page ${g.pages.indexOf(empty) + 1} is empty. Add something to it or delete it.`);
