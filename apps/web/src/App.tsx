@@ -1,4 +1,9 @@
 import { InboxPage } from './pages/Inbox';
+import { DraftsPage } from './pages/Drafts';
+import { ContentPage } from './pages/Content';
+import { AutomationsPage } from './pages/Automations';
+import { ListingChangesPage } from './pages/ListingChanges';
+import { DailyPlanPage } from './pages/DailyPlan';
 import { LeadsPage } from './pages/Leads';
 import { ReportsPage } from './pages/Reports';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -8,7 +13,6 @@ import { Announcer, EventStream, SessionContext } from './hooks';
 import { Shell } from './Shell';
 import { Login, Signup } from './pages/Auth';
 import { Welcome } from './pages/Welcome';
-import { TodayPage } from './pages/Today';
 import { ListingsPage } from './pages/Listings';
 import { ListingDetailPage } from './pages/ListingDetail';
 import { RunView } from './pages/Run';
@@ -75,9 +79,9 @@ export function App() {
         <EventStream workspaceId={workspace.id} />
         <Routes>
           <Route element={<Shell />}>
-            <Route index element={<TodayPage />} />
-            <Route path="today" element={<TodayPage />} />
-            <Route path="chat" element={<TodayPage />} />
+            <Route index element={<DailyPlanPage />} />
+            <Route path="today" element={<DailyPlanPage />} />
+            <Route path="chat" element={<DailyPlanPage />} />
             <Route path="listings" element={<ListingsPage />} />
             <Route path="listings/:id" element={<ListingDetailPage />} />
             <Route path="runs" element={<RunsPage />} />
@@ -85,6 +89,10 @@ export function App() {
             <Route path="runs/:id" element={<RunPage />} />
             <Route path="runs/:id/review" element={<ReviewPage />} />
             <Route path="inbox" element={<InboxPage />} />
+            <Route path="drafts" element={<DraftsPage />} />
+            <Route path="content" element={<ContentPage />} />
+            <Route path="automations" element={<AutomationsPage />} />
+            <Route path="listings/changes" element={<ListingChangesPage />} />
             <Route path="leads" element={<LeadsPage />} />
             <Route path="reports" element={<ReportsPage />} />
             <Route path="profile" element={<ProfilePage />} />

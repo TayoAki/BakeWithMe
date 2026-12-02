@@ -162,7 +162,8 @@ describe('routines', () => {
     await inbound(w.accountId, 'dm', 'kim', 'Can we schedule a tour on Friday?');
     await syncWorkspaceInbox(w.ws);
     const plan = await withWorkspace(w.ws, (db) => dailyPlan(db, ZONE));
-    expect(plan.items.map((i) => i.kind)).toEqual(expect.arrayContaining(['reply', 'follow_up']));
+    expect(plan.items.map((i) => i.kind)).toEqual(['reply']);
+    expect(plan.items[0]).toMatchObject({ action: 'Review replies', minutes: 5 });
     expect(plan.items[0].priority).toBe(0);
     await withWorkspace(w.ws, (db) => setPlanDone(db, w.ws, ZONE, plan.items[0].key, true));
     const after = await withWorkspace(w.ws, (db) => dailyPlan(db, ZONE));

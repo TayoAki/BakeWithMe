@@ -91,6 +91,25 @@ const PATHS: Record<string, ReactNode> = {
   inbox: <><path d="M4 13.5 6.5 5h11L20 13.5V19H4z" /><path d="M4 13.500h4.500l1 2.500h5l1-2.500H20" /></>,
   leads: <><circle cx="9" cy="9" r="3.2" /><path d="M3.500 19c.6-3 2.800-4.500 5.500-4.500s4.900 1.500 5.500 4.500" /><circle cx="17" cy="8" r="2.400" /><path d="M16.500 13.200c2.200.2 3.600 1.500 4 3.800" /></>,
   reports: <><path d="M4.500 19.500h15" /><path d="M7.500 16v-5M12 16V6M16.500 16v-8" /></>,
+  plan: <><rect x="4" y="5.500" width="16" height="14.500" rx="2.500" /><path d="M4 10h16M8.500 3.500v4M15.500 3.500v4" /></>,
+  drafts: <><path d="m4.500 19.500 1-4L16 5a2.100 2.100 0 0 1 3 3L8.500 18.500z" /><path d="m14.500 6.500 3 3" /></>,
+  capture: <><circle cx="9.500" cy="8.500" r="3.300" /><path d="M3.500 19.500c.6-3.200 3-5 6-5s5.400 1.800 6 5" /><path d="M18 7v5M15.500 9.500h5" /></>,
+  content: <><path d="m12 4 8 4-8 4-8-4z" /><path d="m4 12 8 4 8-4M4 16l8 4 8-4" /></>,
+  bolt: <path d="M13 3.500 5.500 13.500H11l-1 7 7.500-10H12z" />,
+  instagram: <><rect x="4" y="4" width="16" height="16" rx="4.500" /><circle cx="12" cy="12" r="3.600" /><path d="M16.800 7.200v.1" /></>,
+  dm: <path d="M20 4 3.500 10.500l6 2.500 2.500 6z" />,
+  comment: <path d="M5 5.500h14v10H10l-4 3.500v-3.500H5z" />,
+  book: <><path d="M4 5.500c2.500-1 5.500-1 8 .5 2.500-1.500 5.500-1.500 8-.5V19c-2.500-1-5.500-1-8 .5-2.500-1.500-5.500-1.500-8-.5z" /><path d="M12 6v13.500" /></>,
+  clock: <><circle cx="12" cy="12" r="8.500" /><path d="M12 7.500V12l3 2" /></>,
+  heart: <path d="M12 19.500C6 15.500 4 12.500 4 9.500A4 4 0 0 1 12 8a4 4 0 0 1 8 1.500c0 3-2 6-8 10z" />,
+  refresh: <><path d="M19.500 12a7.500 7.500 0 0 1-13.300 4.700M4.500 12a7.500 7.500 0 0 1 13.300-4.700" /><path d="M18 3.500v4h-4M6 20.500v-4h4" /></>,
+  sparkle: <path d="M12 4.500 13.800 10l5.700 2-5.700 2L12 19.500 10.200 14l-5.700-2 5.700-2z" />,
+  doc: <><path d="M6.500 3.500h7l4 4v13h-11z" /><path d="M13.500 3.500v4h4" /></>,
+  link: <><path d="M10 14a4 4 0 0 0 5.700 0l3-3a4 4 0 0 0-5.700-5.700l-1 1" /><path d="M14 10a4 4 0 0 0-5.700 0l-3 3a4 4 0 0 0 5.700 5.700l1-1" /></>,
+  play: <path d="M8 5.500v13l10-6.500z" />,
+  download: <><path d="M12 4.500v10M7.500 10.500l4.500 4.500 4.500-4.500" /><path d="M5 19.500h14" /></>,
+  bulb: <><path d="M9 17.500h6M10 20.500h4" /><path d="M8.500 14.500a6 6 0 1 1 7 0c-.6.500-.9 1.200-1 2h-5c-.1-.800-.4-1.500-1-2z" /></>,
+  pin: <><path d="M12 20.500c4-4.500 6-7.500 6-10.500a6 6 0 0 0-12 0c0 3 2 6 6 10.500z" /><circle cx="12" cy="10" r="2.200" /></>,
   review: <><rect x="4" y="4" width="16" height="16" rx="3" /><path d="m8.5 12.5 2.5 2.5 4.5-5" /></>,
 };
 export function Icon({ name, size = 20 }: { name: string; size?: number }) {
@@ -216,3 +235,17 @@ export function Thumb({ src, size = 'm', icon = 'listings' }: { src?: string | n
     ? <img className={`thumb thumb-${size}`} src={src} alt="" loading="lazy" />
     : <span className={`thumb thumb-${size} thumb-empty`} aria-hidden="true"><Icon name={icon} size={size === 'cover' ? 26 : 18} /></span>;
 }
+
+// ---------- tabs and small shared pieces ----------
+export function Tabs<T extends string>({ label, tabs, value, onChange }: { label: string; tabs: { id: T; label: string; count?: number }[]; value: T; onChange: (id: T) => void }) {
+  return (
+    <div className="tabs" role="group" aria-label={label}>
+      {tabs.map((t) => <button key={t.id} type="button" aria-pressed={value === t.id} className="tab" onClick={() => onChange(t.id)}>{t.label}{t.count !== undefined && <span className="tab-count">{t.count}</span>}</button>)}
+    </div>
+  );
+}
+export function Handle({ handle }: { handle?: string | null }) {
+  return handle ? <p className="handle"><Icon name="instagram" size={20} />@{handle}</p> : <p className="handle"><Icon name="instagram" size={20} /><Link to="/settings#instagram">Connect Instagram</Link></p>;
+}
+export const initials = (name: string) => name.replace(/^@/, '').split(/[\s._]+/).filter(Boolean).slice(0, 2).map((p) => p[0]!.toUpperCase()).join('') || '?';
+export function Avatar({ name, size = 'm' }: { name: string; size?: 's' | 'm' | 'l' }) { return <span className={`avatar avatar-${size}`} aria-hidden="true">{initials(name)}</span>; }

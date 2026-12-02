@@ -1,127 +1,171 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import { useAction, useAnnounce, useQuery } from '../hooks';
-import { Chip, Empty, ErrorNote, Icon, PageHeader, PageState, relTime } from '../ui';
+import { Avatar, Chip, Empty, ErrorNote, Handle, Icon, PageHeader, PageState, Tabs, money, relTime } from '../ui';
 
-interface Item {
-  id: string; kind: 'dm' | 'comment'; from: string; body: string; context: string | null; receivedAt: string; intent: string; priority: number; simple: boolean;
+export interface InboxItem {
+  id: string; kind: 'dm' | 'comment'; from: string; body: string; context: string | null; receivedAt: string; intent: string; priority: number; simple: boolean; reason: string | null;
   status: 'new' | 'drafted' | 'sending' | 'replied' | 'dismissed' | 'failed'; draftReply: string | null; replyText: string | null; repliedAt: string | null; autoReplied: boolean;
-  lastError: string | null; listingId: string | null; listingTitle: string | null; leadId: string | null;
+  lastError: string | null; leadId: string | null; templateKind: string | null;
+  listing: { id: string; title: string; price: number | null; place: string; cover: string | null } | null;
 }
-interface Inbox { items: Item[]; counts: { open: number; replied: number }; replyMode: 'off' | 'draft' | 'auto_simple'; connection: { handle: string; simulated: boolean; canInbox: boolean } | null }
-const INTENT: Record<string, { label: string; tone: 'red' | 'amber' | 'accent' | 'neutral' | 'green' }> = {
-  showing: { label: 'Wants a showing', tone: 'red' }, price: { label: 'Price question', tone: 'amber' }, details: { label: 'Question', tone: 'amber' },
-  availability: { label: 'Availability', tone: 'amber' }, praise: { label: 'Kind words', tone: 'green' }, spam: { label: 'Spam', tone: 'neutral' }, other: { label: 'General', tone: 'neutral' },
+export interface Inbox { items: InboxItem[]; counts: { open: number; drafts: number; replied: number }; replyMode: 'off' | 'draft'; autoSend: boolean; connection: { handle: string; simulated: boolean; canInbox: boolean } | null }
+export const INTENT: Record<string, { label: string; long: string; tone: 'red' | 'amber' | 'accent' | 'neutral' | 'green' }> = {
+  showing: { label: 'Showing interest', long: 'Potential showing request', tone: 'amber' }, price: { label: 'Price question', long: 'Asked about the price', tone: 'amber' },
+  details: { label: 'Question', long: 'Asked about the home', tone: 'amber' }, availability: { label: 'Availability', long: 'Asked if it is still available', tone: 'amber' },
+  praise: { label: 'Kind words', long: 'A kind comment', tone: 'green' }, spam: { label: 'Spam', long: 'Looks like spam', tone: 'neutral' }, other: { label: 'General', long: 'General message', tone: 'neutral' },
 };
-const EVENTS = ['inbox.updated'] as const;
+export const intentOf = (i: InboxItem) => (i.templateKind === 'guide' ? { label: 'Guide request', long: 'Asked for your guide', tone: 'amber' as const } : INTENT[i.intent] ?? INTENT.other);
+export const isOpen = (i: InboxItem) => ['new', 'drafted', 'failed', 'sending'].includes(i.status);
+export const INBOX_EVENTS = ['inbox.updated', 'lead.created'] as const;
+const clock = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 
-function ItemCard({ item, focus, onChanged }: { item: Item; focus: boolean; onChanged: () => Promise<void> }) {
-  const [text, setText] = useState(item.draftReply ?? '');
-  const [touched, setTouched] = useState(false);
+export function ListingMini({ listing }: { listing: NonNullable<InboxItem['listing']> }) {
+  return (
+    <Link to={`/listings/${listing.id}`} className="listing-mini">
+      {listing.cover ? <img src={listing.cover} alt="" /> : <span className="listing-mini-ph" aria-hidden="true"><Icon name="listings" size={24} /></span>}
+      <span className="listing-mini-main"><strong>{listing.title}</strong><span className="muted">{[money(listing.price), listing.place].filter(Boolean).join(' · ')}</span></span>
+      <Icon name="right" size={18} />
+    </Link>
+  );
+}
+
+function Conversation({ item, onBack, onChanged }: { item: InboxItem; onBack: () => void; onChanged: () => Promise<void> }) {
+  const [text, setText] = useState('');
   const act = useAction();
   const announce = useAnnounce();
   const id = useId();
-  const ref = useRef<HTMLLIElement>(null);
-  useEffect(() => { if (!touched) setText(item.draftReply ?? ''); }, [item.draftReply, touched]);
-  useEffect(() => { if (focus) ref.current?.scrollIntoView({ block: 'center' }); }, [focus]);
+  useEffect(() => { setText(''); act.setError(null); /* a new conversation starts with an empty box */ }, [item.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const limit = item.kind === 'comment' ? 300 : 1000;
   const open = ['new', 'drafted', 'failed'].includes(item.status);
-  const send = () => void act.run('send', async () => { await api(`/api/inbox/${item.id}/reply`, { body: { text } }); announce(`Reply sent to ${item.from}.`); await onChanged(); });
-  const redraft = () => void act.run('draft', async () => { setTouched(false); await api(`/api/inbox/${item.id}/draft`, { body: {} }); await onChanged(); });
-  const dismiss = () => void act.run('dismiss', async () => { await api(`/api/inbox/${item.id}/dismiss`, { body: {} }); await onChanged(); });
-  const intent = INTENT[item.intent] ?? INTENT.other;
+  const intent = intentOf(item);
+  const send = () => void act.run('send', async () => { await api(`/api/inbox/${item.id}/reply`, { body: { text } }); announce(`Reply sent to ${item.from}.`); setText(''); await onChanged(); });
+  const draft = () => void act.run('draft', async () => {
+    if (item.draftReply) { setText(item.draftReply); return; }
+    const r = await api<{ draft_reply: string | null }>(`/api/inbox/${item.id}/draft`, { body: {} });
+    setText(r.draft_reply ?? ''); await onChanged();
+  });
+  const resolve = () => void act.run('resolve', async () => { await api(`/api/inbox/${item.id}/dismiss`, { body: {} }); announce('Marked resolved.'); await onChanged(); });
+  const addLead = () => void act.run('lead', async () => { await api(`/api/inbox/${item.id}/lead`, { body: {} }); announce(`${item.from} added to your leads.`); await onChanged(); });
   return (
-    <li ref={ref} className={`card inbox-item ${focus ? 'is-focus' : ''}`}>
-      <header className="inbox-head">
-        <span className="inbox-avatar" aria-hidden="true">{(item.from || '?').slice(0, 1).toUpperCase()}</span>
-        <div className="inbox-who">
-          <p><strong>@{item.from || 'unknown'}</strong> <span className="muted small">· {item.kind === 'dm' ? 'Message' : 'Comment'} · {relTime(item.receivedAt)}</span></p>
-          {item.listingTitle && item.listingId && <p className="muted small">About <Link to={`/listings/${item.listingId}`}>{item.listingTitle}</Link></p>}
-        </div>
-        <div className="row wrap inbox-chips">
-          {item.status === 'replied' ? <Chip tone="green" label={item.autoReplied ? 'Answered automatically' : 'Answered'} /> : item.status === 'dismissed' ? <Chip tone="neutral" label="Dismissed" /> : <Chip tone={intent.tone} label={intent.label} />}
-          {item.leadId && <Link className="chip chip-accent" to={`/leads?lead=${item.leadId}`}><span className="chip-dot" aria-hidden="true" />Lead</Link>}
-        </div>
+    <section className="card convo" aria-label={`Conversation with ${item.from}`}>
+      <header className="convo-head">
+        <button type="button" className="icon-btn convo-back" aria-label="Back to conversations" onClick={onBack}><Icon name="left" /></button>
+        <Avatar name={item.from} size="l" />
+        <div className="convo-who"><h2>@{item.from || 'unknown'}</h2><p className="muted icon-line"><Icon name="instagram" size={18} />{item.kind === 'dm' ? 'Instagram DM' : 'Instagram comment'}</p></div>
+        {open ? <button type="button" className="btn" disabled={!!act.busy} onClick={resolve}><Icon name="check" size={18} />Resolve</button> : <Chip tone={item.status === 'replied' ? 'green' : 'neutral'} label={item.status === 'replied' ? (item.autoReplied ? 'Auto-sent' : 'Replied') : 'Resolved'} />}
       </header>
-      {item.context && <p className="inbox-context muted small">On your post: {item.context}</p>}
-      <p className="inbox-body">{item.body}</p>
-      {item.status === 'replied' && <p className="inbox-reply"><span className="muted small">Your reply</span>{item.replyText}</p>}
+      {item.listing && <ListingMini listing={item.listing} />}
+      {item.context && <p className="muted small quote-line">On your post: {item.context}</p>}
+      <div className="thread">
+        <p className="bubble">{item.body}</p>
+        <p className="muted small">{clock(item.receivedAt)} · {relTime(item.receivedAt)}</p>
+        {item.intent !== 'other' && <p className="hint-pill"><Icon name="plan" size={16} /><em>{intent.long}</em></p>}
+        {item.status === 'replied' && <><p className="bubble bubble-out">{item.replyText}</p><p className="muted small bubble-meta">{item.autoReplied ? 'Sent automatically' : 'You replied'}{item.repliedAt ? ` · ${relTime(item.repliedAt)}` : ''}</p></>}
+      </div>
       {item.status === 'sending' && <p className="muted" role="status">Sending your reply…</p>}
       {open && (
-        <div className="inbox-compose">
-          <label htmlFor={id} className="muted small">{item.draftReply && !touched ? 'Suggested reply. Edit it before sending if you like.' : 'Your reply'}</label>
-          <textarea id={id} rows={3} maxLength={limit} value={text} onChange={(e) => { setText(e.target.value); setTouched(true); }} placeholder="Write a reply" />
-          {item.lastError && <p className="note note-red" role="alert">{item.lastError}</p>}
-          <ErrorNote error={act.error} />
-          <div className="row wrap">
-            <button type="button" className="btn btn-primary btn-small" disabled={!!act.busy || !text.trim()} onClick={send}>{act.busy === 'send' ? 'Sending…' : item.kind === 'dm' ? 'Send message' : 'Post reply'}</button>
-            <button type="button" className="btn btn-small" disabled={!!act.busy} onClick={redraft}>{act.busy === 'draft' ? 'Writing…' : 'Suggest again'}</button>
-            <button type="button" className="btn btn-quiet btn-small" disabled={!!act.busy} onClick={dismiss}>No reply needed</button>
-            <span className="muted small inbox-count">{text.length} / {limit}</span>
+        <div className="reply-box">
+          <label htmlFor={id} className="reply-label">{item.kind === 'dm' ? 'Reply in DM' : 'Reply to comment'}</label>
+          <div className="reply-field">
+            <textarea id={id} rows={3} maxLength={limit} value={text} placeholder="Write a reply…" onChange={(e) => setText(e.target.value)} />
+            <div className="reply-actions">
+              <span className="muted small">{text.length} / {limit}</span>
+              <button type="button" className="btn btn-small" disabled={!!act.busy} onClick={draft}><Icon name="sparkle" size={16} />{act.busy === 'draft' ? 'Writing…' : 'Draft reply'}</button>
+              <button type="button" className="btn btn-small btn-primary" disabled={!!act.busy || !text.trim()} onClick={send}>{act.busy === 'send' ? 'Sending…' : 'Send reply'}</button>
+            </div>
           </div>
+          {item.lastError && <p className="note note-red" role="alert">{item.lastError}</p>}
         </div>
       )}
-    </li>
+      <ErrorNote error={act.error} />
+      <div className="row wrap">
+        {item.leadId ? <Link className="btn btn-small" to={`/leads?tab=leads&lead=${item.leadId}`}><Icon name="capture" size={16} />Open in leads</Link> : <button type="button" className="btn btn-small" disabled={!!act.busy} onClick={addLead}><Icon name="capture" size={16} />Add to leads</button>}
+        {open && item.draftReply && <Link className="btn btn-small btn-quiet" to={`/drafts?item=${item.id}`}>Open the draft</Link>}
+      </div>
+    </section>
   );
 }
 
 export function InboxPage() {
-  const [params] = useSearchParams();
-  const focus = params.get('item');
-  const [filter, setFilter] = useState<'open' | 'done'>('open');
-  const q = useQuery<Inbox>(`/api/inbox?filter=${focus ? 'all' : filter}`, EVENTS);
+  const [params, setParams] = useSearchParams();
+  const selected = params.get('item');
+  const [tab, setTab] = useState<'open' | 'done'>('open');
+  const [kind, setKind] = useState<'all' | 'dm' | 'comment'>('all');
+  const [text, setText] = useState('');
+  const q = useQuery<Inbox>('/api/inbox?filter=all', INBOX_EVENTS);
   const act = useAction();
   const announce = useAnnounce();
   const [notice, setNotice] = useState<string | null>(null);
-  const modeId = useId();
+  const searchId = useId();
   const sync = (path: string) => void act.run(path, async () => {
     const r = await api<{ added: number; available: boolean; reason?: string }>(path, { body: {} });
     setNotice(r.available ? null : r.reason ?? null);
     announce(r.added ? `${r.added} new ${r.added === 1 ? 'message' : 'messages'}.` : 'Nothing new.');
     await q.reload();
   });
-  const setMode = (mode: string) => void act.run('mode', async () => { await api('/api/inbox/mode', { method: 'PUT', body: { mode } }); await q.reload(); });
+  const items = q.data?.items;
+  const shown = useMemo(() => {
+    const words = text.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    return (items ?? []).filter((i) => (tab === 'open' ? isOpen(i) : !isOpen(i)) && (kind === 'all' || i.kind === kind) && words.every((w) => `${i.from} ${i.body} ${i.listing?.title ?? ''}`.toLowerCase().includes(w)));
+  }, [items, tab, kind, text]);
+  const current = (items ?? []).find((i) => i.id === selected) ?? null;
+  const select = (id: string | null) => setParams(id ? { item: id } : {}, { replace: true });
   return (
-    <div className="page">
-      <PageHeader title="Inbox" back={{ to: '/today', label: 'Today' }} actions={<button type="button" className="btn" disabled={!!act.busy} onClick={() => sync('/api/inbox/sync')}>{act.busy === '/api/inbox/sync' ? 'Checking…' : 'Check for new'}</button>}>
-        <p className="muted">Instagram messages and comments, sorted by urgency, each with a reply ready for you to send.</p>
+    <div className="page page-xl">
+      <PageHeader title="Instagram inbox" actions={<button type="button" className="btn" disabled={!!act.busy} onClick={() => sync('/api/inbox/sync')}><Icon name="refresh" size={18} />{act.busy === '/api/inbox/sync' ? 'Checking…' : 'Check for new'}</button>}>
+        <Handle handle={q.data?.connection?.handle} />
       </PageHeader>
       <ErrorNote error={act.error} />
-      <PageState q={q}>{(d) => {
-        const shown = focus ? d.items : d.items.filter((i) => (filter === 'open' ? !['replied', 'dismissed'].includes(i.status) : ['replied', 'dismissed'].includes(i.status)));
-        return (
-          <>
-            {!d.connection ? <p className="note note-amber">Connect Instagram to bring messages and comments in here. <Link to="/settings#instagram">Open settings</Link></p>
-              : (notice || !d.connection.canInbox) && <p className="note note-amber">{notice ?? 'Instagram has not granted access to messages and comments for this connection yet.'} Publishing is not affected. To turn the inbox on, the connection needs the messages and comments permissions, then reconnect in <Link to="/settings#instagram">settings</Link>.</p>}
-            <div className="filter-bar">
-              <div className="segmented" role="group" aria-label="Filter messages">
-                <button type="button" aria-pressed={!focus && filter === 'open'} onClick={() => setFilter('open')}>To answer <span className="count">{d.counts.open}</span></button>
-                <button type="button" aria-pressed={!focus && filter === 'done'} onClick={() => setFilter('done')}>Handled</button>
+      <PageState q={q}>{(d) => (
+        <>
+          {d.connection && (notice || !d.connection.canInbox) && <p className="note note-amber"><span>{notice ?? 'Instagram has not granted this connection access to messages and comments yet.'} Publishing is not affected.</span><Link className="btn btn-small" to="/settings#instagram">Turn on inbox access</Link></p>}
+          {d.replyMode === 'off' && <p className="note">The inbox is off, so new messages are not brought in. <Link to="/automations">Change this in Automations</Link></p>}
+          <Tabs label="Inbox sections" value={tab} onChange={(t) => { setTab(t); select(null); }} tabs={[{ id: 'open', label: 'Needs reply', count: d.counts.open }, { id: 'done', label: 'Resolved' }]} />
+          <div className={`split split-inbox ${current ? 'has-sel' : ''}`}>
+            <section className="card convo-list" aria-label="Conversations">
+              <div className="search-field search-block">
+                <label htmlFor={searchId} className="sr-only">Search conversations</label>
+                <Icon name="search" size={18} />
+                <input id={searchId} type="text" inputMode="search" autoComplete="off" placeholder="Search conversations" value={text} onChange={(e) => setText(e.target.value)} />
               </div>
-              <div className="inbox-mode">
-                <label htmlFor={modeId} className="muted small">Replies</label>
-                <select id={modeId} value={d.replyMode} disabled={!!act.busy} onChange={(e) => setMode(e.target.value)}>
-                  <option value="draft">Draft for me to send</option>
-                  <option value="auto_simple">Send simple answers for me</option>
-                  <option value="off">Off</option>
-                </select>
+              <div className="chips" role="group" aria-label="Filter by channel">
+                {([['all', 'All'], ['dm', 'DMs'], ['comment', 'Comments']] as const).map(([k, l]) => <button key={k} type="button" className="fchip" aria-pressed={kind === k} onClick={() => setKind(k)}>{l}</button>)}
               </div>
-            </div>
-            {d.replyMode === 'auto_simple' && <p className="note note-amber">Thank-yous and answers taken straight from a confirmed listing are sent without asking. Showing requests and anything uncertain always wait for you.</p>}
-            {d.replyMode === 'off' && <p className="note">The inbox is off. New messages are not brought in.</p>}
-            {shown.length === 0 ? (
-              <Empty title={filter === 'open' ? 'Nothing to answer' : 'Nothing handled yet'}>
-                <p className="muted">{filter === 'open' ? 'New messages and comments are checked every few minutes.' : 'Messages you answer or dismiss are kept here.'}</p>
-                {d.connection?.simulated && filter === 'open' && <div className="row center"><button type="button" className="btn" disabled={!!act.busy} onClick={() => sync('/api/inbox/simulate')}><Icon name="plus" size={16} />Add sample messages</button></div>}
-              </Empty>
-            ) : (
-              <ul className="inbox-list">{shown.map((i) => <ItemCard key={i.id} item={i} focus={i.id === focus} onChanged={q.reload} />)}</ul>
+              {shown.length === 0 ? (
+                <div className="convo-empty">
+                  <p className="muted">{tab === 'open' ? 'Nothing needs a reply. New messages and comments are checked every few minutes.' : 'Conversations you answer or resolve are kept here.'}</p>
+                  {d.connection?.simulated && tab === 'open' && <button type="button" className="btn btn-small" disabled={!!act.busy} onClick={() => sync('/api/inbox/simulate')}><Icon name="plus" size={16} />Add sample messages</button>}
+                </div>
+              ) : (
+                <ul className="convo-rows">
+                  {shown.map((i) => {
+                    const intent = intentOf(i);
+                    return (
+                      <li key={i.id}>
+                        <button type="button" className={`convo-row ${i.id === selected ? 'is-on' : ''}`} aria-current={i.id === selected ? 'true' : undefined} onClick={() => select(i.id)}>
+                          <Avatar name={i.from} />
+                          <span className="convo-row-main">
+                            <span className="convo-row-top"><strong>@{i.from || 'unknown'}</strong><span className="muted small">{relTime(i.receivedAt)}</span></span>
+                            <span className="muted icon-line small"><Icon name={i.kind === 'dm' ? 'dm' : 'comment'} size={16} />{i.kind === 'dm' ? 'DM' : 'Comment'}</span>
+                            <span className="convo-snippet">{i.body}</span>
+                            {i.status === 'replied' ? <span className="pill pill-green">{i.autoReplied ? 'Auto-sent' : 'Replied'}</span> : i.status === 'dismissed' ? <span className="pill">Resolved</span> : <span className="pill pill-warm">{intent.label}</span>}
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+              {d.connection?.simulated && shown.length > 0 && tab === 'open' && <button type="button" className="btn btn-quiet btn-small" disabled={!!act.busy} onClick={() => sync('/api/inbox/simulate')}>Add sample messages</button>}
+            </section>
+            {current ? <Conversation item={current} onBack={() => select(null)} onChanged={q.reload} /> : (
+              <section className="card convo convo-none"><Empty title="Choose a conversation"><p className="muted">Pick a message or comment on the left to read it and reply.</p></Empty></section>
             )}
-            {d.connection?.simulated && shown.length > 0 && filter === 'open' && <div className="row"><button type="button" className="btn btn-quiet btn-small" disabled={!!act.busy} onClick={() => sync('/api/inbox/simulate')}>Add sample messages</button></div>}
-          </>
-        );
-      }}</PageState>
+          </div>
+        </>
+      )}</PageState>
     </div>
   );
 }

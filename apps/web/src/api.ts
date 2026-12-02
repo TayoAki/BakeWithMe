@@ -87,7 +87,7 @@ export interface Listing {
 export interface ListingPhoto { id: string; altText: string | null; url: string; width: number; height: number }
 
 export interface Connection {
-  id: string; provider: string; handle: string; state: string; canRead: boolean; canPublish: boolean;
+  id: string; provider: string; handle: string; state: string; canRead: boolean; canPublish: boolean; canInbox?: boolean;
   scopes: string[] | null; expiresAt: string | null; lastVerifiedAt: string | null;
 }
 export interface Thread { id: string; title: string; updated_at: string }

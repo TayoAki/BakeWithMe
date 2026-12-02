@@ -136,7 +136,7 @@ export async function buildServer() {
   });
 
   // ---------- connections ----------
-  const connView = (c: any) => ({ id: c.id, provider: c.provider, handle: c.handle, state: c.state, canRead: c.can_read, canPublish: c.can_publish, scopes: c.scopes, expiresAt: c.expires_at, lastVerifiedAt: c.last_verified_at });
+  const connView = (c: any) => ({ id: c.id, provider: c.provider, handle: c.handle, state: c.state, canRead: c.can_read, canPublish: c.can_publish, canInbox: c.can_inbox || c.provider === 'sandbox', scopes: c.scopes, expiresAt: c.expires_at, lastVerifiedAt: c.last_verified_at });
   const upsertConnection = async (db: Db, ws: string, userId: string, c: { provider: string; accountId: string; handle: string; token: string | null; expiresAt: Date | null }) => {
     const row = await one(db, `insert into connections(workspace_id, provider, account_id, handle, token_enc, expires_at, created_by)
       values ($1,$2,$3,$4,$5,$6,$7) on conflict (workspace_id, provider, account_id)

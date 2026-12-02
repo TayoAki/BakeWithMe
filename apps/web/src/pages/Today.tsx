@@ -36,7 +36,7 @@ function RunRow({ run, zone, showWait }: { run: RunSummary; zone: string; showWa
   );
 }
 
-function Group({ title, runs, zone, empty, showWait, all }: { title: string; runs: RunSummary[]; zone: string; empty?: string; showWait?: boolean; all?: boolean }) {
+export function Group({ title, runs, zone, empty, showWait, all }: { title: string; runs: RunSummary[]; zone: string; empty?: string; showWait?: boolean; all?: boolean }) {
   if (!runs.length && !empty) return null;
   return (
     <section className="group" aria-label={title}>
@@ -94,7 +94,7 @@ function Widget({ title, sub, actions, children, className = '' }: { title: stri
 }
 
 /** Posts per weekday for the current week. One series, so no legend; today's bar is the dark one. */
-function WeekWidget({ week }: { week: Today['week'] }) {
+export function WeekWidget({ week }: { week: Today['week'] }) {
   const [mode, setMode] = useState<'published' | 'scheduled'>('published');
   const values = week.days.map((d) => d[mode]);
   const max = Math.max(1, ...values);
@@ -170,7 +170,7 @@ function tileState(l: TodayListing) {
   if (l.run) return TILE[l.run.status] ?? { tone: 'none', label: 'Not launched' };
   return l.status === 'verified' ? { tone: 'none', label: 'Ready to launch' } : { tone: 'none', label: 'Not confirmed' };
 }
-function ListingsWidget({ listings, total }: { listings: TodayListing[]; total: number }) {
+export function ListingsWidget({ listings, total }: { listings: TodayListing[]; total: number }) {
   const [view, setViewState] = useState<'grid' | 'list'>(() => { try { return localStorage.getItem('today-listings-view') === 'list' ? 'list' : 'grid'; } catch { return 'grid'; } });
   const setView = (v: 'grid' | 'list') => { setViewState(v); try { localStorage.setItem('today-listings-view', v); } catch { /* storage unavailable */ } };
   const toggle = (
@@ -208,7 +208,7 @@ function ListingsWidget({ listings, total }: { listings: TodayListing[]; total: 
   );
 }
 
-function Alerts({ d }: { d: Today }) {
+export function Alerts({ d }: { d: Today }) {
   const s = d.setup;
   const out: ReactNode[] = [];
   if (s.killSwitch) out.push(<div key="k" className="note note-red" role="status"><span><strong>Publishing is stopped for this workspace by the RealtorOS team.</strong> {s.held ? `${s.held} scheduled ${s.held === 1 ? 'post is' : 'posts are'} on hold.` : 'Nothing will publish until it is lifted.'}</span></div>);

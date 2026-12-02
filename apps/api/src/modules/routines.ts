@@ -35,12 +35,13 @@ export async function dailyPlan(db: Db, zone: string) {
     else if (r.status === 'needs_review') items.push({ key: `run:${r.id}:review`, kind: 'review', title: `Review the posts for ${r.title}`, detail: 'Approve once and they publish on schedule.', link: `/runs/${r.id}/review`, priority: 1 });
     else items.push({ key: `run:${r.id}:input`, kind: 'confirm', title: `Confirm the facts for ${r.title}`, detail: r.next_action ?? 'Drafting starts once the listing is confirmed.', link: `/runs/${r.id}`, priority: 2 });
   }
-  const urgent = await many(db, `select id, from_handle, intent, body from inbox_items where status in ('new','drafted','failed') and priority = 0 order by received_at limit 5`);
-  for (const i of urgent) items.push({ key: `inbox:${i.id}`, kind: 'reply', title: `Reply to @${i.from_handle || 'a buyer'}`, detail: i.body.slice(0, 110), link: `/drafts?item=${i.id}`, priority: 0 });
-  const inbox = await one(db, `select count(*)::int as n from inbox_items where status in ('new','drafted','failed') and priority in (1,2)`);
-  if (inbox.n) items.push({ key: `inbox:open:${inbox.n}`, kind: 'reply', title: `Answer ${plural(inbox.n, 'message', 'messages')} in the inbox`, detail: 'Replies are drafted and waiting for you to send.', link: '/drafts', priority: 1 });
+  const inbox = await one(db, `select count(*)::int as n, count(*) filter (where priority = 0)::int as urgent, count(*) filter (where intent = 'showing')::int as showings,
+      (array_agg(id order by priority, received_at))[1] as first from inbox_items where status in ('new','drafted','failed') and priority < 3`);
+  if (inbox.n) items.push({ key: `inbox:open:${inbox.first}:${inbox.n}`, kind: 'reply', title: `Review ${plural(inbox.n, 'Instagram reply', 'Instagram replies')}`,
+    detail: inbox.showings ? `${inbox.showings === 1 ? 'A buyer is' : `${inbox.showings} buyers are`} asking about a showing` : 'Replies are drafted and waiting for you to send.', link: `/drafts?item=${inbox.first}`, priority: inbox.urgent ? 0 : 1 });
   for (const ld of await many(db, `select ld.id, ld.name, ld.email, ld.handle, ld.status, l.title from leads ld left join listings l on l.id = ld.listing_id
-      where ld.status in ('new','contacted','qualified') and ld.follow_up_at <= now() order by ld.follow_up_at limit 8`)) {
+      where ld.status in ('new','contacted','qualified') and ld.follow_up_at <= now()
+        and not exists (select 1 from inbox_items i where i.id = ld.inbox_item_id and i.status in ('new','drafted','failed')) order by ld.follow_up_at limit 8`)) {
     const who = ld.name || ld.email || (ld.handle ? `@${ld.handle}` : 'a lead');
     items.push({ key: `lead:${ld.id}:${ld.status}`, kind: 'follow_up', title: ld.status === 'new' ? `Contact ${who}` : `Follow up with ${who}`, detail: ld.title ? `Asked about ${ld.title}.` : 'Asked to be contacted.', link: `/leads?lead=${ld.id}`, priority: ld.status === 'new' ? 0 : 2 });
   }

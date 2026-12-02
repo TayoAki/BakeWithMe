@@ -75,6 +75,8 @@ function ConnectionCard() {
     });
   };
   const connectLive = () => void act.run('live', async () => { const r = await api<{ url: string }>('/api/connections/instagram/start'); window.location.assign(r.url); });
+  // Reconnects through Instagram asking for messages and comments as well as publishing.
+  const connectInbox = () => void act.run('inbox', async () => { const r = await api<{ url: string }>('/api/connections/instagram/start?inbox=1'); window.location.assign(r.url); });
   const verify = (c: Connection) => void act.run(`verify-${c.id}`, async () => { const v = await api<Connection>(`/api/connections/${c.id}/verify`, { method: 'POST' }); announce(v.canPublish ? `@${v.handle} can publish.` : `@${v.handle} cannot publish. Reconnect it.`); await q.reload(); });
   const drop = (c: Connection) => void act.run(`drop-${c.id}`, async () => { await api(`/api/connections/${c.id}`, { method: 'DELETE' }); setConfirmDrop(null); announce(`Disconnected @${c.handle}.`); await q.reload(); });
 
@@ -94,11 +96,13 @@ function ConnectionCard() {
               <dl className="conn-caps">
                 <div><dt>Can read</dt><dd>{yesNo(c.canRead)}</dd></div>
                 <div><dt>Can publish</dt><dd>{yesNo(c.canPublish)}</dd></div>
+                <div><dt>Inbox</dt><dd>{yesNo(!!c.canInbox)}</dd></div>
               </dl>
               <p className="muted small">{c.lastVerifiedAt ? `Last checked ${fmtInstant(c.lastVerifiedAt, workspace.timezone)}` : 'Not checked yet'}{c.expiresAt ? ` · Access expires ${fmtInstant(c.expiresAt, workspace.timezone)}` : ''}</p>
             </div>
             <div className="row wrap">
               <button type="button" className="btn btn-small" disabled={!!act.busy} onClick={() => verify(c)}>{act.busy === `verify-${c.id}` ? 'Checking…' : 'Verify'}</button>
+              {c.provider === 'composio' && !c.canInbox && <button type="button" className="btn btn-small btn-primary" disabled={!!act.busy} onClick={connectInbox}>{act.busy === 'inbox' ? 'Opening Instagram…' : 'Turn on inbox access'}</button>}
               {confirmDrop === c.id
                 ? <><button type="button" className="btn btn-small btn-danger" disabled={!!act.busy} onClick={() => drop(c)}>Yes, disconnect</button><button type="button" className="btn btn-small" onClick={() => setConfirmDrop(null)}>Keep</button></>
                 : <button type="button" className="btn btn-small" onClick={() => setConfirmDrop(c.id)}>Disconnect</button>}

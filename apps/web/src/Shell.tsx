@@ -9,12 +9,14 @@ import { Icon, Kbd, fmtInstant } from './ui';
 const isToday = (p: string) => p.startsWith('/today') || p.startsWith('/runs');
 const NAV: { to: string; label: string; mobileLabel?: string; icon: string; mobileIcon?: string; match: (p: string) => boolean }[] = [
   { to: '/chat', label: 'Home', mobileLabel: 'Chat', icon: 'home', mobileIcon: 'chat', match: (p: string) => p === '/chat' || p === '/' },
-  { to: '/today', label: 'Today', icon: 'today', match: isToday },
+  { to: '/today', label: 'Daily plan', mobileLabel: 'Plan', icon: 'plan', match: isToday },
   { to: '/listings', label: 'Listings', icon: 'listings', match: (p: string) => p.startsWith('/listings') },
   { to: '/inbox', label: 'Inbox', icon: 'inbox', match: (p: string) => p.startsWith('/inbox') },
-  { to: '/leads', label: 'Leads', icon: 'leads', match: (p: string) => p.startsWith('/leads') },
+  { to: '/drafts', label: 'Reply drafts', mobileLabel: 'Drafts', icon: 'drafts', match: (p: string) => p.startsWith('/drafts') },
+  { to: '/leads', label: 'Lead capture', mobileLabel: 'Leads', icon: 'capture', match: (p: string) => p.startsWith('/leads') },
+  { to: '/content', label: 'Content', icon: 'content', match: (p: string) => p.startsWith('/content') || p.startsWith('/profile') || p.startsWith('/runs') },
   { to: '/reports', label: 'Reports', icon: 'reports', match: (p: string) => p.startsWith('/reports') },
-  { to: '/profile', label: 'Profile', icon: 'profile', match: (p: string) => p.startsWith('/profile') },
+  { to: '/automations', label: 'Automations', icon: 'bolt', match: (p: string) => p.startsWith('/automations') },
   { to: '/settings', label: 'Settings', icon: 'settings', match: (p: string) => p.startsWith('/settings') },
 ];
 
@@ -125,6 +127,10 @@ export function Shell() {
       { id: 'inbox', group: 'Go to', label: 'Inbox', sub: 'Instagram messages and comments', icon: 'inbox', detail: 'Messages and comments sorted by urgency, each with a reply ready to send.', run: () => navigate('/inbox') },
       { id: 'leads', group: 'Go to', label: 'Leads', sub: 'People who asked about a home', icon: 'leads', detail: 'Every lead with contact details, status and a follow-up ready to send.', run: () => navigate('/leads') },
       { id: 'pages', group: 'Go to', label: 'Buyer pages', sub: 'Link in bio, listing pages, quiz, guide', icon: 'external', detail: 'Public pages that collect leads from your Instagram audience.', run: () => navigate('/leads?tab=pages') },
+      { id: 'drafts', group: 'Go to', label: 'Reply drafts', sub: 'Review replies before they go out', icon: 'drafts', detail: 'Each suggested reply with the reason behind it. Shorten it, warm it up, then approve and send.', run: () => navigate('/drafts') },
+      { id: 'content', group: 'Go to', label: 'Content', sub: 'Posts, calendar and recurring series', icon: 'content', detail: 'Every post, the publishing calendar and the series that repeat.', run: () => navigate('/content') },
+      { id: 'automations', group: 'Go to', label: 'Automations', sub: 'Auto-send templates', icon: 'bolt', detail: 'Pick the replies that may go out without review when a message matches a keyword.', run: () => navigate('/automations') },
+      { id: 'changes', group: 'Go to', label: 'Listing changes', sub: 'Price and status changes at the source', icon: 'listings', detail: 'Changes noticed on the original listing pages, and the posts they affect.', run: () => navigate('/listings/changes') },
       { id: 'reports', group: 'Go to', label: 'Reports', sub: 'Weekly summary', icon: 'reports', detail: 'Posts, messages and leads for each week, with a short written summary.', run: () => navigate('/reports') },
       { id: 'runs', group: 'Go to', label: 'Runs', sub: `${rs.length} ${rs.length === 1 ? 'run' : 'runs'} in the history`, icon: 'history', detail: 'Every Instagram launch, with its status, what it needs next and how many posts are published.', stats: [['Need you', String(needs)], ['Running', String(live)], ['All runs', String(rs.length)]], run: () => navigate('/runs') },
       { id: 'notifications-page', group: 'Go to', label: 'Notifications', sub: unread ? `${unread} unread` : 'Everything Shebly has flagged', icon: 'bell', detail: 'The full inbox of notifications, including the ones already handled.', run: () => navigate('/notifications') },
@@ -153,7 +159,7 @@ export function Shell() {
       <nav className="rail" aria-label="Main">
         <div className="rail-mark" aria-hidden="true">R</div>
         <ul>
-          {NAV.filter((n) => !mobile || n.to !== '/reports').map((n) => {
+          {NAV.filter((n) => !mobile || !['/reports', '/automations', '/drafts'].includes(n.to)).map((n) => {
             const on = n.match(pathname);
             return (
               <li key={n.to}>
