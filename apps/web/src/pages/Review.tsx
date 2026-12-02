@@ -4,6 +4,7 @@ import { api, ApiError, type Connection, type Post, type RunDetail } from '../ap
 import { useAction, useAnnounce, useQuery, useSession } from '../hooks';
 import { Chip, ErrorNote, Field, Icon, PageHeader, PageState, fmtLocal, zoneLabel } from '../ui';
 import { RUN_EVENTS } from './Run';
+import { FormeEditor } from '../FormeEditor';
 
 const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
 const ico = (d: ReactNode, size = 22) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{d}</svg>;
@@ -37,6 +38,7 @@ function PostEditor({ post, total, handle, place, zone, time, setTime, error, on
   const [editing, setEditing] = useState(false);
   const [more, setMore] = useState(false);
   const [timing, setTiming] = useState(false);
+  const [designing, setDesigning] = useState(false);
   const [i, setI] = useState(0);
   const act = useAction();
   const dirty = caption !== post.caption || altText !== post.altText || headline !== (post.headline ?? '');
@@ -75,6 +77,8 @@ function PostEditor({ post, total, handle, place, zone, time, setTime, error, on
               <div className="pp-dots" role="status" aria-label={`Image ${idx + 1} of ${n}`}>{post.images.map((_, k) => <span key={k} className={k === idx ? 'is-on' : ''} />)}</div>
             </>
           )}
+          {!live && n > 0 && <button type="button" className="btn btn-small rv-design" disabled={dirty} title={dirty ? 'Save or discard your text edits first' : undefined} onClick={() => setDesigning(true)}>{I.pencil(16)}Edit design</button>}
+          {designing && <FormeEditor postId={post.id} title={`Post ${post.slot} of ${total}`} onClose={() => setDesigning(false)} onSaved={onSaved} />}
         </div>
 
         <div className="rv-side">

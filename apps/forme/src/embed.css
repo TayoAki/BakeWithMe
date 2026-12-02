@@ -1,0 +1,5 @@
+/* Embedded mode: the host supplies Save and Close, and the editor fills the frame. */
+.embed-wait { display: grid; place-items: center; height: 100dvh; margin: 0; color: var(--muted); }
+
+/* The host owns leaving, saving and sharing, so the editor's own controls for those are hidden. */
+.editor-top > button:first-child, .editor-top .editor-file, .editor-top .download-button { display: none; }

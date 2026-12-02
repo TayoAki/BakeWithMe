@@ -10,7 +10,7 @@
     "dev:api": "npm run -w apps/api dev",
     "dev:worker": "npm run -w apps/api worker",
     "dev:web": "npm run -w apps/web dev",
-    "build": "npm run -w apps/web build && npm run -w apps/api typecheck",
+    "build": "npm run -w apps/forme build && npm run -w apps/web build && npm run -w apps/api typecheck",
     "test": "npm run -w apps/api test",
     "ops": "npm run -w apps/api ops --"
   },

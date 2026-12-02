@@ -13,7 +13,10 @@ import { HttpError } from './lib/http.js';
 import { storage, verifyLocalMediaUrl } from './lib/storage.js';
 import { isZone, toLocal } from './lib/time.js';
 import { approveBatch, cancelDelivery, markPublished, releaseHeld, retryDelivery } from './modules/delivery.js';
-import { editPost } from './modules/campaign.js';
+import { assetUrl, editPost, saveDesign } from './modules/campaign.js';
+import { buildDesign } from './modules/design.js';
+import { activePreset, deletePreset, listPresets, presetFromReference, savePreset, setActivePreset } from './modules/presets.js';
+import { checkRenderToken } from './lib/formeRender.js';
 import { handleMessage } from './modules/chat.js';
 import { addPhoto, createManual, getListing, importListing, updateFacts, verifyListing } from './modules/listings.js';
 import { cancelRun, createLaunchRun, pauseRun, retryRun, runDetail, runSummaries } from './modules/runs.js';
@@ -349,6 +352,76 @@ export async function buildServer() {
     return { ok: true };
   });
 
+  // ---------- post designs (Forme) and content styles ----------
+  // A listing photo for the design editor and the renderer. The editor sends the session cookie; the renderer a token.
+  app.get('/api/assets/:id/image', async (req, reply) => {
+    const assetId = id(req), q = req.query as Record<string, string>;
+    let key: string | undefined;
+    if (q.rt) {
+      if (!checkRenderToken(assetId, q.rt)) return reply.code(403).send({ error: 'This link has expired.' });
+      key = (await one(ownerPool, 'select object_key from assets where id = $1', [assetId]))?.object_key;
+    } else {
+      await inWorkspace(req);
+      key = (await tx(req, (db) => one(db, 'select object_key from assets where id = $1', [assetId])))?.object_key;
+    }
+    if (!key) return reply.code(404).send({ error: 'Not found.' });
+    return reply.header('content-type', 'image/jpeg').header('cache-control', 'private, max-age=600').send(await storage.get(key));
+  });
+
+  /** The design for a post. Posts drafted before designs existed get one built from their text and photos. */
+  app.get('/api/posts/:id/design', W, (req) => tx(req, async (db) => {
+    const p = await one(db, `select p.id, p.version, p.slot, p.design, p.doc, p.is_current, l.title from post_versions p join campaigns c on c.id = p.campaign_id join listings l on l.id = c.listing_id where p.id = $1`, [id(req)]);
+    if (!p) throw new HttpError(404, 'Post not found.');
+    const w = await one(db, 'select brand from workspaces where id = $1', [req.ws]);
+    const design = p.design ?? buildDesign({ title: `${p.title} · post ${p.slot}`, preset: await activePreset(db), slides: p.doc.slides ?? [], brand: w.brand, photoUrl: (a) => assetUrl(req.ws, a) });
+    return { design, version: p.version, isCurrent: p.is_current };
+  }));
+  app.post('/api/posts/:id/design', W, async (req) => {
+    let payload: any = null;
+    const images: Buffer[] = [];
+    for await (const part of req.parts()) {
+      if (part.type === 'file') images.push(await part.toBuffer());
+      else if (part.fieldname === 'payload') { try { payload = JSON.parse(String(part.value)); } catch { /* handled below */ } }
+    }
+    const b = z.object({ expectedVersion: z.number().int(), design: z.record(z.unknown()) }).parse(payload);
+    return saveDesign(req.ws, req.userId, id(req), b.design, images, b.expectedVersion);
+  });
+
+  app.get('/api/presets', W, (req) => tx(req, (db) => listPresets(db)));
+  app.put('/api/presets/active', W, async (req) => {
+    const b = z.object({ presetId: z.string().min(1).max(60) }).parse(req.body);
+    await tx(req, (db) => setActivePreset(db, req.ws, req.userId, b.presetId));
+    return { ok: true };
+  });
+  app.post('/api/presets', W, async (req) => {
+    const b = z.object({ name: z.string().max(60), params: z.record(z.unknown()) }).parse(req.body);
+    return tx(req, (db) => savePreset(db, req.ws, req.userId, b));
+  });
+  app.patch('/api/presets/:id', W, async (req) => {
+    const b = z.object({ name: z.string().max(60), params: z.record(z.unknown()) }).parse(req.body);
+    return tx(req, (db) => savePreset(db, req.ws, req.userId, { ...b, id: id(req) }));
+  });
+  app.delete('/api/presets/:id', W, async (req) => { await tx(req, (db) => deletePreset(db, req.ws, id(req))); return { ok: true }; });
+  app.post('/api/presets/from-reference', W, async (req) => {
+    const file = await req.file();
+    if (!file) throw new HttpError(400, 'Choose a reference image.');
+    return presetFromReference(req.ws, req.userId, await file.toBuffer());
+  });
+  /** A sample design in a given style, using the workspace's latest listing photo, for the style previews. */
+  app.post('/api/presets/sample', W, async (req) => {
+    const b = z.object({ params: z.record(z.unknown()), name: z.string().max(60).optional() }).parse(req.body);
+    const { presetParams } = await import('./modules/design.js');
+    const params = presetParams.parse(b.params);
+    return tx(req, async (db) => {
+      const w = await one(db, 'select brand from workspaces where id = $1', [req.ws]);
+      const l = await one(db, `select l.title, r.facts, (select a.id from assets a where a.listing_id = l.id and a.kind = 'photo' order by a.position limit 1) as photo
+        from listings l join listing_revisions r on r.id = l.current_revision_id where l.status <> 'archived' order by (select count(*) from assets a where a.listing_id = l.id) desc, l.updated_at desc limit 1`);
+      const f = l?.facts ?? {};
+      const slide = { photoAssetId: l?.photo ?? null, eyebrow: 'Just listed', headline: l?.title ?? '12 Oak Street', sub: [[f.city, f.state].filter(Boolean).join(', ') || 'Austin, TX', f.price ? `$${Math.round(f.price).toLocaleString('en-US')}` : '$725,000'].join(' · '), footer: [f.beds && `${f.beds} bed`, f.baths && `${f.baths} bath`].filter(Boolean).join(' · ') || '3 bed · 2 bath' };
+      return { design: buildDesign({ title: 'Style sample', preset: { id: 'sample', name: b.name ?? 'Sample', description: '', builtin: false, params }, slides: [slide], brand: w.brand, photoUrl: (a) => assetUrl(req.ws, a) }) };
+    });
+  });
+
   // ---------- today, profile, notifications, usage, privacy ----------
   app.get('/api/today', W, (req) => tx(req, async (db) => {
     const w = await one(db, 'select timezone, kill_switch from workspaces where id = $1', [req.ws]);
@@ -476,6 +549,12 @@ export async function buildServer() {
     return reply.type('text/html').send(`<!doctype html><meta charset="utf-8"><title>Sandbox post</title><body style="font:16px system-ui;max-width:480px;margin:40px auto;padding:0 16px"><p><b>Simulated Instagram post</b> on ${esc(m.account_id)}<br><small>${new Date(m.published_at).toISOString()}</small></p><p style="white-space:pre-wrap">${esc(m.caption ?? '')}</p></body>`);
   });
   app.get('/health', async () => ({ ok: true }));
+  // The embedded design editor (Forme) is served from this origin, with its fonts and art at /art.
+  const forme = resolve(ROOT, 'apps/forme/dist');
+  if (existsSync(forme)) {
+    await app.register(fastifyStatic, { root: forme, prefix: '/forme/', decorateReply: false });
+    await app.register(fastifyStatic, { root: resolve(forme, 'art'), prefix: '/art/', decorateReply: false });
+  }
   const dist = resolve(ROOT, 'apps/web/dist');
   if (existsSync(dist)) {
     await app.register(fastifyStatic, { root: dist });

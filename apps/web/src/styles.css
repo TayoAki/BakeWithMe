@@ -974,3 +974,32 @@ button.social-post-media { width: 100%; padding: 0; border: 0; cursor: zoom-in; 
 .rv-how .plain-list { padding-bottom: 14px; }
 .page:has(.rv) { max-width: 1360px; }
 .rv-item-time { white-space: nowrap; }
+
+/* ---------- design editor (Forme) and content styles ---------- */
+.fe { position: fixed; inset: 0; z-index: 70; display: flex; flex-direction: column; background: var(--surface); animation: pp-fade 0.2s ease both; }
+.fe-bar { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.fe-title { display: grid; line-height: 1.25; margin-right: auto; }
+.fe-note { max-width: 300px; }
+.fe-error { color: var(--red); font-weight: 600; font-size: 14px; max-width: 360px; }
+.fe-frame { flex: 1; width: 100%; border: 0; min-height: 0; }
+.fe-wait { position: absolute; left: 0; right: 0; top: 50%; text-align: center; pointer-events: none; }
+@media (max-width: 900px) { .fe-note { display: none; } }
+.rv-design { position: absolute; right: 12px; top: 12px; gap: 6px; background: rgba(255, 255, 255, 0.94); color: #1a1a1a; border-color: transparent; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2); }
+.rv-design:hover:not(:disabled) { background: #fff; }
+.style-list { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); }
+.style-item { display: grid; align-content: start; border: 1px solid var(--line); border-radius: 16px; overflow: hidden; background: var(--surface); transition: border-color 0.15s ease, box-shadow 0.2s ease; }
+.style-item.is-active { border-color: var(--warm-2); box-shadow: 0 0 0 3px rgba(242, 182, 87, 0.22); }
+.style-sample { display: block; width: 100%; aspect-ratio: 4 / 5; object-fit: cover; background: var(--surface-2); border-radius: 0; }
+.style-sample-empty { display: grid; place-items: center; }
+.style-meta { display: grid; gap: 8px; padding: 12px 14px 14px; }
+.style-name { font-weight: 650; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.style-ref { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding-top: 16px; border-top: 1px solid var(--line); }
+.style-ref h3 { font-size: 16px; font-weight: 650; }
+.style-ref > div { flex: 1; min-width: 240px; }
+.style-editor { display: grid; gap: 22px; grid-template-columns: minmax(0, 1fr); align-items: start; }
+@container main (min-width: 760px) { .style-editor { grid-template-columns: 300px minmax(0, 1fr); } }
+.style-editor .style-sample { border-radius: 16px; border: 1px solid var(--line); position: sticky; top: 16px; }
+.style-fields { display: grid; gap: 14px; }
+.style-grid { display: grid; gap: 14px 16px; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+.check { display: flex; align-items: center; gap: 10px; min-height: 32px; }
+.style-editor > .style-sample { max-width: 320px; }

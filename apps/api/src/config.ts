@@ -27,6 +27,10 @@ export const config = {
   instagramAppSecret: env('INSTAGRAM_APP_SECRET'),
   openrouterKey: env('OPENROUTER_API_KEY'),
   firecrawlKey: env('FIRECRAWL_API_KEY'),
+  /** Path to a Chromium binary. With it, posts are rendered by Forme itself; without it, by the plain renderer. */
+  chromiumPath: env('CHROMIUM_PATH'),
+  /** Where this server can reach itself, for the renderer. */
+  internalBaseUrl: env('INTERNAL_BASE_URL', `http://127.0.0.1:${env('PORT', '4000')}`),
   fastModel: env('FAST_MODEL', 'google/gemini-2.5-flash-lite'),
   escalationModel: env('ESCALATION_MODEL', 'google/gemini-3.8-flash'),
   storageDriver: env('STORAGE_DRIVER', 'local') as 'local' | 's3',

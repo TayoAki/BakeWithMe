@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { StyleCard } from './StyleCard';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, type ActivityRow, type Connection, type PrivacyRequest, type Usage, type WorkspaceSettings } from '../api';
 import { useAction, useAnnounce, useQuery, useSession } from '../hooks';
@@ -329,7 +330,7 @@ function AccountCard() {
 
 const SECTIONS = [
   { id: 'workspace', label: 'Workspace' }, { id: 'instagram', label: 'Instagram' }, { id: 'publishing', label: 'Publishing' },
-  { id: 'notifications', label: 'Notifications' }, { id: 'usage', label: 'Usage' }, { id: 'privacy', label: 'Privacy' }, { id: 'activity', label: 'Activity' }, { id: 'account', label: 'Account' },
+  { id: 'notifications', label: 'Notifications' }, { id: 'usage', label: 'Usage' }, { id: 'privacy', label: 'Privacy' }, { id: 'style', label: 'Content style' }, { id: 'activity', label: 'Activity' }, { id: 'account', label: 'Account' },
 ];
 
 export function SettingsPage() {
@@ -351,6 +352,7 @@ export function SettingsPage() {
           {section === 'notifications' && <NotificationsCard s={s} reload={q.reload} />}
           {section === 'usage' && <UsageCard />}
           {section === 'privacy' && <PrivacyCard />}
+          {section === 'style' && <StyleCard />}
           {section === 'activity' && <ActivityCard />}
           {section === 'account' && <AccountCard />}
         </div>

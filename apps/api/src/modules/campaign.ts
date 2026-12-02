@@ -8,6 +8,14 @@ import { storage } from '../lib/storage.js';
 import { PRICES, recordUsage } from '../lib/usage.js';
 import type { Facts } from './listings.js';
 import { invalidateSlot } from './delivery.js';
+import sharp from 'sharp';
+import { config } from '../config.js';
+import { FormeUnavailable, formeRenderEnabled, renderDesign, renderToken } from '../lib/formeRender.js';
+import { buildDesign, checkDesign, setRoleText } from './design.js';
+import { activePreset } from './presets.js';
+
+/** Where the editor and the renderer fetch a listing photo from. Same origin, so the canvas can be exported. */
+export const assetUrl = (ws: string, assetId: string) => `/api/assets/${assetId}/image?ws=${ws}`;
 
 export interface PostDoc { template: 'just_listed' | 'feature' | 'carousel'; slides: SlideDoc[] }
 interface DraftPost { slot: number; kind: 'photo' | 'carousel'; caption: string; altText: string; doc: PostDoc }
@@ -86,7 +94,7 @@ export async function draftPosts(ws: string, runId: string) {
     const l = await one(db, `select r.id as revision_id, r.facts from listings l join listing_revisions r on r.id = l.current_revision_id where l.id = $1`, [run.listing_id]);
     const photos = await many(db, `select id, alt_text from assets where listing_id = $1 and kind = 'photo' order by position limit 5`, [run.listing_id]);
     const w = await one(db, 'select brand from workspaces where id = $1', [ws]);
-    return { listingId: run.listing_id as string, revisionId: l.revision_id as string, facts: l.facts as Facts, photos, brand: w.brand as Brand };
+    return { listingId: run.listing_id as string, revisionId: l.revision_id as string, facts: l.facts as Facts, photos, brand: w.brand as Brand, preset: await activePreset(db) };
   });
   if ('existing' in ctx) return ctx.existing;
   const { facts, photos, brand } = ctx;
@@ -110,8 +118,9 @@ export async function draftPosts(ws: string, runId: string) {
       [ws, runId, ctx.listingId, ctx.revisionId, { goal: 'Launch the listing with three posts', source: usage ? 'model' : 'template' }]);
     for (const p of posts) {
       const v = validateCaption(p.caption, facts);
-      await db.query(`insert into post_versions(workspace_id, campaign_id, slot, version, kind, caption, alt_text, doc, warnings) values ($1,$2,$3,1,$4,$5,$6,$7,$8)`,
-        [ws, c.id, p.slot, p.kind, p.caption, p.altText, p.doc, v.warnings]);
+      const design = buildDesign({ title: `${facts.address ?? 'Listing'} · post ${p.slot}`, preset: ctx.preset, slides: p.doc.slides, brand, photoUrl: (id) => assetUrl(ws, id) });
+      await db.query(`insert into post_versions(workspace_id, campaign_id, slot, version, kind, caption, alt_text, doc, warnings, design) values ($1,$2,$3,1,$4,$5,$6,$7,$8,$9)`,
+        [ws, c.id, p.slot, p.kind, p.caption, p.altText, p.doc, v.warnings, design]);
     }
     if (usage) await recordUsage(db, ws, { runId, stage: 'draft_posts', kind: `model_${usage.tier}`, units: usage.inTokens + usage.outTokens, costUsd: usage.costUsd });
     await emit(db, ws, 'campaign.drafted', { campaignId: c.id }, { runId });
@@ -133,9 +142,11 @@ export async function renderPostVersion(ws: string, postVersionId: string, runId
     const photos = await many(db, 'select id, object_key from assets where id = any($1)', [ids]);
     return { p, brand: w.brand as Brand, photos };
   });
-  const assetIds: string[] = [];
+  let assetIds: string[] = [];
   let rendered = 0;
-  for (const slide of (ctx.p.doc as PostDoc).slides) {
+  const viaForme = ctx.p.design ? await renderWithForme(ws, ctx.p.design, ctx.p.listing_id, ctx.p.alt_text) : null;
+  if (viaForme) { assetIds = viaForme.assetIds; rendered = viaForme.rendered; }
+  else for (const slide of (ctx.p.doc as PostDoc).slides) {
     const hash = sha256(stableStringify({ slide, brand: ctx.brand, v: 2 }));
     const found = await withWorkspace(ws, (db) => one(db, `select id from assets where kind = 'render' and content_hash = $1 and listing_id = $2`, [hash, ctx.p.listing_id]));
     if (found) { assetIds.push(found.id); continue; }
@@ -155,6 +166,77 @@ export async function renderPostVersion(ws: string, postVersionId: string, runId
   });
 }
 
+/** Stores finished page images as render assets. Identical images are stored once. */
+async function storeRenders(ws: string, listingId: string, altText: string, images: Buffer[]) {
+  const assetIds: string[] = [];
+  let rendered = 0;
+  for (const body of images) {
+    const hash = sha256(body);
+    const key = `ws/${ws}/listings/${listingId}/render-${hash.slice(0, 20)}.jpg`;
+    const found = await withWorkspace(ws, (db) => one(db, `select id from assets where kind = 'render' and content_hash = $1 and listing_id = $2`, [hash, listingId]));
+    if (found) { assetIds.push(found.id); continue; }
+    await storage.put(key, body, 'image/jpeg');
+    const a = await withWorkspace(ws, (db) => one(db, `insert into assets(workspace_id, listing_id, kind, object_key, content_hash, mime, width, height, alt_text, rights)
+      values ($1,$2,'render',$3,$4,'image/jpeg',1080,1350,$5,'agent_confirmed')
+      on conflict (workspace_id, kind, content_hash, listing_id) do update set object_key = excluded.object_key returning id`, [ws, listingId, key, hash, altText]));
+    assetIds.push(a.id); rendered++;
+  }
+  return { assetIds, rendered };
+}
+
+/** Renders a post's Forme design with the headless renderer. Returns null when it is not available. */
+async function renderWithForme(ws: string, design: any, listingId: string, altText: string) {
+  if (!formeRenderEnabled()) return null;
+  // The renderer has no session, so each photo URL gets a short-lived token; stock art resolves against this server.
+  const copy = structuredClone(design);
+  for (const page of copy.pages ?? []) for (const el of page.elements ?? []) {
+    if (el.type !== 'image' || typeof el.src !== 'string') continue;
+    if (el.ros?.assetId) el.src = `${config.internalBaseUrl}/api/assets/${el.ros.assetId}/image?rt=${renderToken(el.ros.assetId)}`;
+    else if (el.src.startsWith('/')) el.src = `${config.internalBaseUrl}${el.src}`;
+  }
+  try {
+    return await storeRenders(ws, listingId, altText, await renderDesign(copy));
+  } catch (e) {
+    if (e instanceof FormeUnavailable) return null;
+    console.warn(JSON.stringify({ level: 'warn', kind: 'forme_render_failed', error: String((e as Error).message).slice(0, 200) }));
+    return null;
+  }
+}
+
+/** Saves a design edited in Forme, with the page images the editor exported, as a new version of the post. */
+export async function saveDesign(ws: string, userId: string, postVersionId: string, design: any, images: Buffer[], expectedVersion: number) {
+  const problem = checkDesign(design);
+  if (problem) throw new HttpError(422, problem);
+  const visible = design.pages.filter((p: any) => !p.hidden).length;
+  if (images.length !== visible) throw new HttpError(422, 'The editor did not send an image for every slide. Try saving again.');
+  const cur = await withWorkspace(ws, (db) => one(db, `select p.*, c.listing_id, c.run_id from post_versions p join campaigns c on c.id = p.campaign_id where p.id = $1`, [postVersionId]));
+  if (!cur) throw new HttpError(404, 'Post not found.');
+  if (!cur.is_current || cur.version !== expectedVersion) throw new HttpError(409, 'This post was edited somewhere else. Reload to see the latest version.', { currentVersion: cur.version });
+  const pages: Buffer[] = [];
+  for (const img of images) {
+    const meta = await sharp(img).metadata().catch(() => null);
+    if (!meta?.width) throw new HttpError(422, 'One of the slide images could not be read.');
+    pages.push(await sharp(img).resize(1080, 1350, { fit: 'cover' }).jpeg({ quality: 90 }).toBuffer());
+  }
+  const { assetIds } = await storeRenders(ws, cur.listing_id, cur.alt_text, pages);
+  return withWorkspace(ws, async (db) => {
+    const p = await one(db, 'select * from post_versions where id = $1 for update', [postVersionId]);
+    if (!p.is_current || p.version !== expectedVersion) throw new HttpError(409, 'This post was edited somewhere else. Reload to see the latest version.', { currentVersion: p.version });
+    const doc = structuredClone(p.doc) as PostDoc;
+    const headline = design.pages[0]?.elements?.find((e: any) => e.ros?.role === 'headline' && e.type === 'text')?.text;
+    if (typeof headline === 'string' && doc.slides[0]) doc.slides[0].headline = headline.slice(0, 80);
+    design.ros = { ...(design.ros ?? {}), auto: false };
+    await db.query('update post_versions set is_current = false where id = $1', [p.id]);
+    const n = await one(db, `insert into post_versions(workspace_id, campaign_id, slot, version, kind, caption, alt_text, doc, asset_ids, warnings, created_by, design)
+      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) returning id, version`,
+      [ws, p.campaign_id, p.slot, p.version + 1, assetIds.length > 1 ? 'carousel' : 'photo', p.caption, p.alt_text, doc, assetIds, p.warnings, userId, design]);
+    await invalidateSlot(db, ws, p.campaign_id, p.slot, 'The post design was edited after approval.');
+    await audit(db, ws, { type: 'user', id: userId }, 'post.design_edited', n.id, { slot: p.slot, version: n.version });
+    await emit(db, ws, 'post.updated', { postVersionId: n.id }, { runId: cur.run_id });
+    return { id: n.id as string, version: n.version as number };
+  });
+}
+
 /** Editing a post creates a new version. An approval given for the old version no longer applies. */
 export async function editPost(ws: string, userId: string, postVersionId: string, input: { caption?: string; altText?: string; headline?: string; sub?: string }, expectedVersion: number) {
   const out = await withWorkspace(ws, async (db) => {
@@ -170,11 +252,13 @@ export async function editPost(ws: string, userId: string, postVersionId: string
     if (input.headline !== undefined) doc.slides[0].headline = input.headline.trim().slice(0, 80);
     if (input.sub !== undefined) doc.slides[0].sub = input.sub.trim().slice(0, 90);
     const docChanged = stableStringify(doc) !== stableStringify(p.doc);
+    const design = p.design ? structuredClone(p.design) : null;
+    if (design && docChanged) { setRoleText(design, 'headline', doc.slides[0].headline); if (doc.slides[0].sub) setRoleText(design, 'sub', doc.slides[0].sub); }
     if (!docChanged && caption === p.caption && altText === p.alt_text) return { id: p.id as string, version: p.version as number, docChanged: false, runId: p.run_id as string };
     await db.query('update post_versions set is_current = false where id = $1', [p.id]);
-    const n = await one(db, `insert into post_versions(workspace_id, campaign_id, slot, version, kind, caption, alt_text, doc, asset_ids, warnings, created_by)
-      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) returning id, version`,
-      [ws, p.campaign_id, p.slot, p.version + 1, p.kind, caption, altText, doc, docChanged ? [] : p.asset_ids, v.warnings, userId]);
+    const n = await one(db, `insert into post_versions(workspace_id, campaign_id, slot, version, kind, caption, alt_text, doc, asset_ids, warnings, created_by, design)
+      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) returning id, version`,
+      [ws, p.campaign_id, p.slot, p.version + 1, p.kind, caption, altText, doc, docChanged ? [] : p.asset_ids, v.warnings, userId, design]);
     await invalidateSlot(db, ws, p.campaign_id, p.slot, 'The post was edited after approval.');
     await audit(db, ws, { type: 'user', id: userId }, 'post.edited', n.id, { slot: p.slot, version: n.version });
     await emit(db, ws, 'post.updated', { postVersionId: n.id }, { runId: p.run_id });
