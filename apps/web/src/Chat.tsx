@@ -70,7 +70,7 @@ function MessageCard({ card }: { card: Card }) {
       );
     }
     case 'choices': return <div className="row wrap">{card.options.map((o) => <button key={o.message} type="button" className="btn btn-small" disabled={busy} onClick={() => send(o.message)}>{o.label}</button>)}</div>;
-    case 'link': return <div className="row"><Link className="btn btn-small" to={card.to}>{card.label}</Link></div>;
+    case 'link': return <div className="row wrap"><Link className="btn btn-small" to={card.to}>{card.label}</Link>{((card as any).options as { label: string; message: string }[] | undefined)?.map((o) => <button key={o.message} type="button" className="btn btn-small" disabled={busy} onClick={() => send(o.message)}>{o.label}</button>)}</div>;
     case 'manual': return <div className="chat-card chat-card-dashed"><p className="eyebrow">Left for you to handle</p><p>{card.text}</p></div>;
     default: return null;
   }

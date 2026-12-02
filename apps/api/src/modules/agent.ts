@@ -143,6 +143,14 @@ const BY_NAME = new Map(TOOLS.map((x) => [x.name, x]));
 /** Things that need a file, a sign-in on another site or the design canvas: said plainly, with where to do them. */
 const NOT_IN_CHAT = 'Uploading photos, videos, documents or screenshots; connecting Instagram or an email account (they sign in on that service); editing a design on the canvas; making a style from a reference image; reporting a bug with a screenshot (the flag button). For these, say where to do it and give the page in "open".';
 
+/** The screens a reply may point at. Anything else the model suggests is dropped. */
+const SCREENS = [
+  { to: '/today', label: 'Daily plan' }, { to: '/listings', label: 'Listings' }, { to: '/listings/changes', label: 'Listing changes' }, { to: '/runs', label: 'the launch' }, { to: '/inbox', label: 'Inbox' }, { to: '/drafts', label: 'Reply drafts' },
+  { to: '/leads', label: 'Lead capture' }, { to: '/content', label: 'Content' }, { to: '/reports', label: 'Weekly report' }, { to: '/automations', label: 'Auto-send' }, { to: '/profile', label: 'Profile' },
+  { to: '/clients', label: 'Clients' }, { to: '/clients/nurture', label: 'CRM nurture' }, { to: '/clients/post-close', label: 'Post-close' }, { to: '/clients/showings', label: 'Buyer showings' }, { to: '/clients/transactions', label: 'Contract to close' },
+  { to: '/clients/packs', label: 'Seller packs' }, { to: '/clients/team', label: 'Team & roles' }, { to: '/settings', label: 'Settings' }, { to: '/notifications', label: 'Notifications' },
+];
+
 type Transport = (userId: string, ws: string, method: Method, url: string, body?: unknown) => Promise<{ status: number; json: any }>;
 let transport: Transport | null = null;
 export const setAgentTransport = (fn: Transport) => { transport = fn; };
@@ -180,7 +188,7 @@ How to work:
 - Tools marked CONFIRM are not carried out when you call them: the app shows the agent exactly what will happen and waits for their yes. Call the tool with the full, final details; do not ask "shall I?" yourself first. You can propose only one such action per turn, as your last step.
 - If a tool result is an error, read it: fix the request and try again once, or explain plainly what blocks it and what the agent can do.
 - Times you send are local to the workspace time zone, written YYYY-MM-DDTHH:mm, and you describe them to the agent in that zone.
-- Finishing: {"reply": 1 to 4 short plain sentences saying what you did or found, with the real specifics; "suggest": up to 3 {label, message} follow-ups; "open": an in-app path worth opening (for example "/runs/<id>/review", "/inbox", "/leads", "/clients/nurture", "/content?tab=performance", "/settings#instagram"); "runId" or "listingId" when the answer is about one}.
+- Finishing: {"reply": 1 to 4 short plain sentences saying what you did or found, with the real specifics; "suggest": up to 3 {label, message} follow-ups; "open": one in-app screen worth opening, only when it helps and only from this list: /today, /listings, /listings/<listingId>, /listings/changes, /runs/<runId>, /runs/<runId>/review, /inbox, /drafts, /leads?tab=leads, /leads?tab=quizzes, /leads?tab=guides, /leads/quiz/<pageId>, /leads/guide/<pageId>, /content, /content?tab=performance, /content?tab=calendar, /content?tab=recurring, /reports, /automations, /profile, /clients, /clients/nurture, /clients/post-close, /clients/showings, /clients/transactions/<id>, /clients/packs/<id>, /clients/team, /settings, /settings#instagram. A public page's address is /p/<slug>; give it in the reply text, not in "open"; "runId" or "listingId" when the answer is about one}.
 - Not possible from chat: ${NOT_IN_CHAT}
 Rules: never invent facts, prices, comparables, features, schools or neighbourhood claims; never describe the kind of person who should live in a home (fair housing). Write messages to clients in the agent's voice, short and specific. If the data does not hold the answer, say so. You only know this workspace. No emoji, no markdown.`;
 
@@ -227,9 +235,10 @@ export async function agentTurn(ws: string, userId: string, threadId: string, te
     if (!s.tool) {
       if (!s.reply) break;
       const suggest = (s.suggest ?? []).filter((x) => x.label && x.message).slice(0, 3).map((x) => ({ label: x.label.slice(0, 40), message: x.message.slice(0, 160) }));
-      const open = typeof s.open === 'string' && /^\/[a-zA-Z0-9/_?=&#%.-]*$/.test(s.open) && !s.open.startsWith('/api') ? s.open : null;
+      const open = typeof s.open === 'string' && /^\/[a-zA-Z0-9/_?=&#%.-]*$/.test(s.open) && SCREENS.some((x) => s.open === x.to || s.open!.startsWith(`${x.to}/`) || s.open!.startsWith(`${x.to}?`) || s.open!.startsWith(`${x.to}#`)) ? s.open : null;
+      const where = open ? SCREENS.filter((x) => open.startsWith(x.to)).sort((a, b) => b.to.length - a.to.length)[0] : null;
       const run = s.runId && UUID.test(s.runId) ? s.runId : runId;
-      const card: Card = open ? { type: 'link', to: open, label: 'Open it', ...(suggest.length ? { options: suggest } : {}) }
+      const card: Card = open ? { type: 'link', to: open, label: `Open ${where?.label ?? 'it'}`, ...(suggest.length ? { options: suggest } : {}) }
         : run ? { type: 'run', runId: run }
         : s.listingId && UUID.test(s.listingId) ? { type: 'listing', listingId: s.listingId, suggest }
         : suggest.length ? { type: 'choices', options: suggest } : null;
