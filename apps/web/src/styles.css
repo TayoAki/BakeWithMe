@@ -566,10 +566,13 @@ input[aria-invalid="true"] { border-color: var(--red); }
 .tiles-list .ltile-tag { width: 5px; height: 26px; }
 .wait-late { color: var(--amber); font-weight: 600; }
 @container main (min-width: 760px) { .widget-wide { grid-column: auto; } }
-/* Brings the chat back when it is tucked away. */
-.chat-launcher { position: fixed; z-index: 20; left: 22px; bottom: 22px; display: inline-flex; align-items: center; gap: 8px; min-height: 46px; padding: 0 18px 0 14px; border: 0; border-radius: 999px; background: var(--warm); color: #1a1a1a; font-weight: 650; cursor: pointer; box-shadow: 0 10px 26px rgba(238, 138, 82, 0.38); animation: rise 0.3s ease both; transition: transform 0.18s cubic-bezier(0.3, 1.4, 0.5, 1), box-shadow 0.2s ease; }
-.chat-launcher:hover { transform: translateY(-2px); box-shadow: 0 14px 30px rgba(238, 138, 82, 0.46); }
-.chat-launcher:active { transform: scale(0.97); }
+/* The minimized chat: a slim tab that stays docked beside the app. One click expands it. */
+.chat-min { flex: none; width: 52px; display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 14px 0 18px; border: 0; border-right: 1px solid var(--line); background: var(--surface); color: var(--muted); cursor: pointer; animation: rise 0.3s ease both; transition: background 0.15s ease, color 0.15s ease; }
+.chat-min:hover { background: var(--surface-2); color: var(--text); }
+.chat-min-tile { width: 36px; height: 36px; border-radius: 12px; display: grid; place-items: center; background: var(--warm); color: #1a1a1a; box-shadow: 0 6px 14px rgba(238, 138, 82, 0.3); transition: transform 0.18s cubic-bezier(0.3, 1.4, 0.5, 1); }
+.chat-min:hover .chat-min-tile { transform: scale(1.06); }
+.chat-min-label { writing-mode: vertical-rl; transform: rotate(180deg); font-size: 13px; font-weight: 600; letter-spacing: 0.02em; white-space: nowrap; }
+.chat-min-arrow { margin-top: auto; }
 /* ---------- motion ---------- */
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @keyframes slide-in { from { opacity: 0; transform: translateX(18px); } to { opacity: 1; transform: none; } }

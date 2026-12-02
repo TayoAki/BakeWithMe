@@ -78,7 +78,10 @@ export function Shell() {
   // ---------- command palette ----------
   const [palette, setPalette] = useState(false);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPalette((v) => !v); } };
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPalette((v) => !v); }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'j') { e.preventDefault(); window.dispatchEvent(new Event('toggle-chat')); }
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
@@ -92,6 +95,11 @@ export function Shell() {
   useEffect(() => { if (onChat && chatHidden) setChatHidden(false); }, [onChat, chatHidden, setChatHidden]);
   const appOnly = !mobile && !onChat && chatHidden;
   const showChatAgain = () => { setChatHidden(false); focusComposer(); };
+  useEffect(() => {
+    const onToggle = () => { if (mobile || onChat) return; if (chatHidden) { setChatHidden(false); focusComposer(); } else setChatHidden(true); };
+    window.addEventListener('toggle-chat', onToggle);
+    return () => window.removeEventListener('toggle-chat', onToggle);
+  }, [mobile, onChat, chatHidden, setChatHidden, focusComposer]);
   const listings = useQuery<ListingRow[]>('/api/listings', ['listing.updated']);
   const runs = useQuery<RunSummary[]>('/api/runs', ['run.updated', 'delivery.updated']);
   const commands = useMemo<Command[]>(() => {
@@ -106,7 +114,7 @@ export function Shell() {
       { id: 'profile', group: 'Go to', label: 'Profile', sub: 'Published and upcoming posts', icon: 'profile', detail: 'Your Instagram grid, with upcoming posts marked at their scheduled time.', run: () => navigate('/profile') },
       { id: 'settings', group: 'Go to', label: 'Settings', sub: 'Workspace, Instagram, publishing', icon: 'settings', detail: 'Brand, the Instagram connection, pausing, notifications, usage and privacy.', run: () => navigate('/settings') },
       { id: 'new-chat', group: 'Actions', label: 'New chat', sub: 'Start fresh with Shebly', icon: 'chat', detail: 'Opens an empty chat and puts the cursor in the composer.', run: newChat },
-      ...(!mobile && !onChat ? [{ id: 'toggle-chat', group: 'Actions', label: chatHidden ? 'Show the chat' : 'Hide the chat', sub: chatHidden ? 'Bring Shebly back beside the app' : 'Work in the app on its own', icon: 'sidebar', detail: 'Tucks the chat away or brings it back. Home always shows the chat.', run: () => setChatHidden(!chatHidden) } as Command] : []),
+      ...(!mobile && !onChat ? [{ id: 'toggle-chat', group: 'Actions', label: chatHidden ? 'Expand the chat' : 'Minimize the chat', sub: chatHidden ? 'Bring Shebly back beside the app' : 'Work in the app on its own', icon: 'sidebar', detail: 'Tucks the chat away or brings it back. Home always shows the chat.', run: () => setChatHidden(!chatHidden) } as Command] : []),
       { id: 'add-listing', group: 'Actions', label: 'Add listing', sub: 'Paste a link or enter facts', icon: 'plus', detail: 'Opens the add listing form on the Listings page.', run: () => navigate('/listings?add=1') },
       { id: 'connect', group: 'Actions', label: 'Connect Instagram', sub: 'Account and publishing access', icon: 'external', detail: 'Opens the Instagram section of Settings, where the account is connected and checked.', run: () => navigate('/settings#instagram') },
       { id: 'pause', group: 'Actions', label: 'Pause or resume publishing', sub: 'Hold every scheduled post', icon: 'alert', detail: 'Opens the Publishing section of Settings. Pausing holds scheduled posts until you resume.', run: () => navigate('/settings#publishing') },
@@ -171,10 +179,18 @@ export function Shell() {
         </div>
       )}
 
+      {appOnly && (
+        <button type="button" className="chat-min" aria-label="Expand the chat with Shebly" title="Expand chat (Ctrl or Cmd + J)" onClick={showChatAgain}>
+          <span className="chat-min-tile" aria-hidden="true"><Icon name="chat" size={18} /></span>
+          <span className="chat-min-label" aria-hidden="true">Chat with Shebly</span>
+          <span className="chat-min-arrow" aria-hidden="true"><Icon name="right" size={18} /></span>
+        </button>
+      )}
+
       {showMain && (
         <main id="main" className="main" tabIndex={-1}>
           <Outlet />
-          {appOnly && <button type="button" className="chat-launcher" onClick={showChatAgain}><Icon name="chat" size={18} />Ask Shebly</button>}
+
         </main>
       )}
 

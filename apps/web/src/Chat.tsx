@@ -163,8 +163,8 @@ export function ChatPane({ threads, threadId, setThreadId, onNew, inputRef, chat
           <button type="button" className="icon-btn" aria-label={chatsOpen ? 'Hide previous chats' : 'Show previous chats'} aria-expanded={chatsOpen} onClick={toggleChats}><Icon name="sidebar" /></button>
           <h2 className="chat-title">{title}</h2>
           <button type="button" className="icon-btn" aria-label="New chat" title="New chat" onClick={onNew}><Icon name="plus" /></button>
-          {onCollapse && <button type="button" className="icon-btn" aria-label="Close the app panel and show only the chat" title="Show only the chat" onClick={onCollapse}><Icon name="right" /></button>}
-          {onHide && <button type="button" className="icon-btn" aria-label="Hide the chat and work in the app" title="Hide the chat" onClick={onHide}><Icon name="close" /></button>}
+          {onHide && <button type="button" className="icon-btn" aria-label="Minimize the chat and work in the app" title="Minimize chat (Ctrl or Cmd + J)" onClick={onHide}><Icon name="left" /></button>}
+          {onCollapse && <button type="button" className="icon-btn" aria-label="Close the app panel and show only the chat" title="Close the app panel, show only the chat" onClick={onCollapse}><Icon name="close" /></button>}
         </header>
 
         <div className="chat-scroll">
