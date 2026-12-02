@@ -79,7 +79,8 @@ export function registerGrowthRoutes(app: FastifyInstance, { W, tx, id }: Helper
 
   // ---------- leads ----------
   app.get('/api/leads', W, (req) => tx(req, (db) => listLeads(db)));
-  app.post('/api/leads', W, (req) => tx(req, (db) => createLead(db, req.ws, req.body ?? {}, { source: 'manual', listingId: z.string().uuid().nullish().parse((req.body as any)?.listingId) ?? null, consent: true, userId: req.userId })));
+  app.post('/api/leads', W, (req) => tx(req, (db) => createLead(db, req.ws, req.body ?? {}, { source: 'manual', listingId: z.string().uuid().nullish().parse((req.body as any)?.listingId) ?? null, consent: true, userId: req.userId,
+    handle: z.string().trim().regex(/^@?[A-Za-z0-9._]{1,30}$/, 'That does not look like an Instagram handle').transform((h) => h.replace(/^@/, '').toLowerCase()).optional().parse((req.body as any)?.handle || undefined) })));
   app.patch('/api/leads/:id', W, async (req) => {
     const b = z.object({ status: z.enum(LEAD_STATUSES).optional(), notes: z.string().max(4000).optional(), followUpAt: z.string().datetime().nullable().optional(), followUpDraft: z.string().max(2000).optional() }).parse(req.body);
     await tx(req, (db) => updateLead(db, req.ws, req.userId, id(req), b));

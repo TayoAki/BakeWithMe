@@ -9,6 +9,7 @@ import { editPost, validateCaption } from './campaign.js';
 import { retryDelivery } from './delivery.js';
 import { importListing } from './listings.js';
 import { cancelRun, createLaunchRun, pauseRun, retryRun, runSummaries } from './runs.js';
+import { agentTurn, settleProposal } from './agent.js';
 
 const INTENTS = ['answer', 'launch', 'import', 'status', 'pause', 'resume', 'cancel', 'confirm_cancel', 'retry', 'rewrite', 'open', 'usage', 'notifications', 'connect', 'help', 'unsupported'] as const;
 type IntentName = (typeof INTENTS)[number];
@@ -67,11 +68,6 @@ export function routeDeterministic(text: string, strict = false): Intent | null 
   return null;
 }
 
-const intentSchema = z.object({
-  intent: z.enum(INTENTS), query: z.string().max(200).nullish(), target: z.string().max(40).nullish(),
-  slot: z.number().int().min(1).max(3).nullish(), instruction: z.string().max(500).nullish(),
-});
-
 async function resolveListings(db: Db, query: string, ctxListingId: string | null) {
   const all = await many(db, `select id, title, status from listings where status <> 'archived' order by updated_at desc limit 200`);
   const q = tokens(query);
@@ -92,13 +88,6 @@ function pickRun(runs: any[], query: string, ctxRunId: string | null, ctxListing
   const here = runs.filter((r) => r.id === ctxRunId || (ctxListingId && r.listing_id === ctxListingId));
   return here.length ? here : runs;
 }
-
-const turnSchema = z.object({
-  intent: z.enum(INTENTS),
-  listingId: z.string().nullish(), target: z.string().max(40).nullish(), slot: z.number().int().min(1).max(3).nullish(),
-  instruction: z.string().nullish(), reply: z.string().nullish(),
-  suggest: z.array(z.object({ label: z.string(), message: z.string() })).nullish(),
-});
 
 /** What Shebly can see when it answers: the agent's listings, launches and account, never anything from another workspace. */
 async function snapshot(db: Db) {
@@ -125,20 +114,7 @@ async function snapshot(db: Db) {
   };
 }
 
-const TURN_SYSTEM = `You are Shebly, the assistant inside a real estate agent's workspace. You help with the agent's listings and with launching them on Instagram.
-Decide what the agent wants and answer in JSON. Read the conversation: "it", "that one", "this" refer to the listing or launch most recently discussed or the one open on screen.
-Intents:
-- "answer": the agent is asking or telling you something. Write "reply" yourself: a direct, warm, specific answer in 1 to 3 short sentences using ONLY the workspace data given. Answer the question that was asked first, and do not repeat facts you already gave earlier in this conversation. Only when the agent asks about a listing in general ("tell me about it", "I just added a listing") describe it with its real facts (price, beds, baths, size, type, two standout points from the description), whether it is confirmed, its photo count and where its launch stands. End with the single most useful next step when there is one. Add up to 3 "suggest" items: short button labels with the exact message the agent would send (for example {"label":"Draft the posts","message":"Launch 12 Oak Street"}). Set "listingId" when the answer is about one listing.
-- "launch": the agent wants Instagram posts drafted for a listing. Set "listingId".
-- "status": the agent asks what needs them or what is in progress across the workspace.
-- "pause", "resume", "cancel", "retry": about a launch. Set "listingId" if you can tell which.
-- "rewrite": change a drafted caption. Put the requested change in "instruction", the post number in "slot" if given.
-- "open": go to a page. "target" is one of clients, crm, packs, showings, transactions, postclose, team, today, inbox, drafts, leads, pages, content, series, automations, changes, reports, listings, profile, calendar, settings, notifications, usage, runs, activity. Questions about Instagram messages or comments waiting, leads, buyer pages or the weekly report are an "answer" from the workspace data (inboxWaiting, openLeads, buyerPages), followed by the page to open as a suggestion. Replies to buyers are drafted in the Inbox and sent there by the agent; you do not send them from chat.
-- "usage", "notifications", "connect" (Instagram account), "help".
-- "unsupported": the agent wants something done that this workspace cannot do yet (sending messages to people, booking, contracts, money, anything on another service). Write a one or two sentence "reply" that says so plainly and, if it is a real task, that you have left it for them. A question you simply cannot answer from the data (the weather, general knowledge) is an "answer" saying you only know this workspace.
-Rules: never invent facts, prices, features, schools or neighborhood claims. Never describe the kind of person who should live in a home. If the data does not contain the answer, say so plainly. You cannot approve, publish or confirm a listing yourself; point to where the agent does it. No emoji. Plain sentences, no markdown.`;
-
-const HELP = 'Tell me which listing to launch, for example "Launch 12 Oak Street", or paste a listing link and I\'ll bring in the facts and photos. I draft three Instagram posts, you approve them once, and I publish on schedule and save the links. You can also ask "what needs me?", "make post 2 shorter", "pause Oak Street", "retry", "how much have I used?" or "open my profile".';
+const HELP = 'I can launch a listing (say "Launch 12 Oak Street" or paste a listing link), draft and schedule its posts, pause or resume publishing, answer Instagram messages, follow up with leads and clients, set up showings, track a deal to closing, build quizzes, guides and seller packs, and tell you how your posts are doing. Ask in your own words, for example "what needs me?", "pause everything", "make post 2 shorter" or "who should I follow up with today?". Anything that publishes, sends or deletes waits for your yes.';
 
 export async function handleMessage(ws: string, userId: string, threadId: string, text: string, context: ChatContext = {}) {
   text = text.trim().slice(0, 4000);
@@ -153,31 +129,20 @@ export async function handleMessage(ws: string, userId: string, threadId: string
   });
 
   const ctx = { runId: context.path?.match(/^\/runs\/([0-9a-f-]{36})/)?.[1] ?? null, listingId: context.path?.match(/^\/listings\/([0-9a-f-]{36})/)?.[1] ?? null };
-  let intent = routeDeterministic(text, aiEnabled());
-  if (!intent) {
-    const { snap, history, onScreen } = await withWorkspace(ws, async (db) => ({
-      snap: await snapshot(db),
-      history: (await many(db, `select role, content from messages where thread_id = $1 order by created_at desc limit 9`, [threadId])).reverse().slice(0, -1),
-      onScreen: ctx.listingId ?? (ctx.runId ? (await one(db, 'select listing_id from workflow_runs where id = $1', [ctx.runId]))?.listing_id ?? null : null),
-    }));
-    const ask = () => completeJson({
-      tier: 'escalation', system: TURN_SYSTEM,
-      task: 'Reply with {"intent":"...","listingId":null,"target":null,"slot":null,"instruction":null,"reply":null,"suggest":[]}. "reply" and "suggest" are only for the "answer" intent.',
-      data: { message: text, conversation: history, listingOpenOnScreen: onScreen, pageOpen: context.path ?? null, workspace: snap },
-      schema: turnSchema, maxTokens: 900,
-    });
-    const r = (await ask()) ?? (await ask());
-    if (r) await withWorkspace(ws, (db) => recordUsage(db, ws, { stage: 'chat_turn', kind: `model_${r.tier}`, units: r.inTokens + r.outTokens, costUsd: r.costUsd }));
-    const known = r?.data.listingId && snap.listings.some((l) => l.id === r.data.listingId) ? r.data.listingId : null;
-    intent = r ? { intent: r.data.intent, query: r.data.intent === 'unsupported' ? text : '', target: r.data.target ?? undefined, slot: r.data.slot ?? null, instruction: (r.data.instruction ?? text).slice(0, 500), listingId: known, reply: r.data.reply?.slice(0, 1500) ?? undefined, suggest: (r.data.suggest ?? []).slice(0, 3).map((x) => ({ label: x.label.slice(0, 40), message: x.message.slice(0, 160) })) }
-      : { intent: 'answer', query: '', reply: 'Sorry, I lost my train of thought there. Could you say that again?' };
-    if (intent.intent === 'answer' && !intent.reply) intent = { intent: 'help', query: '' };
-    if (intent.intent === 'import') intent = { ...intent, intent: 'answer', reply: intent.reply ?? 'Paste the listing link here and I will bring in the facts and photos.' };
-  }
-
   let reply = HELP, card: Card = null, runId: string | null = null;
   try {
-    ({ reply, card, runId } = await act(ws, userId, threadId, intent, ctx));
+    // A yes or no to something Shebly proposed comes first; then known commands; then the assistant works it out.
+    const settled = await settleProposal(ws, userId, threadId, text);
+    const intent = settled ? null : routeDeterministic(text, aiEnabled());
+    if (settled) ({ reply, card, runId } = settled);
+    else if (intent) ({ reply, card, runId } = await act(ws, userId, threadId, intent, ctx));
+    else if (aiEnabled()) {
+      const seen = await withWorkspace(ws, async (db) => ({
+        snapshot: await snapshot(db),
+        history: (await many(db, `select role, content from messages where thread_id = $1 order by created_at desc limit 9`, [threadId])).reverse().slice(0, -1),
+      }));
+      ({ reply, card, runId } = await agentTurn(ws, userId, threadId, text, { path: context.path ?? null, ...seen }));
+    }
   } catch (e) {
     if (!(e instanceof HttpError)) throw e;
     reply = e.message;
@@ -265,7 +230,14 @@ async function act(ws: string, userId: string, threadId: string, intent: Intent,
       const pausing = intent.intent === 'pause';
       const runs = await withWorkspace(ws, (db) => runSummaries(db, `r.status in ('running','needs_review','scheduled','needs_attention') and r.paused = $1`, [!pausing]));
       const hit = pickRun(runs, intent.query, ctx.runId, ctx.listingId, intent.listingId);
-      if (!hit.length) return { reply: pausing ? 'There is nothing running to pause.' : 'Nothing is paused.', ...none };
+      // "pause everything", "pause all the scheduled posts": no listing is named, so it means every launch.
+      const everything = /\b(all|every|everything|each)\b/i.test(intent.query) || (!hit.length && runs.length > 0 && !runs.some((r) => tokens(intent.query).some((w) => tokens(r.listing_title ?? '').includes(w))) && /\b(posts?|launch(es)?|runs?|scheduled?|publishing)\b/i.test(intent.query));
+      if (everything && runs.length) {
+        for (const r of runs) await withWorkspace(ws, (db) => pauseRun(db, ws, userId, r.id, pausing));
+        const names = runs.map((r) => r.listing_title).join(', ');
+        return { reply: pausing ? `Paused ${runs.length === 1 ? names : `all ${runs.length} launches (${names})`}. Nothing new will publish until you resume. Posts already published stay up.` : `Resumed ${runs.length === 1 ? names : `all ${runs.length} launches (${names})`}.`, card: { type: 'runs', runIds: runs.map((r) => r.id) }, runId: null };
+      }
+      if (!hit.length) return { reply: pausing ? (runs.length ? 'I could not tell which launch you mean.' : 'There is nothing running to pause.') : 'Nothing is paused.', ...(runs.length ? { card: { type: 'choices', options: runs.slice(0, 6).map((r) => ({ label: r.listing_title, message: `${intent.intent} ${r.listing_title}` })) } as Card, runId: null } : none) };
       if (hit.length > 1) return choose(intent.intent, hit);
       await withWorkspace(ws, (db) => pauseRun(db, ws, userId, hit[0].id, pausing));
       return { reply: pausing ? `Paused ${hit[0].listing_title}. Nothing new will publish until you resume. Posts already published stay up.` : `Resumed ${hit[0].listing_title}.`, card: { type: 'run', runId: hit[0].id }, runId: hit[0].id };

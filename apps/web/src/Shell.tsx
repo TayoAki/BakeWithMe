@@ -6,6 +6,7 @@ import { ChatPane, ThreadList } from './Chat';
 import { Palette, type Command } from './Palette';
 import { Icon, Kbd, fmtInstant } from './ui';
 import { BugReport } from './BugReport';
+import { Breadcrumbs } from './Breadcrumbs';
 
 const isToday = (p: string) => p.startsWith('/today') || p.startsWith('/runs');
 const NAV: { to: string; label: string; mobileLabel?: string; icon: string; mobileIcon?: string; match: (p: string) => boolean }[] = [
@@ -227,6 +228,7 @@ export function Shell() {
 
       {showMain && (
         <main id="main" className="main" tabIndex={-1}>
+          <Breadcrumbs />
           <Outlet />
 
         </main>

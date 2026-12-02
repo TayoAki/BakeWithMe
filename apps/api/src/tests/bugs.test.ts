@@ -9,7 +9,7 @@ import { makeWorkspace } from './helpers.js';
 afterAll(closePools);
 const multipart = (payload: unknown, file?: { name: string; type: string; body: Buffer }) => {
   const b = 'x-test-boundary';
-  const parts = [Buffer.from(`--${b}\r\ncontent-disposition: form-data; name="payload"\r\n\r\n${JSON.stringify(payload)}\r\n`)];
+  const parts: Buffer[] = [Buffer.from(`--${b}\r\ncontent-disposition: form-data; name="payload"\r\n\r\n${JSON.stringify(payload)}\r\n`)];
   if (file) parts.push(Buffer.from(`--${b}\r\ncontent-disposition: form-data; name="screenshot"; filename="${file.name}"\r\ncontent-type: ${file.type}\r\n\r\n`), file.body, Buffer.from('\r\n'));
   parts.push(Buffer.from(`--${b}--\r\n`));
   return { body: Buffer.concat(parts), type: `multipart/form-data; boundary=${b}` };

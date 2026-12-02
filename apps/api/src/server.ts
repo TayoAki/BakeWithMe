@@ -3,6 +3,7 @@ import cookie from '@fastify/cookie';
 import multipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
 import { existsSync } from 'node:fs';
+import { timingSafeEqual } from 'node:crypto';
 import { resolve } from 'node:path';
 import pg from 'pg';
 import sharp from 'sharp';
@@ -20,6 +21,7 @@ import { buildDesign } from './modules/design.js';
 import { activePreset, deletePreset, listPresets, presetFromReference, savePreset, setActivePreset } from './modules/presets.js';
 import { checkRenderToken } from './lib/formeRender.js';
 import { handleMessage } from './modules/chat.js';
+import { setAgentTransport } from './modules/agent.js';
 import { addPhoto, createManual, getListing, importListing, updateFacts, verifyListing } from './modules/listings.js';
 import { cancelRun, createLaunchRun, pauseRun, retryRun, runDetail, runSummaries } from './modules/runs.js';
 import { adapterFor, toProviderConnection } from './providers/index.js';
@@ -59,11 +61,19 @@ export async function buildServer() {
     await appPool.query(`insert into sessions(token_hash, user_id, expires_at) values ($1,$2, now() + interval '30 days')`, [sha256(token), userId]);
     reply.setCookie('sid', token, { path: '/', httpOnly: true, sameSite: 'lax', secure: config.isProd, maxAge: 30 * 86400 });
   };
-  const authed = async (req: FastifyRequest) => {
+  const authedSession = async (req: FastifyRequest) => {
     const token = req.cookies.sid;
     const s = token && (await one(appPool, 'select user_id from sessions where token_hash = $1 and expires_at > now()', [sha256(token)]));
     if (!s) throw new HttpError(401, 'Sign in to continue.');
     req.userId = s.user_id;
+  };
+  // Shebly acts through this same API as the person it is helping. Its requests are made inside this process and
+  // carry a key that exists only in this process's memory, so nothing outside can claim to be the assistant.
+  const agentKey = randomToken();
+  const authed = async (req: FastifyRequest) => {
+    const k = req.headers['x-agent-key'];
+    if (typeof k === 'string' && k.length === agentKey.length && timingSafeEqual(Buffer.from(k), Buffer.from(agentKey)) && /^[0-9a-f-]{36}$/.test(String(req.headers['x-agent-user']))) { req.userId = String(req.headers['x-agent-user']); return; }
+    await authedSession(req);
   };
   /** Membership is checked on every request, stream and command. */
   const inWorkspace = async (req: FastifyRequest) => {
@@ -616,6 +626,11 @@ export async function buildServer() {
     await app.register(fastifyStatic, { root: dist });
     app.setNotFoundHandler((req, reply) => (req.url.startsWith('/api/') ? reply.code(404).send({ error: 'Not found.' }) : reply.sendFile('index.html')));
   }
+  setAgentTransport(async (userId, ws, method, url, body) => {
+    const r = await app.inject({ method, url, headers: { 'x-agent-key': agentKey, 'x-agent-user': userId, 'x-workspace-id': ws }, ...(body !== undefined ? { payload: body as object } : {}) });
+    let json: any = null; try { json = r.json(); } catch { /* not JSON */ }
+    return { status: r.statusCode, json };
+  });
   return app;
 }
 

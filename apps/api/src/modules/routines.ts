@@ -15,7 +15,7 @@ import { cancelRun, createLaunchRun } from './runs.js';
 
 // ---------- daily plan ----------
 export interface PlanItem { key: string; kind: string; title: string; detail: string; link: string; priority: number; done: boolean; minutes: number; action: string }
-const ACTIONS: Record<string, [string, number]> = { fix: ['Open run', 5], review: ['Review posts', 5], confirm: ['Confirm facts', 3], reply: ['Review replies', 5], follow_up: ['Open contact', 10], listing_change: ['Review change', 3], publishing: ['View post', 0], setup: ['Open settings', 3] };
+const ACTIONS: Record<string, [string, number]> = { fix: ['Open run', 5], review: ['Review posts', 5], confirm: ['Confirm facts', 3], reply: ['Review replies', 5], follow_up: ['Open contact', 10], listing_change: ['Review change', 3], publishing: ['View post', 0], setup: ['Open settings', 3], launch: ['Open listing', 2], client: ['Open follow-ups', 10] };
 
 /** First photo of each listing as a short-lived URL. */
 export async function coverUrls(db: Db, listingIds: (string | null)[]) {
@@ -36,6 +36,14 @@ export async function dailyPlan(db: Db, zone: string) {
     else if (r.status === 'needs_review') items.push({ key: `run:${r.id}:review`, kind: 'review', title: `Review the posts for ${r.title}`, detail: 'Approve once and they publish on schedule.', link: `/runs/${r.id}/review`, priority: 1 });
     else items.push({ key: `run:${r.id}:input`, kind: 'confirm', title: `Confirm the facts for ${r.title}`, detail: r.next_action ?? 'Drafting starts once the listing is confirmed.', link: `/runs/${r.id}`, priority: 2 });
   }
+  // A listing that has never been launched is the most common thing waiting: confirm it, then launch it.
+  for (const l of await many(db, `select l.id, l.title, l.status from listings l where l.status in ('draft','verified')
+      and not exists (select 1 from workflow_runs r where r.listing_id = l.id and r.definition = 'listing_launch' and r.status <> 'cancelled') order by l.updated_at desc limit 6`)) {
+    if (l.status === 'verified') items.push({ key: `listing:${l.id}:launch`, kind: 'launch', title: `Launch ${l.title}`, detail: 'It is confirmed. Launching drafts three posts and a story for your review.', link: `/listings/${l.id}`, priority: 1 });
+    else items.push({ key: `listing:${l.id}:confirm`, kind: 'confirm', title: `Confirm the facts for ${l.title}`, detail: 'Check the facts and photo rights so its posts can be drafted.', link: `/listings/${l.id}`, priority: 2 });
+  }
+  const clients = await one(db, `select count(*)::int as n from touches where status in ('planned','draft') and due_at <= now()`);
+  if (clients.n) items.push({ key: `clients:due:${today}:${clients.n}`, kind: 'client', title: `${plural(clients.n, 'client follow-up is', 'client follow-ups are')} due`, detail: 'Drafts are ready to review and send.', link: '/clients/nurture', priority: 2 });
   const inbox = await one(db, `select count(*)::int as n, count(*) filter (where priority = 0)::int as urgent, count(*) filter (where intent = 'showing')::int as showings,
       (array_agg(id order by priority, received_at))[1] as first from inbox_items where status in ('new','drafted','failed') and priority < 3`);
   if (inbox.n) items.push({ key: `inbox:open:${inbox.first}:${inbox.n}`, kind: 'reply', title: `Review ${plural(inbox.n, 'Instagram reply', 'Instagram replies')}`,

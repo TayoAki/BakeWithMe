@@ -1616,3 +1616,13 @@ table.rows tbody tr.is-bar th:first-child { border-left: 4px solid #b9661c; bord
 .bug-body h2, .bug-body p { margin: 0; }
 .bug-body form { display: grid; gap: 14px; }
 .bug-body input[type="file"] { max-width: 100%; font-size: 14px; }
+
+/* ---------- breadcrumb ---------- */
+.crumbs { padding: 14px 28px 0; margin-bottom: -14px; }
+.crumbs ol { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 0; margin: 0; padding: 0; list-style: none; font-size: 14px; color: var(--muted); }
+.crumbs li { display: inline-flex; align-items: center; min-width: 0; }
+.crumbs li + li::before { content: "/"; margin: 0 9px; color: var(--line-strong, #c9c5bb); }
+.crumbs a { color: var(--muted); text-decoration: none; padding: 4px 0; }
+.crumbs a:hover { color: var(--text); text-decoration: underline; }
+.crumbs [aria-current="page"] { color: var(--text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 46ch; }
+@media print { .crumbs { display: none; } }
