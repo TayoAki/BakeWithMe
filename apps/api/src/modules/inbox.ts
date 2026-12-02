@@ -5,13 +5,22 @@ import { audit, emit, many, one, ownerPool, withWorkspace, type Db } from '../db
 import { completeJson } from '../lib/ai.js';
 import { HttpError } from '../lib/http.js';
 import { clearNotifications, notify } from '../lib/notify.js';
+import { storage } from '../lib/storage.js';
 import { recordUsage } from '../lib/usage.js';
+import { autoReplyFor } from './automations.js';
 import { inboxFor, type InboundItem } from '../providers/inbox.js';
 import { ProviderError, toProviderConnection } from '../providers/index.js';
 
 const INTENTS = ['showing', 'price', 'details', 'availability', 'praise', 'spam', 'other'] as const;
 type Intent = (typeof INTENTS)[number];
-interface Triage { intent: Intent; priority: number; simple: boolean; listingId: string | null; reply: string }
+interface Triage { intent: Intent; priority: number; simple: boolean; listingId: string | null; reply: string; reason?: string }
+const WHY: Record<Intent, string> = {
+  showing: 'They asked to see a home. The reply asks for a time and a phone number and does not promise a slot.',
+  price: 'They asked about price. The reply states only the price on the confirmed listing.',
+  details: 'They asked about the home. The reply uses only facts on the confirmed listing.',
+  availability: 'They asked whether it is still available. The reply promises to confirm rather than guess.',
+  praise: 'A kind comment. A short thank-you is enough.', spam: 'This looks like spam, so no reply is suggested.', other: 'A general message. The reply invites them to say what they need.',
+};
 interface ListingLite { id: string; title: string; facts: Record<string, any> }
 
 const money = (n: unknown) => (typeof n === 'number' ? `$${n.toLocaleString('en-US')}` : null);
@@ -43,7 +52,7 @@ export function triageByRules(item: { kind: string; body: string; context: strin
 
 const triageSchema = z.object({
   intent: z.enum(INTENTS).catch('other'), priority: z.number().int().min(0).max(3).catch(2), simple: z.boolean().catch(false),
-  listingId: z.string().nullable().catch(null), reply: z.string().max(900).catch(''),
+  listingId: z.string().nullable().catch(null), reply: z.string().max(900).catch(''), why: z.string().max(240).catch(''),
 });
 const SYSTEM = `You help a real estate agent answer Instagram messages and comments. Sort the message and write the reply the agent would send.
 Rules for the reply: friendly, brief (comments under 250 characters, messages under 500), written as the agent in first person, no hashtags, at most one emoji.
@@ -52,42 +61,51 @@ Never describe who a home or neighbourhood is suited to in terms of race, religi
 "intent": showing (wants to see a home), price, details (facts about a home), availability, praise, spam, other.
 "priority": 0 urgent (wants a showing, ready buyer), 1 a real question, 2 general, 3 no reply needed (praise, spam).
 "simple": true only when the reply is a thank-you or states facts taken directly from the listing data and commits the agent to nothing.
-"listingId": the id of the listing the message is about, or null. For spam, "reply" is an empty string.`;
+"listingId": the id of the listing the message is about, or null. For spam, "reply" is an empty string.
+"why": one plain sentence telling the agent why this reply fits (what was asked, which facts were used, what was deliberately not promised).`;
 
 async function triage(ws: string, item: { kind: string; body: string; context: string | null; from_handle: string }, listings: ListingLite[], agent: string): Promise<Triage> {
   const rules = triageByRules(item, listings, agent);
   const r = await completeJson({
-    tier: 'fast', system: SYSTEM, task: 'Reply with {"intent":"...","priority":2,"simple":false,"listingId":null,"reply":"..."}.',
+    tier: 'fast', system: SYSTEM, task: 'Reply with {"intent":"...","priority":2,"simple":false,"listingId":null,"reply":"...","why":"..."}.',
     data: { channel: item.kind === 'dm' ? 'direct message' : 'public comment', from: item.from_handle, message: item.body, postCaption: item.context, agentName: agent, listings: listings.slice(0, 12) },
     schema: triageSchema, maxTokens: 500,
   });
-  if (!r) return rules;
+  if (!r) return { ...rules, reason: WHY[rules.intent] };
   await withWorkspace(ws, (db) => recordUsage(db, ws, { stage: 'inbox_triage', kind: `model_${r.tier}`, units: r.inTokens + r.outTokens, costUsd: r.costUsd }));
   const d = r.data as Triage;
   const listingId = d.listingId && listings.some((l) => l.id === d.listingId) ? d.listingId : rules.listingId;
   // Anything that mentions money must match the listing's confirmed price, or the rule-based reply is used.
   const prices = [...d.reply.matchAll(/\$\s?([\d,]+(?:\.\d+)?)\s*([kKmM])?/g)].map((m) => Number(m[1].replace(/,/g, '')) * (m[2] ? (/[kK]/.test(m[2]) ? 1e3 : 1e6) : 1));
   const known = new Set(listings.map((l) => Number(l.facts.price)).filter(Boolean));
-  if (prices.some((p) => !known.has(p))) return { ...rules, intent: d.intent, priority: d.priority, listingId };
-  return { intent: d.intent, priority: d.priority, simple: d.simple && d.intent !== 'showing', listingId, reply: d.intent === 'spam' ? '' : d.reply.trim() || rules.reply };
+  if (prices.some((p) => !known.has(p))) return { ...rules, intent: d.intent, priority: d.priority, listingId, reason: `${WHY[d.intent]} A first draft mentioned a price that is not on the listing, so it was replaced.` };
+  return { intent: d.intent, priority: d.priority, simple: d.simple && d.intent !== 'showing', listingId, reply: d.intent === 'spam' ? '' : d.reply.trim() || rules.reply, reason: (d as any).why?.trim() || WHY[d.intent] };
 }
 
 async function context(db: Db) {
-  const w = await one(db, 'select brand, reply_mode from workspaces limit 1');
+  const w = await one(db, 'select brand, reply_mode, draft_others from workspaces limit 1');
   const listings = await many(db, `select l.id, l.title, r.facts from listings l join listing_revisions r on r.id = l.current_revision_id where l.status = 'verified' order by l.updated_at desc limit 12`);
-  return { agent: (w?.brand?.displayName as string) ?? '', mode: (w?.reply_mode as string) ?? 'draft', listings: listings.map((l) => ({ id: l.id, title: l.title, facts: { ...l.facts, description: String(l.facts.description ?? '').slice(0, 400) } })) as ListingLite[] };
+  return { agent: (w?.brand?.displayName as string) ?? '', mode: (w?.reply_mode as string) ?? 'draft', draftOthers: w?.draft_others !== false, listings: listings.map((l) => ({ id: l.id, title: l.title, facts: { ...l.facts, description: String(l.facts.description ?? '').slice(0, 400) } })) as ListingLite[] };
 }
 
 /** Sorts one item and stores the suggested reply. A showing or price question also becomes a lead. */
-export async function draftReply(ws: string, itemId: string) {
+export async function draftReply(ws: string, itemId: string, force = false) {
   const { item, ctx } = await withWorkspace(ws, async (db) => ({ item: await one(db, 'select * from inbox_items where id = $1', [itemId]), ctx: await context(db) }));
   if (!item) throw new HttpError(404, 'Message not found.');
   if (['replied', 'sending'].includes(item.status)) return item;
-  const t = await triage(ws, item, ctx.listings, ctx.agent);
+  if (item.status === 'new') {
+    const auto = await withWorkspace(ws, (db) => autoReplyFor(db, ws, item));
+    if (auto) {
+      await withWorkspace(ws, (db) => db.query(`update inbox_items set template_id = $2, draft_reply = $3, intent = $4, priority = 2, status = 'drafted', reason = 'Matched one of your auto-send templates.' where id = $1`,
+        [itemId, auto.templateId, auto.text, auto.kind === 'thanks' ? 'praise' : 'details']));
+      try { return await sendReply(ws, null, itemId, auto.text); } catch { return withWorkspace(ws, (db) => one(db, 'select * from inbox_items where id = $1', [itemId])); }
+    }
+  }
+  const t = ctx.draftOthers || force ? await triage(ws, item, ctx.listings, ctx.agent) : { ...triageByRules(item, ctx.listings, ctx.agent), reply: '', reason: undefined };
   const updated = await withWorkspace(ws, async (db) => {
     const status = t.intent === 'spam' ? 'dismissed' : 'drafted';
-    const u = await one(db, `update inbox_items set intent = $2, priority = $3, simple = $4, listing_id = $5, draft_reply = $6, status = case when status in ('new','drafted','failed') then $7 else status end
-      where id = $1 returning *`, [itemId, t.intent, t.priority, t.simple, t.listingId, t.reply || null, status]);
+    const u = await one(db, `update inbox_items set intent = $2, priority = $3, simple = $4, listing_id = $5, draft_reply = $6, reason = $8, status = case when status in ('new','drafted','failed') then $7 else status end
+      where id = $1 returning *`, [itemId, t.intent, t.priority, t.simple, t.listingId, t.reply || null, status, t.reason ?? null]);
     if (['showing', 'price', 'availability'].includes(t.intent) && !(await one(db, 'select 1 from leads where inbox_item_id = $1', [itemId]))) {
       const lead = await one(db, `insert into leads(workspace_id, source, listing_id, inbox_item_id, handle, name, message, follow_up_at) values ($1,$2,$3,$4,$5,$5,$6, now()) returning id`,
         [ws, item.kind, t.listingId, itemId, item.from_handle, item.body.slice(0, 1000)]);
@@ -97,9 +115,6 @@ export async function draftReply(ws: string, itemId: string) {
     await emit(db, ws, 'inbox.updated', { itemId });
     return u;
   });
-  if (ctx.mode === 'auto_simple' && t.simple && t.reply && updated.status === 'drafted') {
-    try { return await sendReply(ws, null, itemId, t.reply); } catch { /* left for the agent to send */ }
-  }
   return updated;
 }
 
@@ -188,12 +203,64 @@ export async function syncAllInboxes() {
 
 export async function listInbox(db: Db, filter: 'open' | 'done' | 'all') {
   const where = filter === 'open' ? `i.status in ('new','drafted','failed','sending')` : filter === 'done' ? `i.status in ('replied','dismissed')` : 'true';
-  const items = await many(db, `select i.id, i.kind, i.from_handle as "from", i.body, i.context, i.received_at as "receivedAt", i.intent, i.priority, i.simple, i.status,
+  const rows = await many(db, `select i.id, i.kind, i.from_handle as "from", i.body, i.context, i.received_at as "receivedAt", i.intent, i.priority, i.simple, i.status, i.reason,
       i.draft_reply as "draftReply", i.reply_text as "replyText", i.replied_at as "repliedAt", i.auto_replied as "autoReplied", i.last_error as "lastError",
-      i.listing_id as "listingId", l.title as "listingTitle", (select ld.id from leads ld where ld.inbox_item_id = i.id limit 1) as "leadId"
-    from inbox_items i left join listings l on l.id = i.listing_id where ${where} order by (i.status in ('replied','dismissed')), i.priority, i.received_at desc limit 100`);
+      i.listing_id as "listingId", l.title as "listingTitle", r.facts, t.kind as "templateKind",
+      (select a.object_key from assets a where a.listing_id = l.id and a.kind = 'photo' order by a.position limit 1) as cover_key,
+      (select ld.id from leads ld where ld.inbox_item_id = i.id limit 1) as "leadId"
+    from inbox_items i left join listings l on l.id = i.listing_id left join listing_revisions r on r.id = l.current_revision_id left join auto_templates t on t.id = i.template_id
+    where ${where} order by (i.status in ('replied','dismissed')), i.priority, i.received_at desc limit 100`);
+  const signed = new Map<string, string>();
+  for (const k of new Set(rows.map((x) => x.cover_key).filter(Boolean))) signed.set(k, await storage.signedUrl(k, 3600));
+  const items = rows.map(({ facts, cover_key, ...x }) => ({ ...x, listing: x.listingId ? { id: x.listingId, title: x.listingTitle, price: facts?.price ?? null, place: [facts?.city, facts?.state].filter(Boolean).join(', '), cover: cover_key ? signed.get(cover_key) : null } : null }));
   const conn = await one(db, `select handle, provider, can_inbox from connections where state = 'active' order by created_at limit 1`);
-  const w = await one(db, 'select reply_mode from workspaces limit 1');
-  const counts = await one(db, `select count(*) filter (where status in ('new','drafted','failed'))::int as open, count(*) filter (where status = 'replied')::int as replied from inbox_items`);
-  return { items, counts, replyMode: w.reply_mode, connection: conn ? { handle: conn.handle, simulated: conn.provider === 'sandbox', canInbox: conn.can_inbox || conn.provider === 'sandbox' } : null };
+  const w = await one(db, 'select reply_mode, auto_send from workspaces limit 1');
+  const counts = await one(db, `select count(*) filter (where status in ('new','drafted','failed'))::int as open, count(*) filter (where status in ('new','drafted','failed') and draft_reply is not null)::int as drafts,
+    count(*) filter (where status = 'replied')::int as replied from inbox_items`);
+  return { items, counts, replyMode: w.reply_mode, autoSend: w.auto_send, connection: conn ? { handle: conn.handle, simulated: conn.provider === 'sandbox', canInbox: conn.can_inbox || conn.provider === 'sandbox' } : null };
+}
+
+/** Saves the agent's edit of a suggested reply without sending it. */
+export async function saveDraft(db: Db, ws: string, itemId: string, text: string) {
+  const u = await one(db, `update inbox_items set draft_reply = $2, status = 'drafted' where id = $1 and status in ('new','drafted','failed') returning id`, [itemId, text.trim() || null]);
+  if (!u) throw new HttpError(409, 'This message was already handled.');
+  await emit(db, ws, 'inbox.updated', { itemId });
+}
+
+/** Rewrites a reply shorter or warmer. The meaning and the facts stay the same. */
+export async function rewriteReply(ws: string, itemId: string, tone: 'shorter' | 'warmer', text: string) {
+  const item = await withWorkspace(ws, (db) => one(db, 'select kind, body from inbox_items where id = $1', [itemId]));
+  if (!item) throw new HttpError(404, 'Message not found.');
+  text = text.trim();
+  if (!text) throw new HttpError(400, 'Write a reply first.');
+  const sentences = text.match(/[^.!?]+[.!?]+(\s|$)|[^.!?]+$/g) ?? [text];
+  let out = tone === 'shorter' ? sentences.slice(0, Math.max(1, Math.ceil(sentences.length / 2))).join('').trim() : /^(thanks|thank you|hi|hello)/i.test(text) ? text : `Thanks so much for reaching out! ${text}`;
+  const r = await completeJson({
+    tier: 'fast',
+    system: `You edit a real estate agent's reply to an Instagram ${item.kind === 'dm' ? 'message' : 'comment'}. Keep every fact, number and commitment exactly as written and add none. No hashtags, at most one emoji.`,
+    task: tone === 'shorter' ? 'Make the reply about half as long while keeping its question or next step. Reply with {"reply":"..."}.' : 'Make the reply warmer and more personal without making it longer than one extra short sentence. Reply with {"reply":"..."}.',
+    data: { theirMessage: item.body, reply: text }, schema: z.object({ reply: z.string().min(2).max(900) }), maxTokens: 400,
+  });
+  if (r) {
+    await withWorkspace(ws, (db) => recordUsage(db, ws, { stage: 'inbox_rewrite', kind: `model_${r.tier}`, units: r.inTokens + r.outTokens, costUsd: r.costUsd }));
+    // A rewrite that introduces a number the original did not have is discarded.
+    const nums = (t: string) => new Set(t.match(/\d[\d,.]*/g) ?? []);
+    const before = nums(text);
+    if ([...nums(r.data.reply)].every((n) => before.has(n))) out = r.data.reply.trim();
+  }
+  await withWorkspace(ws, (db) => saveDraft(db, ws, itemId, out));
+  return { reply: out };
+}
+
+/** Adds the person behind a message to the leads list, once. */
+export async function leadFromItem(db: Db, ws: string, itemId: string) {
+  const item = await one(db, 'select * from inbox_items where id = $1', [itemId]);
+  if (!item) throw new HttpError(404, 'Message not found.');
+  const existing = await one(db, 'select id from leads where inbox_item_id = $1', [itemId]);
+  if (existing) return { id: existing.id as string, created: false };
+  const lead = await one(db, `insert into leads(workspace_id, source, listing_id, inbox_item_id, handle, name, message, follow_up_at) values ($1,$2,$3,$4,$5,$5,$6, now()) returning id`,
+    [ws, item.kind, item.listing_id, itemId, item.from_handle, String(item.body).slice(0, 1000)]);
+  await emit(db, ws, 'lead.created', { leadId: lead.id });
+  await emit(db, ws, 'inbox.updated', { itemId });
+  return { id: lead.id as string, created: true };
 }

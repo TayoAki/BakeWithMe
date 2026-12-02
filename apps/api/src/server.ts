@@ -160,7 +160,7 @@ export async function buildServer() {
       const exp = Date.now() + 900_000;
       const base = `${req.ws}.${req.userId}.${exp}`;
       let link;
-      try { link = await startLink(req.ws, `${config.publicBaseUrl}/api/connections/composio/callback?state=${base}.${sign(base)}`); }
+      try { link = await startLink(req.ws, `${config.publicBaseUrl}/api/connections/composio/callback?state=${base}.${sign(base)}`, (req.query as any)?.inbox === '1'); }
       catch (e: any) { app.log.error(e); throw new HttpError(502, 'Could not start the Instagram connection. Try again in a moment.'); }
       await tx(req, (db) => db.query(`insert into idempotency_keys(workspace_id, key, response) values ($1,$2,$3)
         on conflict (workspace_id, key) do update set response = excluded.response, created_at = now()`, [req.ws, `composio-link:${req.userId}`, JSON.stringify({ ca: link.connectedAccountId, exp })]));

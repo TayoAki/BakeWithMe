@@ -5,10 +5,11 @@ import { config } from './config.js';
 import { audit, many, one, type Db } from './db.js';
 import { HttpError } from './lib/http.js';
 import { storage } from './lib/storage.js';
-import { dismissItem, draftReply, listInbox, sendReply, syncWorkspaceInbox } from './modules/inbox.js';
+import { dismissItem, draftReply, leadFromItem, listInbox, rewriteReply, saveDraft, sendReply, syncWorkspaceInbox } from './modules/inbox.js';
+import { getAutomations, testTemplate, updateAutomations, updateTemplate } from './modules/automations.js';
 import { LEAD_STATUSES, createLead, deleteLead, draftFollowUp, listLeads, updateLead } from './modules/leads.js';
-import { PAGE_KINDS, createPage, deletePage, getPage, listPages, loadPublicPage, publicPhotoKey, renderPublicPage, submitPublicLead, updatePage } from './modules/pages.js';
-import { checkListing, dailyPlan, generateReport, getRecurring, openChange, resolveChange, saveRecurring, setPlanDone } from './modules/routines.js';
+import { PAGE_KINDS, createPage, deletePage, getPage, listPages, loadPreviewPage, loadPublicPage, publicPhotoKey, renderPublicPage, submitPublicLead, updatePage } from './modules/pages.js';
+import { checkAllListings, checkListing, dailyPlan, deleteSeries, generateReport, getRecurring, listChanges, listReports, listSeries, openChange, redraftForChange, resolveChange, saveRecurring, setPlanDone } from './modules/routines.js';
 import { simulateInbound } from './providers/inbox.js';
 
 interface Helpers {
@@ -44,17 +45,34 @@ export function registerGrowthRoutes(app: FastifyInstance, { W, tx, id }: Helper
     await simulateInbound(conn.account_id, listing ? `Just listed: ${listing.title}` : null);
     return syncWorkspaceInbox(req.ws);
   });
-  app.post('/api/inbox/:id/draft', W, (req) => draftReply(req.ws, id(req)));
+  app.post('/api/inbox/:id/draft', W, (req) => {
+    const b = z.object({ tone: z.enum(['shorter', 'warmer']).optional(), text: z.string().max(1000).optional() }).parse(req.body ?? {});
+    return b.tone ? rewriteReply(req.ws, id(req), b.tone, b.text ?? '') : draftReply(req.ws, id(req), true);
+  });
+  app.patch('/api/inbox/:id', W, async (req) => { await tx(req, (db) => saveDraft(db, req.ws, id(req), z.object({ draftReply: z.string().max(1000) }).parse(req.body).draftReply)); return { ok: true }; });
+  app.post('/api/inbox/:id/lead', W, (req) => tx(req, (db) => leadFromItem(db, req.ws, id(req))));
   app.post('/api/inbox/:id/reply', W, (req) => sendReply(req.ws, req.userId, id(req), z.object({ text: z.string().min(1).max(1000) }).parse(req.body).text));
   app.post('/api/inbox/:id/dismiss', W, async (req) => { await tx(req, (db) => dismissItem(db, req.ws, id(req))); return { ok: true }; });
   app.put('/api/inbox/mode', W, async (req) => {
-    const b = z.object({ mode: z.enum(['off', 'draft', 'auto_simple']) }).parse(req.body);
+    const b = z.object({ mode: z.enum(['off', 'draft']) }).parse(req.body);
     await tx(req, async (db) => {
       await db.query('update workspaces set reply_mode = $2 where id = $1', [req.ws, b.mode]);
       await audit(db, req.ws, { type: 'user', id: req.userId }, 'inbox.mode_changed', undefined, { mode: b.mode });
     });
     return { mode: b.mode };
   });
+
+  // ---------- auto-send ----------
+  app.get('/api/automations', W, (req) => tx(req, (db) => getAutomations(db, req.ws)));
+  app.put('/api/automations', W, (req) => {
+    const b = z.object({ enabled: z.boolean().optional(), matching: z.enum(['exact', 'contains']).optional(), frequency: z.enum(['once', 'always']).optional(), draftOthers: z.boolean().optional() }).parse(req.body);
+    return tx(req, async (db) => { await updateAutomations(db, req.ws, req.userId, b); return getAutomations(db, req.ws); });
+  });
+  app.patch('/api/automations/templates/:id', W, (req) => {
+    const b = z.object({ enabled: z.boolean().optional(), keywords: z.string().max(300).optional(), reply: z.string().max(400).optional(), pageId: z.string().uuid().nullable().optional() }).parse(req.body);
+    return tx(req, async (db) => { await updateTemplate(db, req.ws, req.userId, id(req), b); return getAutomations(db, req.ws); });
+  });
+  app.post('/api/automations/templates/:id/test', W, (req) => tx(req, (db) => testTemplate(db, req.ws, id(req), z.object({ message: z.string().max(500) }).parse(req.body).message)));
 
   // ---------- leads ----------
   app.get('/api/leads', W, (req) => tx(req, (db) => listLeads(db)));
@@ -77,6 +95,12 @@ export function registerGrowthRoutes(app: FastifyInstance, { W, tx, id }: Helper
   app.patch('/api/pages/:id', W, (req) => {
     const b = z.object({ title: z.string().min(1).max(120).optional(), slug: z.string().max(60).optional(), content: z.unknown().optional(), published: z.boolean().optional() }).parse(req.body);
     return tx(req, (db) => updatePage(db, req.ws, req.userId, id(req), b));
+  });
+  app.get('/api/pages/:id/preview', W, async (req, reply) => {
+    const data = await tx(req, (db) => loadPreviewPage(db, req.ws, id(req)));
+    const html = data ? renderPublicPage(data, config.publicBaseUrl, { preview: true, photo: (assetId) => `/api/assets/${assetId}/image?ws=${req.ws}` })
+      : '<!doctype html><meta charset="utf-8"><body style="font:15px system-ui;color:#666;text-align:center;padding:60px 24px">Confirm the listing facts to see this page.</body>';
+    return reply.type('text/html').header('cache-control', 'no-store').header('content-security-policy', "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'").send(html);
   });
   app.delete('/api/pages/:id', W, async (req) => { await tx(req, (db) => deletePage(db, req.ws, req.userId, id(req))); return { ok: true }; });
 
@@ -116,7 +140,7 @@ export function registerGrowthRoutes(app: FastifyInstance, { W, tx, id }: Helper
     return { recurring: (await getRecurring(db, id(req))) ?? null, change: (await openChange(db, id(req))) ?? null, ...l };
   }));
   app.put('/api/listings/:id/recurring', W, (req) => {
-    const b = z.object({ cadence: z.enum(['weekly', 'biweekly', 'monthly']), weekday: z.number().int().min(1).max(7), hour: z.number().int().min(0).max(23), active: z.boolean() }).parse(req.body);
+    const b = z.object({ cadence: z.enum(['weekly', 'biweekly', 'monthly']), weekday: z.number().int().min(1).max(7), hour: z.number().int().min(0).max(23), active: z.boolean(), name: z.string().max(80).optional(), leadDays: z.number().int().min(0).max(7).optional() }).parse(req.body);
     return tx(req, (db) => saveRecurring(db, req.ws, req.userId, id(req), b));
   });
   app.put('/api/listings/:id/monitor', W, async (req) => {
@@ -125,6 +149,11 @@ export function registerGrowthRoutes(app: FastifyInstance, { W, tx, id }: Helper
     return b;
   });
   app.post('/api/listings/:id/check', W, (req) => checkListing(req.ws, id(req)));
+  app.get('/api/recurring', W, (req) => tx(req, (db) => listSeries(db)));
+  app.delete('/api/recurring/:id', W, async (req) => { await tx(req, (db) => deleteSeries(db, req.ws, req.userId, id(req))); return { ok: true }; });
+  app.get('/api/listing-changes', W, (req) => tx(req, (db) => listChanges(db)));
+  app.post('/api/listing-changes/check', W, (req) => checkAllListings(req.ws));
+  app.post('/api/listing-changes/:id/redraft', W, (req) => redraftForChange(req.ws, req.userId, id(req)));
   app.post('/api/listing-changes/:id/:action', W, async (req) => {
     const action = z.enum(['apply', 'dismiss']).parse((req.params as any).action);
     await tx(req, (db) => resolveChange(db, req.ws, req.userId, id(req), action));
@@ -132,7 +161,7 @@ export function registerGrowthRoutes(app: FastifyInstance, { W, tx, id }: Helper
   });
 
   // ---------- reports ----------
-  app.get('/api/reports', W, (req) => tx(req, (db) => many(db, `select id, to_char(week_start, 'YYYY-MM-DD') as "weekStart", data, summary, created_at as "createdAt" from reports order by week_start desc limit 26`)));
+  app.get('/api/reports', W, (req) => tx(req, (db) => listReports(db)));
   app.post('/api/reports', W, (req) => {
     const b = z.object({ weekStart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }).parse(req.body ?? {});
     return generateReport(req.ws, b.weekStart);

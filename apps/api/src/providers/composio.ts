@@ -20,10 +20,26 @@ const errText = (j: any) => String(j?.error?.message ?? j?.error ?? j?.message ?
 
 // ---------- account linking ----------
 let cachedAuthConfig: string | null = null;
+const FULL_NAME = 'RealtorOS publishing and inbox';
+const FULL_SCOPES = ['instagram_business_basic', 'instagram_business_content_publish', 'instagram_business_manage_messages', 'instagram_business_manage_comments'];
 /** The Instagram auth config for this Composio project: the configured one, an existing one, or a new Composio-managed one. */
+let cachedFull: string | null = null;
+/**
+ * This app's own config that covers publishing plus messages and comments. It is created once and only ever
+ * matched by its exact name, so configs made for other purposes in the same Composio project are left alone.
+ */
+export async function inboxAuthConfigId(): Promise<string> {
+  if (cachedFull) return cachedFull;
+  const all = await http('GET', '/auth_configs?toolkit_slug=instagram');
+  const mine = (all.json?.items ?? []).find((a: any) => a.status !== 'DISABLED' && a.name === FULL_NAME);
+  if (mine?.id) return (cachedFull = mine.id);
+  const full = await http('POST', '/auth_configs', { toolkit: { slug: 'instagram' }, auth_config: { type: 'use_composio_managed_auth', name: FULL_NAME, credentials: { scopes: FULL_SCOPES } } });
+  if (!full.json?.auth_config?.id) throw new Error(`Could not set up inbox access in Composio: ${errText(full.json)}`);
+  return (cachedFull = full.json.auth_config.id);
+}
 export async function instagramAuthConfigId(): Promise<string> {
-  if (config.composioAuthConfigId) return config.composioAuthConfigId;
   if (cachedAuthConfig) return cachedAuthConfig;
+  if (config.composioAuthConfigId) return (cachedAuthConfig = config.composioAuthConfigId);
   const list = await http('GET', '/auth_configs?toolkit_slug=instagram');
   if (list.status === 401) throw new Error('Composio rejected the API key.');
   // Only a config that can publish is usable here; a read-only or inbox config is left alone.
@@ -35,8 +51,8 @@ export async function instagramAuthConfigId(): Promise<string> {
   return (cachedAuthConfig = id);
 }
 
-export async function startLink(userId: string, callbackUrl: string): Promise<{ redirectUrl: string; connectedAccountId: string }> {
-  const r = await http('POST', '/connected_accounts/link', { auth_config_id: await instagramAuthConfigId(), user_id: userId, callback_url: callbackUrl });
+export async function startLink(userId: string, callbackUrl: string, withInbox = false): Promise<{ redirectUrl: string; connectedAccountId: string }> {
+  const r = await http('POST', '/connected_accounts/link', { auth_config_id: withInbox ? await inboxAuthConfigId() : await instagramAuthConfigId(), user_id: userId, callback_url: callbackUrl });
   if (!r.json?.redirect_url || !r.json?.connected_account_id) throw new Error(`Composio did not start the connection: ${errText(r.json)}`);
   return { redirectUrl: r.json.redirect_url, connectedAccountId: r.json.connected_account_id };
 }

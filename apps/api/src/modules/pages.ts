@@ -15,7 +15,7 @@ const question = z.object({ id: z.string().regex(/^[a-z0-9_]{1,30}$/), label: z.
 const section = z.object({ heading: z.string().trim().min(1).max(120), body: z.string().trim().min(1).max(2500) });
 export const contentSchema = z.object({
   headline: z.string().trim().max(120).default(''), intro: z.string().trim().max(600).default(''), cta: z.string().trim().max(40).default(''),
-  links: z.array(link).max(8).default([]), showListings: z.boolean().default(true),
+  links: z.array(link).max(8).default([]), showListings: z.boolean().default(true), optIn: z.boolean().default(false),
   questions: z.array(question).max(6).default([]), sections: z.array(section).max(8).default([]),
 });
 export type Content = z.infer<typeof contentSchema>;
@@ -141,7 +141,18 @@ export async function loadPublicPage(slug: string, countView: boolean) {
   if (!ws) return null;
   return withWorkspace(ws, async (db) => {
     const p = await one(db, 'select * from pages where slug = $1 and published', [slug]);
-    if (!p) return null;
+    return p ? assemble(db, ws, p, countView) : null;
+  });
+}
+/** The page as its owner sees it in the editor, published or not. */
+export async function loadPreviewPage(db: Db, ws: string, pageId: string) {
+  const p = await one(db, 'select * from pages where id = $1', [pageId]);
+  if (!p) throw new HttpError(404, 'Page not found.');
+  return assemble(db, ws, p, false);
+}
+async function assemble(db: Db, ws: string, p: any, countView: boolean) {
+  {
+    const slug = p.slug as string;
     const w = await one(db, 'select brand from workspaces limit 1');
     const listing = p.listing_id ? (await publicListings(db, 'l.id = $1', [p.listing_id]))[0] ?? null : null;
     if (p.kind === 'listing' && !listing) return null;
@@ -150,7 +161,7 @@ export async function loadPublicPage(slug: string, countView: boolean) {
     const others = p.kind === 'bio' ? await many(db, `select slug, title, kind from pages where published and kind in ('quiz','guide') order by created_at`) : [];
     if (countView) await db.query('update pages set views = views + 1 where id = $1', [p.id]);
     return { ws, page: { id: p.id as string, slug, kind: p.kind as Kind, title: p.title as string, listingId: p.listing_id as string | null }, content, brand: (w?.brand ?? {}) as { displayName?: string; color?: string; tagline?: string }, listing, listings, others };
-  });
+  }
 }
 
 /** Stores a lead from a public page. Returns what the visitor sees next: quiz matches or the rest of the guide. */
@@ -161,6 +172,7 @@ export async function submitPublicLead(slug: string, body: any) {
   if (body?.consent !== true) throw new HttpError(422, 'Please tick the box so the agent may contact you.');
   const answers: Record<string, string> = {};
   for (const q of data.content.questions) { const a = body?.answers?.[q.id]; if (typeof a === 'string' && q.options.includes(a)) answers[q.id] = a; }
+  if (data.content.optIn) answers.marketing = body?.optIn === true ? 'Yes' : 'No';
   const source = data.page.kind === 'quiz' ? 'quiz' : data.page.kind === 'guide' ? 'guide' : 'page';
   await withWorkspace(data.ws, (db) => createLead(db, data.ws, { name: body?.name ?? '', email: body?.email ?? '', phone: body?.phone ?? '', message: body?.message ?? '' },
     { source, pageId: data.page.id, listingId: data.page.listingId, answers, consent: true }));
@@ -189,11 +201,11 @@ const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '
 const price = (n: unknown) => (typeof n === 'number' ? `$${n.toLocaleString('en-US')}` : '');
 const summary = (f: Record<string, any>) => [price(f.price), f.beds && `${f.beds} bed`, f.baths && `${f.baths} bath`, f.sqft && `${Number(f.sqft).toLocaleString('en-US')} sq ft`].filter(Boolean).join(' · ');
 
-export function renderPublicPage(d: NonNullable<Awaited<ReturnType<typeof loadPublicPage>>>, origin: string): string {
+export function renderPublicPage(d: NonNullable<Awaited<ReturnType<typeof loadPublicPage>>>, origin: string, opts: { preview?: boolean; photo?: (assetId: string) => string } = {}): string {
   const { page, content: c, brand, listing } = d;
   const color = /^#[0-9a-fA-F]{6}$/.test(brand.color ?? '') ? brand.color! : '#1f3a34';
   const agent = brand.displayName ?? '';
-  const photo = (id: string) => `/p/${page.slug}/photo/${id}`;
+  const photo = opts.photo ?? ((id: string) => `/p/${page.slug}/photo/${id}`);
   const card = (l: PublicListing) => {
     const inner = `${l.photos[0] ? `<img src="${photo(l.photos[0])}" alt="" loading="lazy">` : ''}<span><strong>${esc(l.title)}</strong><small>${esc(summary(l.facts))}</small></span>`;
     return l.pageSlug ? `<a class="card" href="/p/${esc(l.pageSlug)}">${inner}</a>` : `<div class="card">${inner}</div>`;
@@ -207,6 +219,7 @@ export function renderPublicPage(d: NonNullable<Awaited<ReturnType<typeof loadPu
       ${withMessage ? '<label>Message <span class="opt">optional</span><textarea name="message" rows="3" maxlength="1500"></textarea></label>' : ''}
       <label class="hp" aria-hidden="true">Website<input name="website" tabindex="-1" autocomplete="off"></label>
       <label class="consent"><input type="checkbox" name="consent" required> <span>${esc(agent || 'The agent')} may contact me about my request.</span></label>
+      ${c.optIn ? '<label class="consent"><input type="checkbox" name="optIn"> <span>Send me homebuying tips, too.</span></label>' : ''}
       <p id="err" role="alert"></p>
       <button type="submit">${esc(c.cta || 'Send')}</button>
     </form>`;
@@ -264,6 +277,7 @@ input:focus-visible,textarea:focus-visible,button:focus-visible,a:focus-visible{
 </style></head><body><main>${main}<footer>${esc(agent)}${agent ? ' · ' : ''}Equal Housing Opportunity</footer></main>
 <script>
 (function(){var f=document.getElementById('lead');if(!f)return;var err=document.getElementById('err');
+if(${opts.preview ? 'true' : 'false'}){f.addEventListener('submit',function(ev){ev.preventDefault();err.textContent='This is a preview. Publish the page to collect leads.'});return}
 function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x)e.textContent=x;return e}
 f.addEventListener('submit',function(ev){ev.preventDefault();err.textContent='';
 var d=new FormData(f),answers={};document.querySelectorAll('#quiz input:checked').forEach(function(i){answers[i.name.slice(2)]=i.value});
@@ -271,7 +285,7 @@ if(!String(d.get('name')||'').trim()){err.textContent='Please add your name.';f.
 if(!String(d.get('email')||'').trim()&&!String(d.get('phone')||'').trim()){err.textContent='Add an email address or a phone number.';f.email.focus();return}
 if(!f.consent.checked){err.textContent='Please tick the box so we may contact you.';f.consent.focus();return}
 var b=f.querySelector('button'),label=b.textContent;b.disabled=true;b.textContent='Sending…';
-fetch(location.pathname.replace(/\\/$/,'')+'/lead',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name:d.get('name'),email:d.get('email'),phone:d.get('phone'),message:d.get('message')||'',website:d.get('website'),consent:true,answers:answers})})
+fetch(location.pathname.replace(/\\/$/,'')+'/lead',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name:d.get('name'),email:d.get('email'),phone:d.get('phone'),message:d.get('message')||'',website:d.get('website'),consent:true,optIn:!!(f.optIn&&f.optIn.checked),answers:answers})})
 .then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error(j.error||'Something went wrong. Please try again.');return j})})
 .then(function(j){var done=el('div','done');done.setAttribute('role','status');done.appendChild(el('h2','','Thank you!'));done.appendChild(el('p','','Your request was sent. You will hear back soon.'));f.replaceWith(done);
 var after=document.getElementById('after');if(!after)return;

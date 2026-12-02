@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createServer, type Server } from 'node:http';
 import { closePools, many, one, ownerPool, withWorkspace } from '../db.js';
 import { draftReply, listInbox, sendReply, syncWorkspaceInbox, triageByRules } from '../modules/inbox.js';
+import { getAutomations, matches, updateAutomations, updateTemplate } from '../modules/automations.js';
 import { listLeads, updateLead } from '../modules/leads.js';
 import { importListing, verifyListing } from '../modules/listings.js';
 import { createPage, loadPublicPage, publicPhotoKey, renderPublicPage, submitPublicLead, updatePage } from '../modules/pages.js';
@@ -44,7 +45,7 @@ describe('inbox', () => {
     expect((await withWorkspace(w.ws, (db) => listLeads(db))).leads).toHaveLength(2);
   });
 
-  it('sends a reply exactly once and never auto-sends unless the agent turned that on', async () => {
+  it('sends a reply exactly once and auto-sends only selected templates', async () => {
     const w = await makeWorkspace();
     await makeListing(w);
     await inbound(w.accountId, 'comment', 'fan', 'Gorgeous home, congrats!');
@@ -56,13 +57,31 @@ describe('inbox', () => {
     expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
     expect((await ownerPool.query('select reply from sandbox_inbox where account_id = $1', [w.accountId])).rows[0].reply).toBe('Thank you!');
 
-    await withWorkspace(w.ws, (db) => db.query(`update workspaces set reply_mode = 'auto_simple'`));
-    await inbound(w.accountId, 'comment', 'fan2', 'Wow, beautiful!');
-    await inbound(w.accountId, 'dm', 'buyer', 'Can I book a showing tomorrow?');
+    // Auto-send only sends a template the agent selected, only on a keyword match, and once per person.
+    const auto = await withWorkspace(w.ws, (db) => getAutomations(db, w.ws));
+    const thanks = auto.templates.find((t) => t.kind === 'thanks')!, guide = auto.templates.find((t) => t.kind === 'guide')!;
+    await expect(withWorkspace(w.ws, (db) => updateAutomations(db, w.ws, w.userId, { enabled: true }))).rejects.toThrow(/Select at least one/);
+    await expect(withWorkspace(w.ws, (db) => updateTemplate(db, w.ws, w.userId, guide.id, { enabled: true }))).rejects.toThrow(/Publish a guide page/);
+    await withWorkspace(w.ws, (db) => updateTemplate(db, w.ws, w.userId, thanks.id, { enabled: true }));
+    await withWorkspace(w.ws, (db) => updateAutomations(db, w.ws, w.userId, { enabled: true }));
+    await inbound(w.accountId, 'dm', 'polite', 'Thank you!');
+    await inbound(w.accountId, 'dm', 'buyer', 'Thanks, can I book a showing tomorrow?');
+    await syncWorkspaceInbox(w.ws);
+    await inbound(w.accountId, 'dm', 'polite', 'thanks');
     await syncWorkspaceInbox(w.ws);
     const all = (await withWorkspace(w.ws, (db) => listInbox(db, 'all'))).items;
-    expect(all.find((i) => i.from === 'fan2')).toMatchObject({ status: 'replied', autoReplied: true });
+    const polite = all.filter((i) => i.from === 'polite');
+    expect(polite.filter((i) => i.autoReplied)).toHaveLength(1);
+    expect(polite.find((i) => i.autoReplied)).toMatchObject({ status: 'replied', templateKind: 'thanks' });
     expect(all.find((i) => i.from === 'buyer')).toMatchObject({ status: 'drafted', autoReplied: false });
+    expect(matches('Is the GUIDE ready?', 'guide', 'exact')).toBe(false);
+    expect(matches('guide!', 'GUIDE', 'exact')).toBe(true);
+    expect(matches('send me the guide please', 'guide', 'contains')).toBe(true);
+    expect(matches('guidelines', 'guide', 'contains')).toBe(false);
+    expect((await withWorkspace(w.ws, (db) => getAutomations(db, w.ws))).log).toHaveLength(1);
+    // Turning the last template off turns auto-send off.
+    await withWorkspace(w.ws, (db) => updateTemplate(db, w.ws, w.userId, thanks.id, { enabled: false }));
+    expect((await withWorkspace(w.ws, (db) => getAutomations(db, w.ws))).enabled).toBe(false);
   });
 
   it('never quotes a price that is not on the listing', () => {
