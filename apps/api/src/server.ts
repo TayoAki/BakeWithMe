@@ -17,6 +17,7 @@ import { isZone, toLocal } from './lib/time.js';
 import { approveBatch, cancelDelivery, markPublished, releaseHeld, retryDelivery } from './modules/delivery.js';
 import { addOwnMedia, addReel, assetUrl, editPost, removeReel, saveDesign } from './modules/campaign.js';
 import { publishedContent, refreshWorkspaceStats } from './modules/stats.js';
+import { createFromTemplate, templateCatalogue } from './modules/templates.js';
 import { buildDesign } from './modules/design.js';
 import { activePreset, deletePreset, listPresets, presetFromReference, savePreset, setActivePreset } from './modules/presets.js';
 import { checkRenderToken } from './lib/formeRender.js';
@@ -431,6 +432,9 @@ export async function buildServer() {
     return addReel(req.ws, req.userId, id(req), file, rights);
   });
   app.delete('/api/posts/:id', W, (req) => removeReel(req.ws, req.userId, id(req)));
+  // Post templates: the catalogue, and making one post from a template for a listing.
+  app.get('/api/templates', W, () => ({ templates: templateCatalogue() }));
+  app.post('/api/listings/:id/templates/:template', W, (req) => createFromTemplate(req.ws, req.userId, id(req), String((req.params as any).template), (req.body as any)?.inputs ?? {}));
   // The agent's own photos or video for a listing, as posts they can design and schedule.
   app.post('/api/listings/:id/media', W, async (req) => {
     const files: { name: string; mime: string; body: Buffer }[] = []; let rights = false;

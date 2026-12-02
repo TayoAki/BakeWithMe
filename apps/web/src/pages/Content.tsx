@@ -231,6 +231,99 @@ function MyMedia() {
   );
 }
 
+interface TField { key: string; label: string; kind: 'text' | 'long' | 'date' | 'time' | 'choice' | 'stats'; required?: boolean; options?: string[]; hint?: string; max?: number }
+interface TemplateInfo { id: string; group: string; name: string; about: string; layout: string; fields: TField[]; minPhotos: number; writes: 'facts' | 'model' | 'agent' }
+const WRITES = { facts: 'Filled from the listing', model: 'Written by Shebly', agent: 'Uses your words' } as const;
+
+/** A small drawing of the layout, so a template can be recognised before it is made. */
+function LayoutSketch({ layout }: { layout: string }) {
+  return (
+    <span className={`tpl-sketch sk-${layout}`} aria-hidden="true">
+      {layout === 'collage' ? <><i /><i /><i /><i /></> : layout === 'choice' ? <><b /><i>A</i><i>B</i></> : layout === 'stats' ? <><u /><b /><i /><i /><i /><i /></> : layout === 'list' ? <><u /><b /><s /><s /><s /><s /></> : layout === 'card' ? <em><b /><s /><s /></em> : <><b /><s /></>}
+    </span>
+  );
+}
+
+/** Post templates: pick a kind of post, give it what it needs, and it is drawn for a listing and opened in Review. */
+function Templates() {
+  const listings = useQuery<ListingRow[]>('/api/listings', ['listing.updated']);
+  const catalogue = useQuery<{ templates: TemplateInfo[] }>('/api/templates');
+  const navigate = useNavigate();
+  const act = useAction();
+  const announce = useAnnounce();
+  const [picked, setPicked] = useState<string | null>(null);
+  const [listingId, setListingId] = useState('');
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [stats, setStats] = useState([{ value: '', label: '' }, { value: '', label: '' }, { value: '', label: '' }]);
+  const uid = useId();
+  const ready = (listings.data ?? []).filter((l) => l.status === 'verified');
+  const chosen = listingId || ready[0]?.id || '';
+  const all = catalogue.data?.templates ?? [];
+  const t = all.find((x) => x.id === picked) ?? null;
+  const pick = (id: string) => { setPicked(id); setValues({}); act.setError(null); };
+  const filled = stats.filter((s) => s.value.trim() && s.label.trim());
+  const missing = t ? t.fields.some((f) => f.required && (f.kind === 'stats' ? filled.length === 0 : !(values[f.key] ?? '').trim())) : true;
+  const make = () => void act.run('make', async () => {
+    const inputs: Record<string, unknown> = { ...values };
+    if (t!.fields.some((f) => f.kind === 'stats')) inputs.stats = filled.map((s) => ({ value: s.value.trim(), label: s.label.trim() }));
+    const r = await api<{ runId: string; postId: string }>(`/api/listings/${chosen}/templates/${t!.id}`, { method: 'POST', body: { inputs } });
+    announce(`${t!.name} post made. Check it before you schedule it.`);
+    navigate(`/runs/${r.runId}/review?post=${r.postId}`);
+  });
+  return (
+    <PageState q={catalogue}>{() => ready.length === 0 ? (
+      <Empty title="Confirm a listing first"><p className="muted">Templates are filled in from a listing whose facts you have confirmed, and use its photos.</p><div className="row center"><Link className="btn btn-primary" to="/listings">Open listings</Link></div></Empty>
+    ) : (
+      <div className="split split-media">
+        <div className="stack">
+          {['Listing', 'Teach', 'Engage'].map((g) => (
+            <section key={g} className="stack-s" aria-label={`${g} templates`}>
+              <h2 className="tpl-group">{g === 'Listing' ? 'About the listing' : g === 'Teach' ? 'Teach something' : 'Start a conversation'}</h2>
+              <div className="tpl-grid">
+                {all.filter((x) => x.group === g).map((x) => (
+                  <button key={x.id} type="button" className={`tpl-pick${picked === x.id ? ' is-on' : ''}`} aria-pressed={picked === x.id} onClick={() => pick(x.id)}>
+                    <LayoutSketch layout={x.layout} />
+                    <span className="tpl-name">{x.name}</span>
+                    <span className="tpl-about">{x.about}</span>
+                  </button>
+                ))}
+              </div>
+            </section>
+          ))}
+        </div>
+        <section className="card stack tpl-form" aria-labelledby={`${uid}-t`}>
+          {!t ? <><h2 id={`${uid}-t`}>Pick a template</h2><p className="muted">Each one is drawn in your style with your listing's photos and facts. You can change every word and move anything on the canvas before it is scheduled.</p></> : <>
+            <div className="row tpl-head"><h2 id={`${uid}-t`}>{t.name}</h2><Chip tone="neutral" label={WRITES[t.writes]} /></div>
+            <p className="muted">{t.about}</p>
+            <div className="field"><label htmlFor={`${uid}-l`}>Listing</label><select id={`${uid}-l`} value={chosen} onChange={(e) => setListingId(e.target.value)}>{ready.map((l) => <option key={l.id} value={l.id}>{l.title}</option>)}</select></div>
+            {t.fields.map((f) => f.kind === 'stats' ? (
+              <fieldset key={f.key} className="field tpl-nums"><legend>{f.label}</legend>
+                {stats.map((s, i) => (
+                  <div key={i} className="tpl-stat">
+                    <input aria-label={`Number ${i + 1}`} placeholder="28" maxLength={12} value={s.value} onChange={(e) => setStats(stats.map((x, j) => j === i ? { ...x, value: e.target.value } : x))} />
+                    <input aria-label={`What number ${i + 1} is`} placeholder="Average days on market" maxLength={40} value={s.label} onChange={(e) => setStats(stats.map((x, j) => j === i ? { ...x, label: e.target.value } : x))} />
+                  </div>
+                ))}
+                <div className="row">{stats.length < 6 && <button type="button" className="btn btn-quiet" onClick={() => setStats([...stats, { value: '', label: '' }])}>Add a number</button>}</div>
+                <p className="hint">Use numbers from your MLS or a source you trust. Shebly does not supply market numbers.</p>
+              </fieldset>
+            ) : (
+              <div key={f.key} className="field"><label htmlFor={`${uid}-${f.key}`}>{f.label}</label>
+                {f.kind === 'choice' ? <select id={`${uid}-${f.key}`} value={values[f.key] ?? ''} onChange={(e) => setValues({ ...values, [f.key]: e.target.value })}><option value="">{f.required ? 'Choose' : 'This month'}</option>{f.options!.map((o) => <option key={o}>{o}</option>)}</select>
+                  : f.kind === 'long' ? <textarea id={`${uid}-${f.key}`} rows={3} maxLength={f.max} value={values[f.key] ?? ''} onChange={(e) => setValues({ ...values, [f.key]: e.target.value })} />
+                  : <input id={`${uid}-${f.key}`} type={f.kind === 'date' ? 'date' : f.kind === 'time' ? 'time' : 'text'} maxLength={f.max} value={values[f.key] ?? ''} onChange={(e) => setValues({ ...values, [f.key]: e.target.value })} />}
+                {f.hint && <p className="hint">{f.hint}</p>}</div>
+            ))}
+            {t.writes === 'model' && <p className="note"><span>Shebly writes this one without numbers or promises. Read it before you schedule it; you know your market.</span></p>}
+            <ErrorNote error={act.error} />
+            <div className="row"><button type="button" className="btn btn-primary btn-large" disabled={missing || !chosen || !!act.busy} onClick={make}>{act.busy ? 'Making your post…' : 'Make this post'}</button></div>
+          </>}
+        </section>
+      </div>
+    )}</PageState>
+  );
+}
+
 /** The month view of what has gone out and what is planned, in place under Content. */
 function CalendarTab() {
   const q = useQuery<Profile>('/api/profile', ['delivery.updated', 'run.updated']);
@@ -244,18 +337,18 @@ function CalendarTab() {
 
 export function ContentPage() {
   const [params, setParams] = useSearchParams();
-  const tab = (['recurring', 'performance', 'calendar', 'media'] as const).find((t) => t === params.get('tab')) ?? 'posts';
+  const tab = (['recurring', 'performance', 'calendar', 'media', 'templates'] as const).find((t) => t === params.get('tab')) ?? 'posts';
   const [adding, setAdding] = useState(false);
   const handle = useQuery<SeriesList>('/api/recurring').data?.handle;
   return (
     <div className="page page-xl">
-      <PageHeader title={tab === 'recurring' ? 'Recurring content' : tab === 'performance' ? 'Performance' : tab === 'calendar' ? 'Calendar' : tab === 'media' ? 'My media' : 'Content'} actions={tab === 'recurring' ? <button type="button" className="btn btn-primary btn-large" onClick={() => setAdding(true)}><Icon name="plus" size={18} />New series</button> : <Link className="btn" to="/runs">All runs</Link>}>
+      <PageHeader title={tab === 'recurring' ? 'Recurring content' : tab === 'performance' ? 'Performance' : tab === 'calendar' ? 'Calendar' : tab === 'media' ? 'My media' : tab === 'templates' ? 'Templates' : 'Content'} actions={tab === 'recurring' ? <button type="button" className="btn btn-primary btn-large" onClick={() => setAdding(true)}><Icon name="plus" size={18} />New series</button> : <Link className="btn" to="/runs">All runs</Link>}>
         <p className="muted lead-line">{tab === 'recurring' ? 'Plan the series your audience sees regularly.' : tab === 'performance' ? 'How your published posts, stories and Reels are doing on Instagram.' : tab === 'calendar' ? 'What has gone out and what is planned, by day.' : tab === 'media' ? 'Your own photos and videos, designed and scheduled like any other post.' : 'Every post Shebly has drafted, scheduled or published.'}</p>
         <Handle handle={handle} />
       </PageHeader>
       <Tabs label="Content sections" value={tab} onChange={(t) => setParams(t === 'posts' ? {} : { tab: t })}
-        tabs={[{ id: 'posts', label: 'Posts' }, { id: 'media', label: 'My media' }, { id: 'performance', label: 'Performance' }, { id: 'calendar', label: 'Calendar' }, { id: 'recurring', label: 'Recurring' }]} />
-      {tab === 'recurring' ? <Recurring adding={adding} setAdding={setAdding} /> : tab === 'performance' ? <Performance /> : tab === 'calendar' ? <CalendarTab /> : tab === 'media' ? <MyMedia /> : <Posts />}
+        tabs={[{ id: 'posts', label: 'Posts' }, { id: 'templates', label: 'Templates' }, { id: 'media', label: 'My media' }, { id: 'performance', label: 'Performance' }, { id: 'calendar', label: 'Calendar' }, { id: 'recurring', label: 'Recurring' }]} />
+      {tab === 'recurring' ? <Recurring adding={adding} setAdding={setAdding} /> : tab === 'performance' ? <Performance /> : tab === 'calendar' ? <CalendarTab /> : tab === 'media' ? <MyMedia /> : tab === 'templates' ? <Templates /> : <Posts />}
     </div>
   );
 }

@@ -37,6 +37,8 @@ export const TOOLS: Tool[] = [
   t('delivery_cancel', 'POST', '/api/deliveries/:id/cancel', 'Cancel one scheduled post. The delivery id is on the post in run_get.', { confirm: 'Cancel this scheduled post?' }),
   t('delivery_retry', 'POST', '/api/deliveries/:id/retry', 'Retry one post that needs attention. Instagram is checked first so it cannot go out twice.'),
   t('delivery_mark_published', 'POST', '/api/deliveries/:id/mark-published', 'Record that a post is already live, with its Instagram link.', { body: '{permalink}' }),
+  t('templates_list', 'GET', '/api/templates', 'Post templates (open house, new price, sold, tip, myth or fact, market update and more) with the inputs each needs.'),
+  t('post_from_template', 'POST', '/api/listings/:id/templates/:template', 'Make one post from a template for a confirmed listing; it lands in that listing\'s review. `template` is a template id from templates_list. Numbers in market_update and did_you_know must come from the agent, never from you.', { body: '{inputs:{...the template\'s fields}}', doing: 'Making the post' }),
   t('profile', 'GET', '/api/profile', 'The Instagram grid and calendar: published and planned posts.'),
   t('published_content', 'GET', '/api/content/published', 'Published posts with engagement numbers, plus 7 and 30 day totals.', { doing: 'Reading your post numbers' }),
   t('stats_refresh', 'POST', '/api/stats/refresh', 'Read fresh engagement numbers from Instagram now.'),
@@ -172,7 +174,8 @@ function buildRequest(call: Call): { tool: Tool; url: string; body: unknown } | 
   let bad: string | null = null;
   const path = tool.path.replace(/:(\w+)/g, (_m, key: string) => {
     const v = String(call.params?.[key] ?? '');
-    if (!UUID.test(v)) bad = `${tool.name} needs "${key}" in params: an id copied from an earlier result, never a name or a guess.`;
+    if (key === 'template') { if (!/^[a-z_]{2,30}$/.test(v)) bad = `${tool.name} needs "template" in params: a template id from templates_list.`; }
+    else if (!UUID.test(v)) bad = `${tool.name} needs "${key}" in params: an id copied from an earlier result, never a name or a guess.`;
     return v;
   });
   if (bad) return { error: bad };

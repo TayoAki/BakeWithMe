@@ -373,7 +373,7 @@ export async function addOwnMedia(ws: string, userId: string, listingId: string,
     const doc = { template: unique.length > 1 ? 'carousel' : 'feature', slides: unique.map((a) => ({ photoAssetId: a, eyebrow: '', headline: '', sub: '', footer: '' })) };
     const design = plainDesign(`${facts.address ?? 'Listing'} · your post`, unique, (a) => assetUrl(ws, a));
     const p = await one(db, `insert into post_versions(workspace_id, campaign_id, slot, version, kind, caption, alt_text, doc, warnings, created_by, design)
-      values ($1,$2,$3,1,$4,$5,$6,$7,$8,$9,$10) returning id`, [ws, run.campaignId, slot, unique.length > 1 ? 'carousel' : 'photo', caption, `Photo of ${facts.address}.`, doc, validateCaption(caption, facts).warnings, userId, design]);
+      values ($1,$2,$3,(select coalesce(max(version), 0) + 1 from post_versions where campaign_id = $2 and slot = $3),$4,$5,$6,$7,$8,$9,$10) returning id`, [ws, run.campaignId, slot, unique.length > 1 ? 'carousel' : 'photo', caption, `Photo of ${facts.address}.`, doc, validateCaption(caption, facts).warnings, userId, design]);
     await audit(db, ws, { type: 'user', id: userId }, 'post.own_media_added', p.id, { photos: unique.length });
     return { id: p.id as string, slot };
   });

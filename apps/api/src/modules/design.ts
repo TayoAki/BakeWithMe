@@ -41,7 +41,7 @@ export const DEFAULT_PRESET = 'editorial';
 const id = () => randomUUID();
 const M = 72;
 /** A rough line count for placing text before the editor measures it with the real fonts. */
-function estimateLines(text: string, size: number, width: number, serif: boolean) {
+export function estimateLines(text: string, size: number, width: number, serif: boolean) {
   const perLine = Math.max(6, Math.floor(width / (size * (serif ? 0.46 : 0.52))));
   let lines = 0;
   for (const part of text.split('\n')) {
