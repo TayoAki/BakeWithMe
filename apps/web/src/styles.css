@@ -208,7 +208,7 @@ input[aria-invalid="true"] { border-color: var(--red); }
 .shell.with-chats { grid-template-columns: var(--rail) 280px clamp(380px, 31vw, 460px) minmax(0, 1fr); }
 /* The rail is a floating dock. The current page pops out of its edge as a warm bubble sitting in a notch,
    and is the only item that shows its label. */
-.rail { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 22px 22px 20px 8px; background: var(--rail-bg); min-height: 0; }
+.rail { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 22px 22px 20px 8px; background: var(--rail-bg); min-height: 0; z-index: 5; }
 .rail::before { content: ""; position: absolute; left: 8px; top: 8px; bottom: 8px; width: 58px; border-radius: 26px; background: var(--surface); border: 1px solid var(--line); box-shadow: 0 6px 22px rgba(30, 20, 60, 0.07); }
 .rail > * { position: relative; z-index: 1; }
 .rail ul { display: grid; gap: 8px; flex: 1; align-content: start; margin-top: 16px; }
@@ -227,11 +227,13 @@ input[aria-invalid="true"] { border-color: var(--red); }
 @keyframes rail-pop { from { transform: scale(0.55); opacity: 0.4; } to { transform: scale(1); opacity: 1; } }
 @keyframes rail-label { from { opacity: 0; } to { opacity: 1; } }
 @media (min-width: 900px) {
-  .rail li .rail-link.is-active { height: 64px; }
   .rail li .rail-link.is-active > svg { transform: translateX(25px); }
   .rail li .rail-link.is-active::before { width: 60px; height: 60px; left: 17px; top: -8px; }
   .rail li .rail-link.is-active::after { width: 46px; height: 46px; left: 24px; top: -1px; }
-  .rail li .rail-link.is-active .rail-label { top: 48px; }
+  /* Desktop shows names on hover or keyboard focus, as a tag beside the icon. */
+  .rail li .rail-link .rail-label, .rail li .rail-link.is-active .rail-label { position: absolute; width: auto; height: auto; overflow: visible; clip-path: none; left: 76px; top: 50%; transform: translateY(-50%) translateX(-4px); padding: 5px 10px; border-radius: 9px; background: var(--ink); color: var(--on-ink); font-size: 12.5px; font-weight: 600; letter-spacing: 0; white-space: nowrap; opacity: 0; pointer-events: none; animation: none; transition: opacity 0.12s, transform 0.12s; z-index: 30; box-shadow: 0 6px 16px rgba(0, 0, 0, 0.18); }
+  .rail li .rail-link:hover .rail-label, .rail li .rail-link:focus-visible .rail-label { opacity: 1; transform: translateY(-50%) translateX(0); }
+}
 }
 .badge { position: absolute; top: 2px; right: 0; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--ink); color: var(--on-ink); font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
 .avatar { display: grid; place-items: center; width: 40px; height: 40px; margin-top: 6px; border-radius: 50%; background: var(--warm); color: #1a1a1a; font-size: 13px; font-weight: 700; text-decoration: none; }

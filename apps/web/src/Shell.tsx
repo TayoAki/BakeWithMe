@@ -109,7 +109,7 @@ export function Shell() {
             const on = n.match(pathname);
             return (
               <li key={n.to}>
-                <NavLink to={n.to} className={() => `rail-link ${on ? 'is-active' : ''}`} aria-current={on ? 'page' : undefined} title={n.label}>
+                <NavLink to={n.to} className={() => `rail-link ${on ? 'is-active' : ''}`} aria-current={on ? 'page' : undefined}>
                   <Icon name={mobile ? n.mobileIcon ?? n.icon : n.icon} size={22} /><span className="rail-label">{mobile ? n.mobileLabel ?? n.label : n.label}</span>
                 </NavLink>
               </li>
