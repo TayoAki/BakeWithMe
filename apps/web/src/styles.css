@@ -1606,3 +1606,5 @@ table.rows tbody tr.is-bar th:first-child { border-left: 4px solid #b9661c; bord
 .eng-grid > * + * { margin-top: 0; }
 .rc-list .pstats li { border: 0; padding: 0; gap: 5px; }
 .rc-main .pstats strong { font-size: inherit; }
+.widgets.widgets-one { grid-template-columns: minmax(0, 1fr); }
+.widgets.widgets-one > .widget:first-child { align-content: start; }

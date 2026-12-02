@@ -95,6 +95,7 @@ export function DailyPlanPage() {
                     </ul>
                   )}
                 </section>
+                <WeekWidget week={d.week} />
               </div>
               <div className="stack-l">
                 <section className="card" aria-labelledby="agenda-title">
@@ -116,8 +117,7 @@ export function DailyPlanPage() {
                 </section>
               </div>
             </div>
-            <div className="widgets">
-              <WeekWidget week={d.week} />
+            <div className="widgets widgets-one">
               <ListingsWidget listings={d.listings} total={d.setup.listings} />
             </div>
             <Group title="Needs attention" runs={d.needsYou.filter((r) => r.status === 'needs_attention')} zone={zone} showWait />
