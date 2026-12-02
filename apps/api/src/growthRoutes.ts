@@ -2,7 +2,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { config } from './config.js';
-import { audit, many, one, type Db } from './db.js';
+import { audit, many, one, withWorkspace, type Db } from './db.js';
 import { HttpError } from './lib/http.js';
 import { storage } from './lib/storage.js';
 import { contactFromItem, dismissItem, draftReply, leadFromItem, listInbox, rewriteReply, saveDraft, sendReply, syncWorkspaceInbox } from './modules/inbox.js';
@@ -11,6 +11,8 @@ import { LEAD_STATUSES, createLead, deleteLead, draftFollowUp, listLeads, update
 import { PAGE_KINDS, createPage, deletePage, getPage, listPages, PLAN_LIMITS, loadPreviewPage, loadPublicPage, publicPhotoKey, publicQuizMatches, quizUsage, renderPublicPage, submitPublicLead, updatePage } from './modules/pages.js';
 import { checkAllListings, checkListing, dailyPlan, deleteSeries, generateReport, getRecurring, listChanges, listReports, listSeries, openChange, redraftForChange, resolveChange, saveRecurring, setPlanDone } from './modules/routines.js';
 import { simulateInbound } from './providers/inbox.js';
+import { addGuideImage, guideSchema, previewDesign, publicGuideFile, publishGuide } from './modules/guides.js';
+import { addDocument } from './modules/deals.js';
 
 interface Helpers {
   W: { preHandler: (req: FastifyRequest) => Promise<void> };
@@ -94,6 +96,7 @@ export function registerGrowthRoutes(app: FastifyInstance, { W, tx, id }: Helper
     const b = z.object({ plan: z.enum(['starter', 'growth', 'pro']) }).parse(req.body);
     return tx(req, async (db) => {
       const u = await quizUsage(db);
+      if (u.guides.used > PLAN_LIMITS[b.plan].guides) throw new HttpError(422, `You have ${u.guides.used} guides and ${PLAN_LIMITS[b.plan].label} includes ${PLAN_LIMITS[b.plan].guides}. Delete some first.`);
       if (u.used > PLAN_LIMITS[b.plan].quizzes) throw new HttpError(422, `You have ${u.used} quizzes and ${PLAN_LIMITS[b.plan].label} includes ${PLAN_LIMITS[b.plan].quizzes}. Delete some first.`);
       await db.query('update workspaces set plan = $2 where id = $1', [req.ws, b.plan]);
       await audit(db, req.ws, { type: 'user', id: req.userId }, 'plan.changed', undefined, { plan: b.plan });
@@ -111,10 +114,36 @@ export function registerGrowthRoutes(app: FastifyInstance, { W, tx, id }: Helper
   });
   app.get('/api/pages/:id/preview', W, async (req, reply) => {
     const data = await tx(req, (db) => loadPreviewPage(db, req.ws, id(req)));
-    const html = data ? renderPublicPage(data, config.publicBaseUrl, { preview: true, photo: (assetId) => `/api/assets/${assetId}/image?ws=${req.ws}` })
+    const html = data ? renderPublicPage(data, config.publicBaseUrl, { preview: true, photo: (assetId) => `/api/assets/${assetId}/image?ws=${req.ws}`, guideImg: (n) => `/api/guides/${id(req)}/page/${n}?ws=${req.ws}` })
       : '<!doctype html><meta charset="utf-8"><body style="font:15px system-ui;color:#666;text-align:center;padding:60px 24px">Confirm the listing facts to see this page.</body>';
     return reply.type('text/html').header('cache-control', 'no-store').header('content-security-policy', "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'").send(html);
   });
+  // ---------- guides ----------
+  const upload = async (req: any) => { let file: { name: string; mime: string; body: Buffer } | null = null; for await (const part of req.parts()) if (part.type === 'file') file = { name: part.filename, mime: part.mimetype, body: await part.toBuffer() }; if (!file) throw new HttpError(400, 'Choose a file to upload.'); return file; };
+  app.post('/api/guides/:id/design', W, (req) => {
+    const b = z.object({ title: z.string().max(120), guide: z.unknown(), index: z.number().int().min(0).max(19) }).parse(req.body);
+    return tx(req, async (db) => ({ design: await previewDesign(db, req.ws, b.title, b.guide, b.index) }));
+  });
+  app.post('/api/guides/:id/publish', W, async (req) => { const r = await publishGuide(req.ws, req.userId, id(req)); return { ...r, page: await tx(req, (db) => getPage(db, id(req))) }; });
+  app.post('/api/guides/:id/image', W, async (req) => addGuideImage(req.ws, id(req), (await upload(req)).body));
+  app.post('/api/guides/:id/document', W, async (req) => addDocument(req.ws, req.userId, { type: 'guide', id: id(req) }, await upload(req)));
+  app.get('/api/guides/:id/page/:n', W, async (req, reply) => {
+    const key = await tx(req, async (db) => { const p = await one(db, `select content from pages where id = $1 and kind = 'guide'`, [id(req)]); return guideSchema.parse(p?.content?.guide ?? {}).live?.pages[Number((req.params as any).n)]?.key ?? null; });
+    if (!key) return reply.code(404).send({ error: 'Not drawn yet.' });
+    return reply.header('content-type', 'image/jpeg').header('cache-control', 'private, no-store').send(await storage.get(key));
+  });
+  const guideFile = async (req: any, reply: any, what: (p: Record<string, string>) => { page: number } | { docId: string }) => {
+    const p = req.params as Record<string, string>;
+    const data = await loadPublicPage(String(p.slug).toLowerCase(), false);
+    if (!data || data.page.kind !== 'guide') return reply.code(404).send();
+    const f = await withWorkspace(data.ws, (db) => publicGuideFile(db, data.page.id, data.content.guide, what(p), (req.query as any)?.t));
+    if (!f) return reply.code(404).send();
+    reply.header('content-type', f.mime).header('x-content-type-options', 'nosniff').header('cache-control', 'private, max-age=600');
+    if (f.name) reply.header('content-disposition', `attachment; filename="${f.name.replace(/[^\x20-\x7e]/g, '_')}"`);
+    return reply.send(await storage.get(f.key));
+  };
+  app.get('/p/:slug/g/:n', (req, reply) => guideFile(req, reply, (p) => ({ page: Number(p.n) })));
+  app.get('/p/:slug/doc/:docId', (req, reply) => guideFile(req, reply, (p) => ({ docId: p.docId })));
   app.delete('/api/pages/:id', W, async (req) => { await tx(req, (db) => deletePage(db, req.ws, req.userId, id(req))); return { ok: true }; });
 
   // The public side. No session: the slug decides the workspace, and only published pages resolve.

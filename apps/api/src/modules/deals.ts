@@ -242,11 +242,12 @@ export async function deleteTask(db: Db, ws: string, userId: string, transaction
 
 // ---------- documents ----------
 const DOC_TYPES = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'text/plain'];
-export async function addDocument(ws: string, userId: string, subject: { type: 'transaction' | 'pack'; id: string }, file: { name: string; mime: string; body: Buffer }, taskId?: string | null) {
+export async function addDocument(ws: string, userId: string, subject: { type: 'transaction' | 'pack' | 'guide'; id: string }, file: { name: string; mime: string; body: Buffer }, taskId?: string | null) {
   if (!DOC_TYPES.includes(file.mime)) throw new HttpError(415, 'Upload a PDF, an image, a Word document or a text file.');
   if (file.body.length > 15 * 1024 * 1024) throw new HttpError(413, 'Files can be up to 15 MB.');
   if (file.mime === 'application/pdf' && file.body.subarray(0, 5).toString() !== '%PDF-') throw new HttpError(415, 'That file is not a valid PDF.');
-  await withWorkspace(ws, async (db) => { if (subject.type === 'transaction') { await requirePerm(db, userId, 'upload_documents'); await loadTx(db, userId, subject.id); } else if (!(await one(db, 'select 1 from seller_packs where id = $1', [subject.id]))) throw new HttpError(404, 'Seller pack not found.'); });
+  await withWorkspace(ws, async (db) => { if (subject.type === 'transaction') { await requirePerm(db, userId, 'upload_documents'); await loadTx(db, userId, subject.id); } else if (subject.type === 'guide') { if (!(await one(db, `select 1 from pages where id = $1 and kind = 'guide'`, [subject.id]))) throw new HttpError(404, 'Guide not found.'); }
+    else if (!(await one(db, 'select 1 from seller_packs where id = $1', [subject.id]))) throw new HttpError(404, 'Seller pack not found.'); });
   const id = randomUUID(), key = `docs/${ws}/${id}`;
   await storage.put(key, file.body, file.mime);
   return withWorkspace(ws, async (db) => {
@@ -254,8 +255,8 @@ export async function addDocument(ws: string, userId: string, subject: { type: '
       [id, ws, subject.type, subject.id, taskId ?? null, file.name.replace(/[\\/\r\n"]/g, '_').slice(0, 160) || 'document', key, file.mime, file.body.length, userId]);
     if (taskId) await db.query(`update transaction_tasks set status = 'done', completed_at = now(), completed_by = $2 where id = $1 and transaction_id = $3 and status <> 'done'`, [taskId, userId, subject.id]);
     await audit(db, ws, { type: 'user', id: userId }, 'document.uploaded', subject.id, { name: file.name.slice(0, 160) });
-    await emit(db, ws, subject.type === 'transaction' ? 'transaction.updated' : 'pack.updated', { transactionId: subject.id, packId: subject.id });
-    return { id };
+    await emit(db, ws, subject.type === 'transaction' ? 'transaction.updated' : subject.type === 'guide' ? 'page.updated' : 'pack.updated', { transactionId: subject.id, packId: subject.id, pageId: subject.id });
+    return { id, name: file.name };
   });
 }
 export async function readDocument(db: Db, userId: string, id: string) {

@@ -7,6 +7,7 @@ import { HttpError } from '../lib/http.js';
 import { storage } from '../lib/storage.js';
 import { recordUsage } from '../lib/usage.js';
 import { createLead } from './leads.js';
+import { guideSchema, guideToken, liveState, pagesFromSections, renderGuidePublic } from './guides.js';
 
 export const PAGE_KINDS = ['bio', 'listing', 'quiz', 'guide'] as const;
 type Kind = (typeof PAGE_KINDS)[number];
@@ -24,13 +25,13 @@ const question = z.object({
 const capture = z.object({ placement: z.enum(['before', 'after']).default('before'), email: z.boolean().default(true), phone: z.boolean().default(false), instagram: z.boolean().default(true) })
   .refine((c) => c.email || c.phone || c.instagram, 'Ask for at least one way to reach the visitor.');
 const result = z.object({ headline: z.string().trim().max(120).default('Homes that may fit'), body: z.string().trim().max(600).default(''), showListings: z.boolean().default(true), ctaLabel: z.string().trim().max(40).default(''), ctaUrl: z.string().trim().max(300).default('').refine((u) => !u || /^https?:\/\//i.test(u), 'Links must start with http:// or https://') });
-export const PLAN_LIMITS: Record<string, { label: string; quizzes: number }> = { starter: { label: 'Starter', quizzes: 1 }, growth: { label: 'Growth', quizzes: 5 }, pro: { label: 'Pro', quizzes: 25 } };
+export const PLAN_LIMITS: Record<string, { label: string; quizzes: number; guides: number }> = { starter: { label: 'Starter', quizzes: 1, guides: 1 }, growth: { label: 'Growth', quizzes: 5, guides: 5 }, pro: { label: 'Pro', quizzes: 25, guides: 25 } };
 const section = z.object({ heading: z.string().trim().min(1).max(120), body: z.string().trim().min(1).max(2500) });
 export const contentSchema = z.object({
   headline: z.string().trim().max(120).default(''), intro: z.string().trim().max(600).default(''), cta: z.string().trim().max(40).default(''),
   links: z.array(link).max(8).default([]), showListings: z.boolean().default(true), optIn: z.boolean().default(false),
   questions: z.array(question).max(12).default([]), sections: z.array(section).max(8).default([]),
-  capture: capture.default({}), result: result.default({}),
+  capture: capture.default({}), result: result.default({}), guide: z.lazy(() => guideSchema).default({}),
 }).superRefine((c, ctx) => {
   const ids = c.questions.map((q) => q.id);
   if (new Set(ids).size !== ids.length) ctx.addIssue({ code: 'custom', message: 'Two questions share the same id.' });
@@ -76,7 +77,8 @@ export async function quizUsage(db: Db) {
   const w = await one(db, 'select plan from workspaces limit 1');
   const used = ((await one(db, `select count(*)::int as n from pages where kind = 'quiz'`))?.n as number) ?? 0;
   const p = PLAN_LIMITS[w?.plan] ?? PLAN_LIMITS.starter;
-  return { plan: (w?.plan as string) ?? 'starter', planLabel: p.label, limit: p.quizzes, used };
+  const guides = ((await one(db, `select count(*)::int as n from pages where kind = 'guide'`))?.n as number) ?? 0;
+  return { plan: (w?.plan as string) ?? 'starter', planLabel: p.label, limit: p.quizzes, used, guides: { limit: p.guides, used: guides } };
 }
 export async function listPages(db: Db) {
   return many(db, `select p.id, p.slug, p.kind, p.title, p.published, p.views, p.listing_id as "listingId", l.title as "listingTitle", l.status as "listingStatus", p.updated_at as "updatedAt",
@@ -86,10 +88,13 @@ export async function listPages(db: Db) {
 export async function getPage(db: Db, pageId: string) {
   const p = await one(db, `select p.id, p.slug, p.kind, p.title, p.content, p.published, p.views, p.listing_id as "listingId", l.title as "listingTitle", l.status as "listingStatus" from pages p left join listings l on l.id = p.listing_id where p.id = $1`, [pageId]);
   if (!p) throw new HttpError(404, 'Page not found.');
+  if (p.kind === 'guide' && !p.content?.guide?.pages?.length) p.content = { ...p.content, guide: { ...(p.content?.guide ?? {}), pages: pagesFromSections(p.title, p.content?.intro ?? '', p.content?.sections ?? []) } };
   const w = await one(db, 'select brand from workspaces limit 1');
   const cover = await one(db, `select a.object_key from assets a join listings l on l.id = a.listing_id where a.kind = 'photo' and a.rights = 'agent_confirmed' and l.status = 'verified' order by l.updated_at desc, a.position limit 1`);
   const conn = await one(db, `select handle from connections where state = 'active' order by created_at limit 1`);
-  return { ...p, content: contentSchema.parse(p.content), cover: cover ? await storage.signedUrl(cover.object_key, 3600) : null, agent: (w?.brand?.displayName as string) ?? '', tagline: (w?.brand?.tagline as string) ?? '', handle: (conn?.handle as string) ?? null };
+  const content0 = contentSchema.parse(p.content);
+  const docs = p.kind === 'guide' ? await many(db, `select id, name, size from documents where subject_type = 'guide' and subject_id = $1 order by created_at`, [pageId]) : [];
+  return { ...p, content: content0, docs, live: p.kind === 'guide' ? liveState(content0.guide, p.title) : null, cover: cover ? await storage.signedUrl(cover.object_key, 3600) : null, agent: (w?.brand?.displayName as string) ?? '', tagline: (w?.brand?.tagline as string) ?? '', handle: (conn?.handle as string) ?? null };
 }
 
 export async function createPage(ws: string, userId: string, input: { kind: Kind; listingId?: string | null; topic?: string }) {
@@ -99,6 +104,10 @@ export async function createPage(ws: string, userId: string, input: { kind: Kind
     existing: input.kind === 'bio' ? await one(db, `select id from pages where kind = 'bio'`) : input.kind === 'listing' && input.listingId ? await one(db, `select id from pages where kind = 'listing' and listing_id = $1`, [input.listingId]) : null,
   }));
   if (existing) return { id: existing.id as string, created: false };
+  if (input.kind === 'guide') {
+    const u = await withWorkspace(ws, (db) => quizUsage(db));
+    if (u.guides.used >= u.guides.limit) throw new HttpError(402, `Your ${u.planLabel} plan includes ${u.guides.limit} ${u.guides.limit === 1 ? 'guide' : 'guides'}. Delete one, or move to a larger plan in Settings.`);
+  }
   if (input.kind === 'quiz') {
     const u = await withWorkspace(ws, (db) => quizUsage(db));
     if (u.used >= u.limit) throw new HttpError(402, `Your ${u.planLabel} plan includes ${u.limit} ${u.limit === 1 ? 'quiz' : 'quizzes'}. Delete one, or move to a larger plan in Settings.`);
@@ -111,6 +120,7 @@ export async function createPage(ws: string, userId: string, input: { kind: Kind
     if (g) { d.title = g.title; d.content = { ...d.content, headline: g.title, intro: g.intro, sections: g.sections }; }
     else d.title = d.content.headline = input.topic.trim().slice(0, 120);
   }
+  if (input.kind === 'guide') d.content = { ...d.content, guide: guideSchema.parse({ pages: pagesFromSections(d.title, d.content.intro, d.content.sections) }) };
   const slug = await freeSlug(input.kind === 'bio' ? agent || 'agent' : input.kind === 'listing' ? listing!.title : d.title);
   return withWorkspace(ws, async (db) => {
     const p = await one(db, `insert into pages(workspace_id, slug, kind, listing_id, title, content, created_by) values ($1,$2,$3,$4,$5,$6,$7) returning id`,
@@ -148,6 +158,9 @@ export async function updatePage(db: Db, ws: string, userId: string, pageId: str
   const published = input.published ?? cur.published;
   if (published && cur.kind === 'listing' && cur.listing_status !== 'verified') throw new HttpError(422, 'Confirm the listing facts before publishing its page.');
   const content = input.content !== undefined ? contentSchema.parse(input.content) : cur.content;
+  // The published snapshot of a guide is written only by publishing, never by an edit.
+  if (cur.kind === 'guide' && input.content !== undefined) { if (cur.content?.guide?.live) content.guide.live = cur.content.guide.live; else delete content.guide.live; }
+  if (published && !cur.published && cur.kind === 'guide' && !cur.content?.guide?.live) throw new HttpError(422, 'Use Publish guide so its pages are drawn first.');
   await db.query('update pages set title = $2, slug = $3, content = $4, published = $5, updated_at = now() where id = $1', [pageId, input.title?.trim().slice(0, 120) || cur.title, slug, JSON.stringify(content), published]);
   if (published !== cur.published) await audit(db, ws, { type: 'user', id: userId }, published ? 'page.published' : 'page.unpublished', pageId);
   await emit(db, ws, 'page.updated', { pageId });
@@ -189,6 +202,7 @@ async function assemble(db: Db, ws: string, p: any, countView: boolean) {
     const w = await one(db, 'select brand from workspaces limit 1');
     const listing = p.listing_id ? (await publicListings(db, 'l.id = $1', [p.listing_id]))[0] ?? null : null;
     if (p.kind === 'listing' && !listing) return null;
+    if (p.kind === 'guide' && !p.content?.guide?.pages?.length) p.content = { ...p.content, guide: { ...(p.content?.guide ?? {}), pages: pagesFromSections(p.title, p.content?.intro ?? '', p.content?.sections ?? []) } };
     const content = contentSchema.parse(p.content);
     const listings = (p.kind === 'bio' && content.showListings) || p.kind === 'quiz' ? await publicListings(db) : [];
     const others = p.kind === 'bio' ? await many(db, `select slug, title, kind from pages where published and kind in ('quiz','guide') order by created_at`) : [];
@@ -246,7 +260,7 @@ export async function submitPublicLead(slug: string, body: any) {
   if (handle && !/^[a-z0-9._]{1,30}$/.test(handle)) throw new HttpError(422, 'That does not look like an Instagram handle.');
   await withWorkspace(data.ws, (db) => createLead(db, data.ws, { name: body?.name ?? '', email: body?.email ?? '', phone: body?.phone ?? '', message: body?.message ?? '' },
     { source, pageId: data.page.id, listingId: data.page.listingId, answers, consent: true, handle: handle || undefined }));
-  if (data.page.kind === 'guide') return { ok: true, sections: data.content.sections };
+  if (data.page.kind === 'guide') return { ok: true, token: guideToken(data.page.id) };
   if (data.page.kind === 'quiz') return { ok: true, matches: data.content.result.showListings ? await quizMatches(data.ws, slug, picked) : [] };
   return { ok: true };
 }
@@ -278,8 +292,9 @@ const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '
 const price = (n: unknown) => (typeof n === 'number' ? `$${n.toLocaleString('en-US')}` : '');
 const summary = (f: Record<string, any>) => [price(f.price), f.beds && `${f.beds} bed`, f.baths && `${f.baths} bath`, f.sqft && `${Number(f.sqft).toLocaleString('en-US')} sq ft`].filter(Boolean).join(' · ');
 
-export function renderPublicPage(d: NonNullable<Awaited<ReturnType<typeof loadPublicPage>>>, origin: string, opts: { preview?: boolean; photo?: (assetId: string) => string } = {}): string {
+export function renderPublicPage(d: NonNullable<Awaited<ReturnType<typeof loadPublicPage>>>, origin: string, opts: { preview?: boolean; photo?: (assetId: string) => string; guideImg?: (index: number) => string } = {}): string {
   if (d.page.kind === 'quiz') return renderQuiz(d, opts);
+  if (d.page.kind === 'guide') return renderGuidePublic(d, { preview: opts.preview, img: opts.guideImg });
   const { page, content: c, brand, listing } = d;
   const color = /^#[0-9a-fA-F]{6}$/.test(brand.color ?? '') ? brand.color! : '#1f3a34';
   const agent = brand.displayName ?? '';
