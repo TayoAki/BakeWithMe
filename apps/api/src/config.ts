@@ -26,7 +26,7 @@ export const config = {
   openrouterKey: env('OPENROUTER_API_KEY'),
   firecrawlKey: env('FIRECRAWL_API_KEY'),
   fastModel: env('FAST_MODEL', 'google/gemini-2.5-flash-lite'),
-  escalationModel: env('ESCALATION_MODEL', 'google/gemini-2.5-flash'),
+  escalationModel: env('ESCALATION_MODEL', 'google/gemini-3.8-flash'),
   storageDriver: env('STORAGE_DRIVER', 'local') as 'local' | 's3',
   s3: { endpoint: env('S3_ENDPOINT'), bucket: env('S3_BUCKET'), key: env('S3_ACCESS_KEY_ID'), secret: env('S3_SECRET_ACCESS_KEY') },
   dataDir: resolve(ROOT, env('DATA_DIR', '.data')),

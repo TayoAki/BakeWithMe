@@ -1,10 +1,10 @@
 import type { Db } from '../db.js';
 
 /** Unit prices in USD. Bump PRICE_VERSION whenever a rate changes so old entries stay explainable. */
-export const PRICE_VERSION = '2026-12';
+export const PRICE_VERSION = '2026-12b';
 export const PRICES = {
   model_fast_in: 0.1 / 1e6, model_fast_out: 0.4 / 1e6,
-  model_escalation_in: 0.25 / 1e6, model_escalation_out: 1.5 / 1e6,
+  model_escalation_in: 0.75 / 1e6, model_escalation_out: 3.75 / 1e6,
   gateway_fee: 0.055,
   render: 0.025,
   source_fetch: 0.005,

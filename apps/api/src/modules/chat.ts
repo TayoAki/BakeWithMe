@@ -36,7 +36,10 @@ export function routeDeterministic(text: string): Intent | null {
   const rest = (re: RegExp) => text.replace(re, ' ').replace(/https?:\/\/\S+/, ' ').trim();
   if (url) return { intent: /\b(launch|handle|post|promote|market|campaign)\b/.test(t) ? 'launch' : 'import', query: '', url };
   if (/^\s*confirm cancel\b/.test(t)) return { intent: 'confirm_cancel', query: rest(/^\s*confirm cancel\b/i) };
-  if (/\b(rewrite|reword|shorten|shorter|longer|friendlier|punchier|change the caption|edit the caption|update the caption|tweak|add .+ to (the )?caption|mention)\b/.test(t) && /\b(caption|post|posts|carousel|first|second|third|it|them)\b/.test(t)) {
+  if (/\b(rewrite|reword|shorten|shorter|longer|friendlier|punchier|change the caption|edit the caption|update the caption|tweak|add .+ to (the )?(caption|carousel|(first |second |third )?post)|mention)\b/.test(t) && /\b(caption|post|posts|carousel|first|second|third|it|them)\b/.test(t)) {
+    return { intent: 'rewrite', query: '', slot: slotOf(t), instruction: text };
+  }
+  if (/\b(change|edit|update|make|fix|rewrite)\b.*\b(captions?|post\s*#?\s*[123]|(first|second|third) post|carousel)\b/.test(t) && !/\b(launch|schedule)\b/.test(t)) {
     return { intent: 'rewrite', query: '', slot: slotOf(t), instruction: text };
   }
   if (/\b(send|email|text|sms|dm|call|reply to|book|schedule a showing|sign|wire|pay)\b/.test(t) && !/\b(launch|post)\b/.test(t)) return { intent: 'unsupported', query: text };
@@ -242,11 +245,18 @@ async function act(ws: string, userId: string, threadId: string, intent: Intent,
         const f = await one(db, `select lr.facts from campaigns c join listing_revisions lr on lr.id = c.listing_revision_id where c.run_id = $1`, [r.id]);
         return { posts, facts: f.facts };
       });
+      // A caption can only say what the confirmed listing says. A different price has to be changed on the listing first.
+      const asked = [...(intent.instruction ?? '').matchAll(/\$\s?(\d[\d,]*(?:\.\d+)?)([kKmM]\b)?/g)].map((m) => Number(m[1].replace(/,/g, '')) * (m[2] ? (/k/i.test(m[2]) ? 1e3 : 1e6) : 1));
+      const wrong = asked.find((v) => ctxData.facts.price === undefined || Math.abs(v - ctxData.facts.price) > 0.5);
+      if (wrong !== undefined) {
+        const listed = ctxData.facts.price ? '$' + Number(ctxData.facts.price).toLocaleString('en-US') : 'no price';
+        return { reply: `The confirmed listing says ${listed}, so I can't put $${wrong.toLocaleString('en-US')} in a caption. If the price changed, update the listing facts first; scheduled posts are stopped automatically when you do.`, card: r.listing_id ? { type: 'listing', listingId: r.listing_id } : review, runId: r.id };
+      }
       const targets = ctxData.posts.filter((p) => (intent.slot ? p.slot === intent.slot : true) && !p.locked);
       if (!targets.length) return { reply: 'That post is already live, so I can\'t change it here. Edit it in Instagram.', card: review, runId: r.id };
       const out = await completeJson({
-        tier: 'fast',
-        system: 'You revise Instagram captions for a US real estate agent. Apply the requested change and nothing else. Use only facts in the data. Do not invent features, prices or neighborhood claims, and never describe the kind of person who should live there. No emoji. No more than 3 hashtags.',
+        tier: 'escalation',
+        system: 'You revise Instagram captions for a US real estate agent. Apply exactly the requested change and keep everything else as it was: do not add hashtags, names, numbers or sentences that were not already there unless the agent asks for them. If asked for shorter, the result must have fewer characters than the original. Use only facts in the data. Do not invent features, prices or neighborhood claims, and never describe the kind of person who should live there. No emoji.',
         task: 'Return {"posts":[{"slot":<number>,"caption":"..."}]} with one entry per caption given, revised as the agent asked.',
         data: { request: intent.instruction, facts: ctxData.facts, captions: targets.map((p) => ({ slot: p.slot, caption: p.caption })) },
         schema: z.object({ posts: z.array(z.object({ slot: z.number().int(), caption: z.string().min(10).max(2200) })) }),
@@ -260,6 +270,7 @@ async function act(ws: string, userId: string, threadId: string, intent: Intent,
         if (!next || next.trim() === p.caption.trim()) continue;
         const v = validateCaption(next, ctxData.facts);
         if (!v.ok) { refused.push(`Post ${p.slot}: ${v.warnings[0]}`); continue; }
+        if (/\b(short|shorter|shorten|trim|tighten|cut)\b/i.test(intent.instruction ?? '') && next.length >= p.caption.length) { refused.push(`Post ${p.slot}: the rewrite did not come out shorter`); continue; }
         await editPost(ws, userId, p.id, { caption: next }, p.version);
         changed.push(p.slot); reapprove ||= p.approved > 0;
       }
