@@ -8,6 +8,10 @@ let workspaceId: string | null = null;
 export const setWorkspaceId = (id: string | null) => { workspaceId = id; };
 export const getWorkspaceId = () => workspaceId;
 
+/** Set by the bug reporter so a report can include the last refusal the person saw. */
+let onApiError: ((e: ApiError, path: string) => void) | null = null;
+export const setApiErrorListener = (fn: typeof onApiError) => { onApiError = fn; };
+
 interface Options { method?: string; body?: unknown; form?: FormData; headers?: Record<string, string> }
 
 export async function api<T = unknown>(path: string, opts: Options = {}): Promise<T> {
@@ -27,7 +31,9 @@ export async function api<T = unknown>(path: string, opts: Options = {}): Promis
   try { data = text ? JSON.parse(text) : null; } catch { /* not JSON */ }
   if (!res.ok) {
     const { error, ...extra } = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>;
-    throw new ApiError(res.status, typeof error === 'string' ? error : `The request failed (${res.status}).`, extra);
+    const failure = new ApiError(res.status, typeof error === 'string' ? error : `The request failed (${res.status}).`, extra);
+    onApiError?.(failure, path);
+    throw failure;
   }
   return data as T;
 }

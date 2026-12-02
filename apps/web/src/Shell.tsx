@@ -5,6 +5,7 @@ import { useAnnounce, useLiveEvent, useMedia, useQuery, useSession } from './hoo
 import { ChatPane, ThreadList } from './Chat';
 import { Palette, type Command } from './Palette';
 import { Icon, Kbd, fmtInstant } from './ui';
+import { BugReport } from './BugReport';
 
 const isToday = (p: string) => p.startsWith('/today') || p.startsWith('/runs');
 const NAV: { to: string; label: string; mobileLabel?: string; icon: string; mobileIcon?: string; match: (p: string) => boolean }[] = [
@@ -57,6 +58,7 @@ export function Shell() {
 
   // ---------- notifications ----------
   const [open, setOpen] = useState(false);
+  const [bug, setBug] = useState(false);
   const bellRef = useRef<HTMLButtonElement>(null);
   const mobileBellRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -149,6 +151,7 @@ export function Shell() {
       { id: 'add-listing', group: 'Actions', label: 'Add listing', sub: 'Paste a link or enter facts', icon: 'plus', detail: 'Opens the add listing form on the Listings page.', run: () => navigate('/listings?add=1') },
       { id: 'connect', group: 'Actions', label: 'Connect Instagram', sub: 'Account and publishing access', icon: 'external', detail: 'Opens the Instagram section of Settings, where the account is connected and checked.', run: () => navigate('/settings#instagram') },
       { id: 'pause', group: 'Actions', label: 'Pause or resume publishing', sub: 'Hold every scheduled post', icon: 'alert', detail: 'Opens the Publishing section of Settings. Pausing holds scheduled posts until you resume.', run: () => navigate('/settings#publishing') },
+      { id: 'bug', group: 'Actions', label: 'Report a problem', sub: 'Tell the RealtorOS team what went wrong', icon: 'alert', detail: 'Sends a short report with the page you are on.', run: () => setBug(true) },
       { id: 'notifications', group: 'Actions', label: 'Open notifications', sub: unread ? `${unread} unread` : 'Nothing unread', icon: 'bell', detail: 'Shows what Shebly has flagged for you.', run: () => setOpen(true) },
       ...ls.map((l): Command => ({ id: `l-${l.id}`, group: 'Listings', label: l.title, sub: l.status === 'verified' ? 'Confirmed' : 'Waiting to confirm', icon: 'listings', detail: 'Open this listing to see its facts and photos, or to launch it.', stats: [['Photos', String(l.photos)], ['Status', l.status === 'verified' ? 'Confirmed' : 'Not confirmed']], run: () => navigate(`/listings/${l.id}`) })),
       ...rs.map((r): Command => ({ id: `r-${r.id}`, group: 'Runs', label: r.listing_title ?? 'Run', sub: r.next_action ?? words(r.status), icon: 'review', detail: 'Open this run to see its posts, schedule, live links and timeline.', stats: [['Status', words(r.status)], ['Published', `${r.published} of 3`]], run: () => navigate(`/runs/${r.id}`) })),
@@ -179,11 +182,14 @@ export function Shell() {
           })}
         </ul>
         <button type="button" className="rail-link rail-extra" aria-label="Open command palette" title="Command palette (Ctrl or Cmd + K)" onClick={() => setPalette(true)}><Icon name="search" size={22} /></button>
+        <button type="button" className="rail-link rail-extra" aria-label="Report a problem" title="Report a problem" onClick={() => setBug(true)}><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 20.500V4.500M5 5.500c4-2.500 7 2.500 12.500 0v8.500c-5.500 2.500-8.500-2.500-12.500 0" /></svg></button>
         <button type="button" ref={bellRef} className={`rail-link rail-extra ${open ? 'is-active' : ''}`} aria-label={bellLabel} aria-expanded={open} title="Notifications" onClick={() => setOpen((o) => !o)}>
           <Icon name="bell" size={22} />{unread > 0 && <span className="badge" aria-hidden="true">{unread > 9 ? '9+' : unread}</span>}
         </button>
         <NavLink to="/settings#account" className="avatar rail-extra" aria-label={`Account: ${me.user.name}`} title={me.user.name}>{initials}</NavLink>
       </nav>
+
+      {bug && <BugReport onClose={() => setBug(false)} />}
 
       <header className="topbar">
         {back && !onChat
@@ -191,6 +197,7 @@ export function Shell() {
           : <span className="topbar-name">{workspace.name}</span>}
         <div className="row">
           <button type="button" className="icon-btn" aria-label="Open command palette" onClick={() => setPalette(true)}><Icon name="search" /></button>
+          <button type="button" className="icon-btn" aria-label="Report a problem" onClick={() => setBug(true)}><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 20.500V4.500M5 5.500c4-2.500 7 2.500 12.500 0v8.500c-5.500 2.500-8.500-2.500-12.500 0" /></svg></button>
           <button type="button" ref={mobileBellRef} className="icon-btn" aria-label={bellLabel} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
             <Icon name="bell" />{unread > 0 && <span className="badge" aria-hidden="true">{unread > 9 ? '9+' : unread}</span>}
           </button>

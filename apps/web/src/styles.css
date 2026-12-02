@@ -1608,3 +1608,11 @@ table.rows tbody tr.is-bar th:first-child { border-left: 4px solid #b9661c; bord
 .rc-main .pstats strong { font-size: inherit; }
 .widgets.widgets-one { grid-template-columns: minmax(0, 1fr); }
 .widgets.widgets-one > .widget:first-child { align-content: start; }
+
+/* ---------- report a problem ---------- */
+.bug-dialog { width: min(520px, calc(100vw - 32px)); padding: 0; border: 1px solid var(--line); border-radius: 20px; background: var(--surface); color: var(--text); box-shadow: 0 24px 70px rgba(0, 0, 0, 0.28); }
+.bug-dialog::backdrop { background: rgba(20, 20, 20, 0.45); }
+.bug-body { display: grid; gap: 14px; padding: 24px; }
+.bug-body h2, .bug-body p { margin: 0; }
+.bug-body form { display: grid; gap: 14px; }
+.bug-body input[type="file"] { max-width: 100%; font-size: 14px; }

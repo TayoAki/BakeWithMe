@@ -5,6 +5,7 @@ import fastifyStatic from '@fastify/static';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import pg from 'pg';
+import sharp from 'sharp';
 import { z } from 'zod';
 import { config, ROOT } from './config.js';
 import { appPool, audit, emit, many, one, ownerPool, withWorkspace, type Db } from './db.js';
@@ -365,6 +366,35 @@ export async function buildServer() {
     return addReel(req.ws, req.userId, id(req), file, rights);
   });
   app.delete('/api/posts/:id', W, (req) => removeReel(req.ws, req.userId, id(req)));
+  // ---------- bug reports ----------
+  const reportLimit = new Map<string, number[]>();
+  app.post('/api/bug-reports', W, async (req) => {
+    let payload: any = null, shot: Buffer | null = null;
+    for await (const part of req.parts({ limits: { fileSize: 6 * 1024 * 1024 } })) {
+      if (part.type === 'file') shot = await part.toBuffer();
+      else if (part.fieldname === 'payload') { try { payload = JSON.parse(String(part.value)); } catch { /* handled below */ } }
+    }
+    const b = z.object({ message: z.string().trim().min(5, 'Describe what happened in a sentence or two.').max(4000), page: z.string().max(300).optional(),
+      context: z.object({ viewport: z.string().max(40), userAgent: z.string().max(400), lastError: z.string().max(600), build: z.string().max(80), timezone: z.string().max(80) }).partial().default({}) }).parse(payload ?? {});
+    const recent = (reportLimit.get(req.userId) ?? []).filter((t) => Date.now() - t < 3600_000);
+    if (recent.length >= 10) throw new HttpError(429, 'You have sent several reports in the last hour. Try again a little later.');
+    reportLimit.set(req.userId, [...recent, Date.now()]);
+    let key: string | null = null;
+    if (shot) {
+      // Re-encoding proves it is an image and drops anything hidden in the file.
+      const jpg = await sharp(shot).rotate().resize(1800, 1800, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 80 }).toBuffer().catch(() => null);
+      if (!jpg) throw new HttpError(422, 'The screenshot could not be read. Attach a PNG or JPEG image.');
+      key = `ws/${req.ws}/bug-reports/${randomToken().slice(0, 24)}.jpg`;
+      await storage.put(key, jpg, 'image/jpeg');
+    }
+    const r = await tx(req, async (db) => {
+      const row = await one(db, 'insert into bug_reports(workspace_id, user_id, message, page, context, screenshot_key) values ($1,$2,$3,$4,$5,$6) returning id, created_at', [req.ws, req.userId, b.message, b.page ?? null, b.context, key]);
+      await audit(db, req.ws, { type: 'user', id: req.userId }, 'bug.reported', row.id);
+      return row;
+    });
+    await alert('bug_report', { workspaceId: req.ws, reportId: r.id, page: b.page ?? null, message: b.message.slice(0, 300), screenshot: Boolean(key) });
+    return { id: r.id, reference: String(r.id).slice(0, 8).toUpperCase() };
+  });
   // ---------- engagement ----------
   app.get('/api/content/published', W, (req) => tx(req, async (db) => publishedContent(db, (await one(db, 'select timezone from workspaces where id = $1', [req.ws])).timezone)));
   app.post('/api/stats/refresh', W, (req) => refreshWorkspaceStats(req.ws, true));

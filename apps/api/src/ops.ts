@@ -3,6 +3,7 @@
 //   npm run ops -- trace <runId>                 steps, deliveries and recent events for one run
 //   npm run ops -- kill-switch <workspaceId> on|off
 //   npm run ops -- reconcile <deliveryId>
+//   npm run ops -- bugs [--all] | bugs show <id> | bugs seen|fixed|closed <id> [note]
 //   npm run ops -- privacy list | export <requestId> | delete <requestId> --confirm
 //   npm run ops -- migrate import <snapshot.json> <workspaceId> | cutover <batchId> | rollback <batchId>
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -20,7 +21,7 @@ const need = (v: string | undefined, what: string) => { if (!v) { console.error(
 export const TENANT_TABLES = ['members', 'workflow_policies', 'connections', 'threads', 'messages', 'listings', 'listing_revisions', 'assets', 'workflow_runs', 'step_runs',
   'campaigns', 'post_versions', 'approvals', 'deliveries', 'notifications', 'usage_entries', 'privacy_requests', 'migration_batches', 'audit_events',
   'content_presets', 'inbox_items', 'pages', 'leads', 'recurring_plans', 'listing_changes', 'reports',
-  'auto_templates', 'sequences', 'contacts', 'touches', 'showings', 'transactions', 'transaction_tasks', 'documents', 'seller_packs', 'mailboxes'];
+  'bug_reports', 'auto_templates', 'sequences', 'contacts', 'touches', 'showings', 'transactions', 'transaction_tasks', 'documents', 'seller_packs', 'mailboxes'];
 
 export async function exportWorkspace(workspaceId: string, requestId: string) {
   const dir = resolve(config.dataDir, 'exports', requestId);
@@ -106,6 +107,24 @@ async function main() {
       }
       break;
     }
+    case 'bugs': {
+      const find = async (ref: string) => (await one(ownerPool, `select b.*, u.email, u.name, w.name as workspace from bug_reports b left join users u on u.id = b.user_id join workspaces w on w.id = b.workspace_id where b.id::text like $1 || '%'`, [ref.toLowerCase()])) ?? (() => { throw new Error('No report with that id.'); })();
+      if (args[0] === 'show') {
+        const b = await find(need(args[1], 'report id'));
+        console.log({ id: b.id, status: b.status, at: b.created_at, workspace: b.workspace, workspaceId: b.workspace_id, from: `${b.name} <${b.email}>`, page: b.page, message: b.message, context: b.context, note: b.operator_note,
+          screenshot: b.screenshot_key ? await storage.signedUrl(b.screenshot_key, 3600) : null });
+      } else if (['seen', 'fixed', 'closed'].includes(args[0] ?? '')) {
+        const b = await find(need(args[1], 'report id'));
+        await ownerPool.query('update bug_reports set status = $2, operator_note = coalesce($3, operator_note) where id = $1', [b.id, args[0], args.slice(2).join(' ') || null]);
+        await audit(ownerPool, b.workspace_id, { type: 'operator', id: operator }, `bug.${args[0]}`, b.id);
+        console.log(`Report ${String(b.id).slice(0, 8)} marked ${args[0]}.`);
+      } else {
+        const rows = await many(ownerPool, `select b.id, b.status, b.created_at, b.page, b.message, w.name as workspace, u.email, b.screenshot_key is not null as shot from bug_reports b join workspaces w on w.id = b.workspace_id left join users u on u.id = b.user_id
+          where ${args.includes('--all') ? 'true' : `b.status in ('new','seen')`} order by b.created_at desc limit 100`);
+        console.table(rows.map((r) => ({ id: String(r.id).slice(0, 8), status: r.status, at: new Date(r.created_at).toISOString().slice(0, 16), workspace: r.workspace, from: r.email, page: r.page, shot: r.shot, message: String(r.message).replace(/\s+/g, ' ').slice(0, 70) })));
+      }
+      break;
+    }
     case 'migrate': {
       if (args[0] === 'import') console.log(await importSnapshot(JSON.parse(await readFile(need(args[1], 'snapshot file'), 'utf8')), need(args[2], 'workspace id'), operator));
       else if (args[0] === 'cutover') console.log(await cutover(need(args[1], 'batch id'), operator));
@@ -114,7 +133,7 @@ async function main() {
       break;
     }
     default:
-      console.log('Commands: runs [--attention] | trace <runId> | kill-switch <ws> on|off | reconcile <deliveryId> | privacy list|export|delete <requestId> | migrate import|cutover|rollback');
+      console.log('Commands: bugs [--all]|show|seen|fixed|closed <id> | runs [--attention] | trace <runId> | kill-switch <ws> on|off | reconcile <deliveryId> | privacy list|export|delete <requestId> | migrate import|cutover|rollback');
   }
 }
 if (process.argv[1]?.endsWith('ops.ts')) main().then(closePools, async (e) => { console.error(e.message ?? e); await closePools(); process.exit(1); });
