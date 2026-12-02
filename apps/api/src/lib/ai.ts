@@ -16,7 +16,9 @@ export async function completeJson<T>(opts: { tier: 'fast' | 'escalation'; syste
   const model = opts.tier === 'fast' ? config.fastModel : config.escalationModel;
   const body = {
     model,
-    max_tokens: opts.maxTokens ?? 1200,
+    // The stronger model spends part of this budget thinking before it writes, so it gets generous headroom.
+    max_tokens: opts.tier === 'escalation' ? Math.max(opts.maxTokens ?? 0, 4000) : opts.maxTokens ?? 1200,
+    ...(opts.tier === 'escalation' ? { reasoning: { effort: 'low' } } : {}),
     temperature: 0.4,
     response_format: { type: 'json_object' },
     messages: [
@@ -31,14 +33,15 @@ export async function completeJson<T>(opts: { tier: 'fast' | 'escalation'; syste
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(30000),
     });
-    if (!res.ok) return null;
+    if (!res.ok) { console.warn(JSON.stringify({ level: 'warn', kind: 'model_http_error', model, status: res.status })); return null; }
     const json: any = await res.json();
     const text: string = json.choices?.[0]?.message?.content ?? '';
     const parsed = opts.schema.safeParse(JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/g, '')));
-    if (!parsed.success) return null;
+    if (!parsed.success) { console.warn(JSON.stringify({ level: 'warn', kind: 'model_output_rejected', model, issues: parsed.error.issues.slice(0, 3).map((i) => `${i.path.join('.')}: ${i.message}`), sample: text.slice(0, 300) })); return null; }
     const inTokens = json.usage?.prompt_tokens ?? 0, outTokens = json.usage?.completion_tokens ?? 0;
     return { data: parsed.data, tier: opts.tier, inTokens, outTokens, costUsd: modelCost(opts.tier, inTokens, outTokens) };
-  } catch {
+  } catch (e: any) {
+    console.warn(JSON.stringify({ level: 'warn', kind: 'model_call_failed', model, error: String(e?.message ?? e).slice(0, 200) }));
     return null;
   }
 }

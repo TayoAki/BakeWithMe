@@ -36,20 +36,36 @@ function RunCard({ runId }: { runId: string }) {
 }
 
 function MessageCard({ card }: { card: Card }) {
-  const { listings, send, busy } = useContext(Ctx);
+  const { listings, runs, send, busy } = useContext(Ctx);
   switch (card.type) {
     case 'run': return <RunCard runId={card.runId} />;
     case 'runs': return <div className="stack-s">{card.runIds.map((id) => <RunCard key={id} runId={id} />)}</div>;
     case 'listing': {
       const l = listings?.find((x) => x.id === card.listingId);
+      const run = runs?.find((r) => r.listing_id === card.listingId && !['completed', 'cancelled'].includes(r.status));
+      const f = l?.facts ?? {};
+      const line = [f.price && `$${Math.round(f.price).toLocaleString('en-US')}`, f.beds && `${f.beds} bed`, f.baths && `${f.baths} bath`, f.sqft && `${f.sqft.toLocaleString('en-US')} sq ft`].filter(Boolean).join(' · ');
+      const place = [f.city, f.state].filter(Boolean).join(', ');
+      const extra = (card.suggest ?? []).filter((o) => !/^launch\b/i.test(o.message) || !run);
       return (
-        <div className="chat-card">
-          <div className="chat-card-head">
-            <IconTile name="listings" />
-            <div className="chat-card-title"><p className="chat-card-name">{l?.title ?? 'Listing'}</p><p className="muted small">Listing</p></div>
-            {l && <Chip status={l.status} />}
+        <div className="chat-card chat-listing">
+          {l?.cover && <Link to={`/listings/${card.listingId}`} className="chat-listing-cover" aria-label={`Open ${l.title}`}><img src={l.cover} alt="" loading="lazy" /><span className="chat-listing-count">{l.photos} {l.photos === 1 ? 'photo' : 'photos'}</span></Link>}
+          <div className="chat-listing-body">
+            <div className="chat-card-head">
+              <div className="chat-card-title"><p className="chat-card-name">{l?.title ?? 'Listing'}</p><p className="muted small">{place || 'Listing'}</p></div>
+              {l && <Chip status={l.status} />}
+            </div>
+            {line && <p className="chat-listing-facts">{line}</p>}
+            <div className="row wrap">
+              {l?.status !== 'verified'
+                ? <Link className="btn btn-primary btn-small" to={`/listings/${card.listingId}`}>Check and confirm</Link>
+                : run
+                  ? <Link className="btn btn-primary btn-small" to={`/runs/${run.id}`}>Open its launch</Link>
+                  : <button type="button" className="btn btn-primary btn-small" disabled={busy} onClick={() => send(`Launch ${l.title}`)}>Draft the posts</button>}
+              {l?.status === 'verified' && <Link className="btn btn-small" to={`/listings/${card.listingId}`}>Open listing</Link>}
+              {extra.slice(0, 2).map((o) => <button key={o.message} type="button" className="btn btn-small" disabled={busy} onClick={() => send(o.message)}>{o.label}</button>)}
+            </div>
           </div>
-          <div className="row"><Link className="btn btn-primary btn-small" to={`/listings/${card.listingId}`}>{l?.status === 'verified' ? 'Open listing' : 'Verify listing'}</Link></div>
         </div>
       );
     }

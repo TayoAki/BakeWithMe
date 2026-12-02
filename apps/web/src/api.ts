@@ -92,7 +92,7 @@ export interface Connection {
 export interface Thread { id: string; title: string; updated_at: string }
 export type Card =
   | { type: 'run'; runId: string; action?: 'verify' | 'review'; listingId?: string }
-  | { type: 'listing'; listingId: string }
+  | { type: 'listing'; listingId: string; suggest?: { label: string; message: string }[] }
   | { type: 'choices'; options: { label: string; message: string }[] }
   | { type: 'runs'; runIds: string[] }
   | { type: 'link'; to: string; label: string; auto?: boolean }
