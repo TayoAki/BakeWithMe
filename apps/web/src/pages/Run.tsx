@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { api, type Post, type RunDetail, type RunSummary } from '../api';
 import { useAction, useAnnounce, useQuery, useSession } from '../hooks';
 import { Chip, ErrorNote, Field, Icon, IconTile, PageState, fmtInstant, fmtLocal, statusLabel, zoneLabel } from '../ui';
+import { Lightbox } from '../Lightbox';
 
 export const RUN_EVENTS = ['run.updated', 'step.updated', 'delivery.updated', 'post.updated', 'campaign.drafted', 'listing.updated'] as const;
 
@@ -35,6 +36,7 @@ function PostCard({ post, runId, zone, onChanged, focusRepair }: { post: Post; r
   const announce = useAnnounce();
   const [link, setLink] = useState('');
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const [viewer, setViewer] = useState<number | null>(null);
   const cardRef = useRef<HTMLElement>(null);
   useEffect(() => { if (focusRepair) cardRef.current?.scrollIntoView({ block: 'nearest' }); }, [focusRepair]);
   const call = (key: string, path: string, body: unknown, done: string) => act.run(key, async () => {
@@ -45,9 +47,23 @@ function PostCard({ post, runId, zone, onChanged, focusRepair }: { post: Post; r
   const status = d?.status ?? 'not_drafted';
   return (
     <article className={`post-card ${d?.status === 'needs_attention' ? 'is-attention' : ''}`} ref={cardRef} aria-label={`Post ${post.slot}`}>
-      <div className="post-thumb">
-        {post.images[0] ? <img src={post.images[0]} alt={post.altText} loading="lazy" /> : <div className="thumb-placeholder">Rendering image</div>}
-        {post.kind === 'carousel' && post.images.length > 1 && <span className="thumb-count">{post.images.length} images</span>}
+      <div className="post-media">
+        {post.images[0] ? (
+          <button type="button" className="post-thumb" onClick={() => setViewer(0)} aria-label={post.images.length > 1 ? `Open post ${post.slot}, image 1 of ${post.images.length}` : `Open the image for post ${post.slot}`}>
+            <img src={post.images[0]} alt={post.altText} loading="lazy" />
+            {post.kind === 'carousel' && post.images.length > 1 && <span className="thumb-count">{post.images.length} images</span>}
+          </button>
+        ) : <div className="post-thumb"><div className="thumb-placeholder">Rendering image</div></div>}
+        {post.images.length > 1 && (
+          <ul className="post-slides" aria-label={`Slides in post ${post.slot}`}>
+            {post.images.map((src, i) => (
+              <li key={src}><button type="button" onClick={() => setViewer(i)} aria-label={`Open image ${i + 1} of ${post.images.length}`}><img src={src} alt="" loading="lazy" /></button></li>
+            ))}
+          </ul>
+        )}
+        {viewer !== null && post.images.length > 0 && (
+          <Lightbox label={`Post ${post.slot} images`} items={post.images.map((src) => ({ src, alt: post.altText }))} index={viewer} onIndex={setViewer} onClose={() => setViewer(null)} />
+        )}
       </div>
       <div className="post-body">
         <div className="post-head">

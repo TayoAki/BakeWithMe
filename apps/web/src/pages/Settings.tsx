@@ -1,8 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { api, type Connection, type PrivacyRequest, type Usage, type WorkspaceSettings } from '../api';
+import { api, type ActivityRow, type Connection, type PrivacyRequest, type Usage, type WorkspaceSettings } from '../api';
 import { useAction, useAnnounce, useQuery, useSession } from '../hooks';
-import { Chip, ErrorNote, Field, Loading, PageHeader, PageState, ZoneSelect, fmtInstant, hourLabel, usd } from '../ui';
+import { Chip, ErrorNote, Field, Loading, PageHeader, PageState, ZoneSelect, fmtInstant, hourLabel, usd, zoneLabel } from '../ui';
 import { DEFAULT_COLOR } from './Welcome';
 
 const HOURS = Array.from({ length: 24 }, (_, h) => h);
@@ -251,6 +251,66 @@ function PrivacyCard() {
   );
 }
 
+const ACTIONS: Record<string, string> = {
+  'campaign.approved': 'approved the posts and scheduled them',
+  'connection.connected': 'connected an Instagram account',
+  'connection.revoked': 'disconnected an Instagram account',
+  'delivery.cancelled': 'cancelled a scheduled post',
+  'delivery.confirmed': 'published a post to Instagram',
+  'delivery.marked_published': 'marked a post as published',
+  'delivery.reconcile_requested': 'asked for a check on whether a post was published',
+  'delivery.retried': 'retried publishing a post',
+  'kill_switch.on': 'stopped all publishing for this workspace',
+  'kill_switch.off': 'allowed publishing again for this workspace',
+  'listing.created': 'added a listing',
+  'listing.imported': 'imported a listing from a link',
+  'listing.facts_changed': 'changed the facts of a listing',
+  'listing.verified': 'confirmed a listing and its photo rights',
+  'migration.imported': 'imported existing data into the workspace',
+  'migration.cutover': 'switched the workspace over to the imported data',
+  'migration.rolled_back': 'rolled back a data import',
+  'photo.removed': 'removed a listing photo',
+  'policy.updated': 'changed the publishing settings',
+  'post.edited': 'edited a post',
+  'privacy.export_requested': 'requested an export of the workspace data',
+  'privacy.delete_requested': 'requested deletion of the workspace',
+  'privacy.export_completed': 'completed the data export',
+  'privacy.delete_completed': 'completed the deletion request',
+  'run.created': 'started an Instagram launch',
+  'run.paused': 'paused a run',
+  'run.resumed': 'resumed a run',
+  'run.retried': 'retried a failed step in a run',
+  'run.cancelled': 'cancelled a run',
+  'workspace.updated': 'updated the workspace settings',
+};
+/** "delivery.window_missed" becomes "did: delivery, window missed". */
+const actionText = (code: string) => ACTIONS[code] ?? `did: ${code.replace(/\./g, ', ').replace(/_/g, ' ')}`;
+const actorName = (a: ActivityRow) => (a.actor_type === 'system' ? 'Shebly' : a.actor_type === 'operator' ? 'RealtorOS team' : a.actor_name ?? 'A workspace member');
+
+function ActivityCard() {
+  const { workspace } = useSession();
+  const q = useQuery<ActivityRow[]>('/api/activity', ['run.updated', 'delivery.updated', 'listing.updated', 'post.updated']);
+  return (
+    <section className="card" aria-labelledby="av-title">
+      <h2 id="av-title">Activity</h2>
+      <p className="muted">The record of what was done in this workspace and who did it. It cannot be edited. Newest first, times in {zoneLabel(workspace.timezone)}.</p>
+      <PageState q={q}>{(rows) => rows.length === 0 ? <p className="muted">Nothing has been recorded yet.</p> : (
+        <>
+          <ol className="timeline activity">
+            {rows.map((a) => (
+              <li key={a.id} className={a.action === 'kill_switch.on' ? 'tl-red' : a.action === 'delivery.confirmed' ? 'tl-green' : ''}>
+                <time dateTime={a.created_at}>{fmtInstant(a.created_at, workspace.timezone)}</time>
+                <div><span className="tl-title"><strong>{actorName(a)}</strong> {actionText(a.action)}</span></div>
+              </li>
+            ))}
+          </ol>
+          {rows.length >= 100 && <p className="hint">Showing the latest 100 entries.</p>}
+        </>
+      )}</PageState>
+    </section>
+  );
+}
+
 function AccountCard() {
   const { me, reload } = useSession();
   const navigate = useNavigate();
@@ -268,7 +328,7 @@ function AccountCard() {
 
 const SECTIONS = [
   { id: 'workspace', label: 'Workspace' }, { id: 'instagram', label: 'Instagram' }, { id: 'publishing', label: 'Publishing' },
-  { id: 'notifications', label: 'Notifications' }, { id: 'usage', label: 'Usage' }, { id: 'privacy', label: 'Privacy' }, { id: 'account', label: 'Account' },
+  { id: 'notifications', label: 'Notifications' }, { id: 'usage', label: 'Usage' }, { id: 'privacy', label: 'Privacy' }, { id: 'activity', label: 'Activity' }, { id: 'account', label: 'Account' },
 ];
 
 export function SettingsPage() {
@@ -290,6 +350,7 @@ export function SettingsPage() {
           {section === 'notifications' && <NotificationsCard s={s} reload={q.reload} />}
           {section === 'usage' && <UsageCard />}
           {section === 'privacy' && <PrivacyCard />}
+          {section === 'activity' && <ActivityCard />}
           {section === 'account' && <AccountCard />}
         </div>
       )}</PageState>
