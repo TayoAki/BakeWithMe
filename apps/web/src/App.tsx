@@ -13,7 +13,8 @@ import { Navigate, Route, Routes, useParams } from 'react-router-dom';
 import { api, ApiError, errorText, setWorkspaceId, type Me } from './api';
 import { Announcer, EventStream, SessionContext } from './hooks';
 import { Shell } from './Shell';
-import { Login, Signup } from './pages/Auth';
+import { Login, ResetPassword, Signup } from './pages/Auth';
+import { AdminApp } from './admin/AdminApp';
 import { Landing } from './Landing';
 import { Welcome } from './pages/Welcome';
 import { ListingsPage } from './pages/Listings';
@@ -85,6 +86,7 @@ export function App() {
         <Routes>
           <Route path="/login" element={<Login onDone={reload} />} />
           <Route path="/signup" element={<Signup onDone={reload} />} />
+          <Route path="/reset" element={<ResetPassword />} />
           <Route path="/" element={pendingInvite() ? <Navigate to="/login" replace /> : <Landing />} />
           <Route path="*" element={<Navigate to="/login" replace />} />
         </Routes>
@@ -95,6 +97,8 @@ export function App() {
     return (
       <Announcer>
         <Routes>
+          {me.admin && <Route path="/admin" element={<AdminApp />} />}
+          <Route path="/reset" element={<ResetPassword />} />
           <Route path="/welcome" element={<Welcome me={me} onDone={reload} />} />
           <Route path="*" element={<Navigate to="/welcome" replace />} />
         </Routes>
@@ -107,6 +111,8 @@ export function App() {
         <EventStream workspaceId={workspace.id} />
         {inviteNote && <p className="note note-red invite-note" role="alert"><span>{inviteNote}</span><button type="button" className="btn btn-small" onClick={() => setInviteNote(null)}>Dismiss</button></p>}
         <Routes>
+          {me.admin && <Route path="/admin" element={<AdminApp />} />}
+          <Route path="/reset" element={<ResetPassword />} />
           <Route element={<Shell />}>
             <Route index element={<DailyPlanPage />} />
             <Route path="today" element={<DailyPlanPage />} />

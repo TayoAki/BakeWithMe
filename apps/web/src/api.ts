@@ -43,7 +43,7 @@ export const isStale = (e: unknown) => e instanceof ApiError && e.status === 409
 
 // ---------- shapes ----------
 export interface Workspace { id: string; name: string; timezone: string; role: string }
-export interface Me { user: { id: string; email: string; name: string }; workspaces: Workspace[]; providerMode: string }
+export interface Me { user: { id: string; email: string; name: string }; workspaces: Workspace[]; providerMode: string; admin?: boolean }
 
 export type RunStatus = 'needs_input' | 'running' | 'needs_review' | 'scheduled' | 'needs_attention' | 'completed' | 'cancelled';
 export type DeliveryStatus = 'scheduled' | 'publishing' | 'unknown' | 'confirmed' | 'needs_attention' | 'cancelled';

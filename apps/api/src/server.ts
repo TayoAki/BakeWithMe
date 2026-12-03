@@ -18,6 +18,7 @@ import { approveBatch, cancelDelivery, markPublished, releaseHeld, retryDelivery
 import { addOwnMedia, addReel, assetUrl, editPost, removeReel, saveDesign } from './modules/campaign.js';
 import { publishedContent, refreshWorkspaceStats } from './modules/stats.js';
 import { createFromTemplate } from './modules/templates.js';
+import { admitSignup, createInvite, createResetLink, isAdmin, listBugs, listInvites, listUsers, listWorkspaces, overview, recentAdminEvents, returnInvite, setBug, setInviteDisabled, setSignupMode, setUserDisabled, setWorkspaceSuspended, signupMode, usePasswordReset, workspaceDetail } from './admin/admin.js';
 import { deleteDesign, designFile, fullCatalogue, getDesign, listDesigns, makeDesign, saveDesignDoc } from './modules/studio.js';
 import { buildDesign } from './modules/design.js';
 import { activePreset, deletePreset, listPresets, presetFromReference, savePreset, setActivePreset } from './modules/presets.js';
@@ -68,9 +69,11 @@ export async function buildServer() {
   };
   const authedSession = async (req: FastifyRequest) => {
     const token = req.cookies.sid;
-    const s = token && (await one(appPool, 'select user_id from sessions where token_hash = $1 and expires_at > now()', [sha256(token)]));
+    const s = token && (await one(appPool, 'select s.user_id, u.last_seen_at from sessions s join users u on u.id = s.user_id where s.token_hash = $1 and s.expires_at > now() and u.disabled_at is null', [sha256(token)]));
     if (!s) throw new HttpError(401, 'Sign in to continue.');
     req.userId = s.user_id;
+    // When someone was last here, to the nearest few minutes, so the people running the product can see who is active.
+    if (!s.last_seen_at || Date.now() - new Date(s.last_seen_at).getTime() > 5 * 60_000) void appPool.query('update users set last_seen_at = now() where id = $1', [s.user_id]).catch(() => {});
   };
   // Shebly acts through this same API as the person it is helping. Its requests are made inside this process and
   // carry a key that exists only in this process's memory, so nothing outside can claim to be the assistant.
@@ -87,6 +90,7 @@ export async function buildServer() {
     if (!ws || !/^[0-9a-f-]{36}$/.test(ws)) throw new HttpError(400, 'Choose a workspace.');
     const role = (await one(appPool, 'select is_member($1,$2) as role', [req.userId, ws]))?.role;
     if (!role) throw new HttpError(404, 'Workspace not found.');
+    if ((await one(ownerPool, 'select suspended_at from workspaces where id = $1', [ws]))?.suspended_at) throw new HttpError(403, 'This workspace has been suspended. Contact support to restore it.');
     req.ws = ws; req.role = role;
   };
   const W = { preHandler: inWorkspace };
@@ -94,17 +98,31 @@ export async function buildServer() {
   const id = (req: FastifyRequest, k = 'id') => z.string().uuid().parse((req.params as any)[k]);
 
   app.post('/api/auth/signup', async (req, reply) => {
-    const b = z.object({ email: z.string().email().max(200), password: z.string().min(8).max(200), name: z.string().min(1).max(100) }).parse(req.body);
+    const b = z.object({ email: z.string().email().max(200), password: z.string().min(8).max(200), name: z.string().min(1).max(100), inviteCode: z.string().max(60).optional() }).parse(req.body);
     const exists = await one(appPool, 'select 1 from users where email = lower($1)', [b.email]);
     if (exists) throw new HttpError(409, 'An account with this email already exists. Sign in instead.');
-    const u = await one(appPool, 'insert into users(email, name, password_hash) values (lower($1),$2,$3) returning id', [b.email, b.name, hashPassword(b.password)]);
+    const code = await admitSignup(b.inviteCode);
+    let u;
+    try { u = await one(appPool, 'insert into users(email, name, password_hash, invite_code) values (lower($1),$2,$3,$4) returning id', [b.email, b.name, hashPassword(b.password), code]); }
+    catch (e) { await returnInvite(code); throw e; }
     await setSession(reply, u.id);
     return { ok: true };
   });
+  app.get('/api/auth/signup-mode', async () => ({ mode: await signupMode() }));
+  app.post('/api/auth/reset', async (req) => {
+    const b = z.object({ token: z.string().min(20).max(200), password: z.string().min(8).max(200) }).parse(req.body);
+    return usePasswordReset(b.token, b.password);
+  });
+  // Wrong guesses are counted per address and per email, so a password cannot be found by trying many.
+  const tries = new Map<string, number[]>();
+  const tooMany = (key: string, add = false) => { const cap = key.startsWith('ip:') ? 50 : 10; const now = Date.now(), recent = (tries.get(key) ?? []).filter((t) => now - t < 15 * 60_000); if (add) recent.push(now); if (recent.length) tries.set(key, recent); else tries.delete(key); if (tries.size > 20_000) tries.clear(); return recent.length >= cap; };
   app.post('/api/auth/login', async (req, reply) => {
     const b = z.object({ email: z.string().email(), password: z.string() }).parse(req.body);
-    const u = await one(appPool, 'select id, password_hash from users where email = lower($1)', [b.email]);
-    if (!u || !verifyPassword(b.password, u.password_hash)) throw new HttpError(401, 'Email or password is incorrect.');
+    const keys = [`ip:${req.ip}`, `email:${b.email.toLowerCase()}`];
+    if (keys.some((k) => tooMany(k))) throw new HttpError(429, 'Too many attempts. Wait fifteen minutes and try again.');
+    const u = await one(appPool, 'select id, password_hash, disabled_at from users where email = lower($1)', [b.email]);
+    if (!u || !verifyPassword(b.password, u.password_hash)) { keys.forEach((k) => tooMany(k, true)); throw new HttpError(401, 'Email or password is incorrect.'); }
+    if (u.disabled_at) throw new HttpError(403, 'This account has been disabled. Contact support.');
     await setSession(reply, u.id);
     return { ok: true };
   });
@@ -116,8 +134,27 @@ export async function buildServer() {
   app.get('/api/me', { preHandler: authed }, async (req) => {
     const user = await one(appPool, 'select id, email, name from users where id = $1', [req.userId]);
     const workspaces = await many(appPool, 'select * from user_workspaces($1)', [req.userId]);
-    return { user, workspaces, providerMode: config.providerMode };
+    return { user, workspaces, providerMode: config.providerMode, admin: await isAdmin(req.userId) };
   });
+
+  // ---------- the operator's admin area: only for the emails named in ADMIN_EMAILS, and never for the assistant ----------
+  const adminOnly = async (req: FastifyRequest) => { await authedSession(req); if (!(await isAdmin(req.userId))) throw new HttpError(404, 'Not found.'); };
+  const ADM = { preHandler: adminOnly };
+  const uuid = (req: FastifyRequest) => z.string().uuid().parse((req.params as any).id);
+  app.get('/api/admin/overview', ADM, () => overview());
+  app.get('/api/admin/workspaces', ADM, async () => ({ workspaces: await listWorkspaces(), counters: (await overview()).counters }));
+  app.get('/api/admin/workspaces/:id', ADM, (req) => workspaceDetail(uuid(req)));
+  app.post('/api/admin/workspaces/:id/suspend', ADM, (req) => { const b = z.object({ suspended: z.boolean(), note: z.string().max(500).optional() }).parse(req.body); return setWorkspaceSuspended(req.userId, uuid(req), b.suspended, b.note); });
+  app.get('/api/admin/users', ADM, async () => ({ users: await listUsers() }));
+  app.post('/api/admin/users/:id/disable', ADM, (req) => setUserDisabled(req.userId, uuid(req), z.object({ disabled: z.boolean() }).parse(req.body).disabled));
+  app.post('/api/admin/users/:id/reset-link', ADM, (req) => createResetLink(req.userId, uuid(req)));
+  app.get('/api/admin/invites', ADM, async () => ({ mode: await signupMode(), invites: await listInvites() }));
+  app.post('/api/admin/invites', ADM, (req) => createInvite(req.userId, req.body));
+  app.post('/api/admin/invites/:code/disable', ADM, (req) => setInviteDisabled(req.userId, String((req.params as any).code), z.object({ disabled: z.boolean() }).parse(req.body).disabled));
+  app.put('/api/admin/signup-mode', ADM, (req) => setSignupMode(req.userId, z.object({ mode: z.enum(['open', 'invite', 'closed']) }).parse(req.body).mode));
+  app.get('/api/admin/bugs', ADM, async (req) => ({ bugs: await listBugs((req.query as any)?.all === '1') }));
+  app.post('/api/admin/bugs/:id', ADM, (req) => setBug(req.userId, uuid(req), req.body));
+  app.get('/api/admin/events', ADM, async () => ({ events: await recentAdminEvents() }));
 
   // ---------- workspace and settings ----------
   const brandSchema = z.object({ displayName: z.string().max(80).optional(), color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(), tagline: z.string().max(120).optional(),
