@@ -165,8 +165,8 @@ export async function buildServer() {
     return { id: r.id };
   });
   app.get('/api/workspace', W, (req) => tx(req, async (db) => {
-    const w = await one(db, 'select id, name, region, timezone, brand, kill_switch from workspaces where id = $1', [req.ws]);
-    const policy = await one(db, `select mode, paused, version from workflow_policies where workflow = 'listing_launch'`);
+    const w = await one(db, 'select id, name, region, timezone, brand, kill_switch, auto_reply from workspaces where id = $1', [req.ws]);
+    const policy = await one(db, `select mode, paused, version, auto, auto_at from workflow_policies where workflow = 'listing_launch'`);
     const member = await one(db, 'select role, digest_opt_in, digest_hour, quiet_start, quiet_end from members where user_id = $1', [req.userId]);
     return { workspace: w, policy, member };
   }));
@@ -179,6 +179,19 @@ export async function buildServer() {
       await audit(db, req.ws, { type: 'user', id: req.userId }, 'workspace.updated', req.ws, b);
       // Scheduled posts keep the exact moment that was approved; the agent is told so they can reconfirm.
       return { ok: true, scheduledPostsKeepApprovedTime: pending };
+    });
+  });
+  // Auto mode removes a person's review, so only an owner can change it, by hand: never the assistant.
+  app.put('/api/workspace/auto-mode', W, async (req) => {
+    if (req.headers['x-agent-key']) throw new HttpError(403, 'Only you can change auto mode, in Settings.');
+    if (req.role !== 'owner') throw new HttpError(403, 'Only the workspace owner can change auto mode.');
+    const b = z.object({ posts: z.boolean().optional(), replies: z.enum(['off', 'simple', 'all']).optional() }).parse(req.body);
+    return tx(req, async (db) => {
+      if (b.posts !== undefined) await db.query(`update workflow_policies set auto = $1, auto_by = case when $1 then $2::uuid else null end, auto_at = case when $1 then now() else null end, version = version + 1, updated_at = now() where workflow = 'listing_launch'`, [b.posts, req.userId]);
+      if (b.replies !== undefined) await db.query(`update workspaces set auto_reply = $2, auto_reply_by = case when $2 = 'off' then null else $3::uuid end where id = $1`, [req.ws, b.replies, req.userId]);
+      await audit(db, req.ws, { type: 'user', id: req.userId }, 'auto_mode.updated', req.ws, b);
+      const p = await one(db, `select auto from workflow_policies where workflow = 'listing_launch'`), w = await one(db, 'select auto_reply from workspaces where id = $1', [req.ws]);
+      return { posts: Boolean(p?.auto), replies: w.auto_reply as string };
     });
   });
   app.patch('/api/workspace/policy', W, async (req) => {

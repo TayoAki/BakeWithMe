@@ -4,7 +4,7 @@ import { HttpError } from '../lib/http.js';
 import { clearNotifications, notify } from '../lib/notify.js';
 import { proposeSlots, toLocal } from '../lib/time.js';
 import { campaignView, draftPosts, renderCampaign } from './campaign.js';
-import { releaseHeld } from './delivery.js';
+import { approveBatch, releaseHeld } from './delivery.js';
 
 const ACTIVE = ['needs_input', 'running', 'needs_review', 'scheduled', 'needs_attention'];
 
@@ -78,6 +78,17 @@ export async function advanceRun(ws: string, runId: string) {
     await refreshRunStatus(db, ws, runId);
     if (first) return;
     await db.query(`insert into step_runs(workspace_id, run_id, step, status, finished_at) values ($1,$2,'ready_for_review','done',now())`, [ws, runId]);
+    // Auto mode: the owner has approved in advance, so the posts are scheduled now unless something needs a person.
+    const auto = await autoSchedule(db, ws, runId, run.title);
+    if (auto.done) {
+      if (run.thread_id) {
+        const m = await one(db, `insert into messages(workspace_id, thread_id, role, content, card) values ($1,$2,'assistant',$3,$4) returning id`,
+          [ws, run.thread_id, `Auto mode is on, so the posts and story for ${run.title} are drafted and scheduled. Open the launch to change a time or cancel.`, { type: 'run', runId }]);
+        await emit(db, ws, 'message.created', { messageId: m.id }, { threadId: run.thread_id, runId });
+      }
+      return;
+    }
+    if (auto.held) await notify(db, ws, { kind: 'auto_held', subjectType: 'run', subjectId: runId, title: `Auto mode left ${run.title} for you`, body: auto.held, link: `/runs/${runId}/review` });
     await notify(db, ws, { kind: 'review_needed', subjectType: 'run', subjectId: runId, title: `Posts for ${run.title} are ready to review`, body: 'Approve them together to schedule.', link: `/runs/${runId}/review` });
     if (run.thread_id) {
       const m = await one(db, `insert into messages(workspace_id, thread_id, role, content, card) values ($1,$2,'assistant',$3,$4) returning id`,
@@ -85,6 +96,39 @@ export async function advanceRun(ws: string, runId: string) {
       await emit(db, ws, 'message.created', { messageId: m.id }, { threadId: run.thread_id, runId });
     }
   });
+}
+
+/**
+ * Schedules a freshly drafted run without waiting for review, when the workspace has auto mode on. It only acts when
+ * nothing looks wrong: every image rendered, no caption warning, one Instagram account that can publish. Otherwise it
+ * says why and the run waits for a person as usual. The approval is recorded in the name of whoever turned auto mode on.
+ */
+export async function autoSchedule(db: Db, ws: string, runId: string, title: string): Promise<{ done: boolean; held?: string }> {
+  const policy = await one(db, `select mode, paused, auto, auto_by from workflow_policies where workflow = 'listing_launch'`);
+  if (!policy?.auto) return { done: false };
+  if (policy.mode !== 'approve' || policy.paused) return { done: false, held: 'Publishing is paused or turned off, so nothing was scheduled.' };
+  const by = policy.auto_by && (await one(db, `select user_id from members where user_id = $1 and role = 'owner'`, [policy.auto_by]))?.user_id;
+  if (!by) return { done: false, held: 'The person who turned auto mode on is no longer an owner here. Turn it on again in Settings.' };
+  const w = await one(db, 'select timezone, kill_switch from workspaces limit 1');
+  if (w.kill_switch) return { done: false, held: 'Publishing is paused for this workspace, so nothing was scheduled.' };
+  const conns = await many(db, `select id, handle from connections where state = 'active' and can_publish order by created_at`);
+  if (conns.length !== 1) return { done: false, held: conns.length ? 'More than one Instagram account is connected, so you need to choose which one posts.' : 'No Instagram account that can publish is connected.' };
+  const camp = await one(db, 'select id from campaigns where run_id = $1', [runId]);
+  const posts = camp ? await many(db, `select id, slot, version, kind, asset_ids, warnings from post_versions where campaign_id = $1 and is_current order by slot`, [camp.id]) : [];
+  if (!posts.length) return { done: false };
+  if (posts.some((p) => p.kind !== 'reel' && !p.asset_ids.length)) return { done: false, held: 'An image did not finish rendering.' };
+  const warned = posts.find((p) => p.warnings.length);
+  if (warned) return { done: false, held: `A caption needs a look: ${warned.warnings[0]}` };
+  const slots = proposeSlots(w.timezone);
+  try {
+    const out = await approveBatch(db, ws, by, camp.id, { connectionId: conns[0].id, zone: w.timezone, items: posts.map((p) => ({ postVersionId: p.id, version: p.version, scheduledLocal: slots[p.slot - 1] })) });
+    const first = out.map((o) => o.dueAt).sort((a, b) => a.getTime() - b.getTime())[0];
+    await audit(db, ws, { type: 'system', id: 'auto_mode' }, 'campaign.auto_approved', camp.id, { onBehalfOf: by, posts: out.length });
+    await notify(db, ws, { kind: 'auto_scheduled', subjectType: 'run', subjectId: runId, title: `Shebly scheduled ${out.length} posts for ${title}`, body: `Auto mode is on. The first goes out ${toLocal(first, w.timezone)}. Open it to change or cancel.`, link: `/runs/${runId}` });
+    return { done: true };
+  } catch (e) {
+    return { done: false, held: e instanceof HttpError ? e.message : 'The posts could not be scheduled automatically.' };
+  }
 }
 
 /** Derives the run's status from its posts and deliveries. Called after every change to either. */

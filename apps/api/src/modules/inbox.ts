@@ -117,6 +117,15 @@ export async function draftReply(ws: string, itemId: string, force = false) {
     await emit(db, ws, 'inbox.updated', { itemId });
     return u;
   });
+  // Auto mode for replies: send what was just drafted, within the level the owner chose and a daily ceiling.
+  if (updated?.status === 'drafted' && t.reply && !force) {
+    const auto = await withWorkspace(ws, async (db) => {
+      const w = await one(db, 'select auto_reply, kill_switch from workspaces limit 1');
+      if (!w || w.auto_reply === 'off' || w.kill_switch || (w.auto_reply === 'simple' && !t.simple)) return false;
+      return (await one(db, `select count(*)::int as n from inbox_items where auto_replied and replied_at > now() - interval '24 hours'`)).n < AUTO_REPLY_DAILY_LIMIT;
+    });
+    if (auto) { try { return await sendReply(ws, null, itemId, t.reply, 'public'); } catch { /* stays drafted for a person */ } }
+  }
   return updated;
 }
 
@@ -166,6 +175,9 @@ export async function dismissItem(db: Db, ws: string, itemId: string) {
   await clearNotifications(db, itemId, ['inbox_reply']);
   await emit(db, ws, 'inbox.updated', { itemId });
 }
+
+/** The most replies auto mode will send for one workspace in a day, so a flood of comments cannot become a flood of replies. */
+export const AUTO_REPLY_DAILY_LIMIT = 80;
 
 /** Brings in new items for one workspace and drafts replies for them. */
 export async function syncWorkspaceInbox(ws: string): Promise<{ added: number; available: boolean; reason?: string }> {

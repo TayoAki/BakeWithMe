@@ -161,6 +161,40 @@ function WorkflowCard({ s, reload }: { s: WorkspaceSettings; reload: () => Promi
   );
 }
 
+/** Auto mode: the owner's standing approval, so drafted posts and replies go out without waiting for a person. */
+function AutoModeCard({ s, reload }: { s: WorkspaceSettings; reload: () => Promise<void> }) {
+  const announce = useAnnounce();
+  const act = useAction();
+  const posts = !!s.policy?.auto, replies = s.workspace.auto_reply ?? 'off', owner = s.member.role === 'owner';
+  const save = (body: { posts?: boolean; replies?: string }, said: string, ask?: string) => { if (!ask || window.confirm(ask)) void act.run('auto', async () => { await api('/api/workspace/auto-mode', { method: 'PUT', body }); announce(said); await reload(); }); };
+  const LEVELS = [['off', 'Off', 'Every reply waits for you in Reply drafts.'], ['simple', 'Routine answers', 'Thank-yous and answers taken straight from a listing\'s facts are sent. Showing requests and anything else still wait for you.'],
+    ['all', 'Everything Shebly drafts', 'Every drafted reply is sent, including answers to showing requests. You read them afterwards.']] as const;
+  return (
+    <section className="card stack" aria-labelledby="auto-title">
+      <h2 id="auto-title">Auto mode</h2>
+      <p className="muted">Normally nothing goes out until you approve it. Auto mode is your approval in advance: Shebly acts in your name and tells you afterwards. You can turn it off at any time, and pausing publishing above still stops everything.</p>
+      {!owner && <p className="note"><span>Only the workspace owner can change auto mode.</span></p>}
+      <div className="switch-row">
+        <div>
+          <p className="switch-label" id="auto-posts">Schedule posts without my review</p>
+          <p className="muted" id="auto-posts-hint">{posts ? 'On. When a launch is drafted, its posts and story are scheduled from the next morning. You get a notice and can change or cancel them before they go out.' : 'When a launch is drafted, its posts and story are scheduled for you, starting the next morning.'} You still confirm each listing's facts and photo rights yourself. A launch waits for you if a caption has a warning or more than one Instagram account is connected.</p>
+        </div>
+        <button type="button" role="switch" aria-checked={posts} aria-labelledby="auto-posts" aria-describedby="auto-posts-hint" className="switch" disabled={!!act.busy || !owner}
+          onClick={() => save({ posts: !posts }, posts ? 'Posts wait for your review again.' : 'Posts will be scheduled without your review.', posts ? undefined : 'Turn on auto mode for posts? Drafted posts will be scheduled and published to Instagram without you reading them first.')}><span className="switch-knob" /><span className="switch-text">{posts ? 'On' : 'Off'}</span></button>
+      </div>
+      <fieldset className="field auto-levels" disabled={!!act.busy || !owner}><legend>Send replies without my review</legend>
+        {LEVELS.map(([id, label, text]) => (
+          <label key={id} className={`auto-level${replies === id ? ' is-on' : ''}`}><input type="radio" name="auto-replies" checked={replies === id}
+            onChange={() => save({ replies: id }, id === 'off' ? 'Replies wait for your review again.' : 'Reply setting saved.', id === 'all' ? 'Send every drafted reply without your review? Shebly will answer buyers and commenters in your name, and you will only see the replies afterwards.' : undefined)} />
+            <span><strong>{label}</strong><span className="muted small">{text}</span></span></label>))}
+        <p className="hint">At most 80 replies are sent automatically in a day. Auto-send templates in Automations work separately from this.</p>
+      </fieldset>
+      {(posts || replies === 'all') && <p className="note note-amber"><span>You remain responsible for what is posted and sent in your name, including fair housing and advertising rules. Check the first few results.</span></p>}
+      <ErrorNote error={act.error} />
+    </section>
+  );
+}
+
 function NotificationsCard({ s, reload }: { s: WorkspaceSettings; reload: () => Promise<void> }) {
   const announce = useAnnounce();
   const [optIn, setOptIn] = useState(s.member.digest_opt_in);
@@ -412,7 +446,7 @@ export function SettingsPage() {
           </div>
           {section === 'workspace' && <WorkspaceCard key={`ws-${s.workspace.id}`} s={s} reload={q.reload} />}
           {section === 'instagram' && <ConnectionCard />}
-          {section === 'publishing' && <WorkflowCard s={s} reload={q.reload} />}
+          {section === 'publishing' && <><WorkflowCard s={s} reload={q.reload} /><AutoModeCard s={s} reload={q.reload} /></>}
           {section === 'notifications' && <NotificationsCard s={s} reload={q.reload} />}
           {section === 'usage' && <><PlanCard /><UsageCard /></>}
           {section === 'privacy' && <PrivacyCard />}
