@@ -18,15 +18,15 @@
   align-items: center;
   gap: 5px;
   padding: 0 12px;
-  color: #fff;
-  background: #1a1a1a; /* the host app's ink colour, so the editor reads as part of it */
+  color: #1a1a1a;
+  background: linear-gradient(90deg, #f2b657 0%, #ee8a52 100%); /* the host app's gold, with dark text on it */
 }
-.editor-top .icon-button:hover:not(:disabled), .header-text:hover { background: #ffffff2c; color: #fff; }
-.editor-top input:focus-visible, .editor-top button:focus-visible { outline-color: #fff; }
+.editor-top .icon-button:hover:not(:disabled), .header-text:hover { background: #1a1a1a1f; color: #1a1a1a; }
+.editor-top input:focus-visible, .editor-top button:focus-visible { outline-color: #1a1a1a; }
 .editor-file { position: relative; }
 .header-text {
   display: flex; align-items: center; gap: 4px; min-height: 34px; padding: 0 7px;
-  border: 0; border-radius: 6px; background: transparent; color: #fff; font-size: 13px; font-weight: 700;
+  border: 0; border-radius: 6px; background: transparent; color: #1a1a1a; font-size: 13px; font-weight: 700;
 }
 .file-menu {
   position: absolute; top: calc(100% + 8px); left: 0; display: grid;
@@ -39,14 +39,14 @@
 }
 .file-menu input[type="color"] { width: 30px; height: 24px; margin-left: auto; }
 .file-menu button:hover, .file-menu label:hover { background: var(--purple-soft); }
-.header-divider { width: 1px; height: 24px; margin: 0 3px; background: #ffffff41; }
+.header-divider { width: 1px; height: 24px; margin: 0 3px; background: #1a1a1a40; }
 .saved-state { display: grid; flex: none; place-items: center; min-width: 22px; }
 .design-name {
   min-width: 48px; width: clamp(135px, 24vw, 300px); margin-left: auto; padding: 6px 8px;
-  text-align: right; color: #fff; border: 1px solid transparent; text-overflow: ellipsis;
+  text-align: right; color: #1a1a1a; border: 1px solid transparent; text-overflow: ellipsis;
   border-radius: 6px; background: transparent; font-size: 14px; font-weight: 650;
 }
-.design-name:hover, .design-name:focus { border-color: #ffffff85; }
+.design-name:hover, .design-name:focus { border-color: #1a1a1a80; }
 .download-button {
   flex: none; display: flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 13px;
   border: 0; border-radius: 8px; background: #fff; color: var(--ink); font-size: 13px; font-weight: 700;
