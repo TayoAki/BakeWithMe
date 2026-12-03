@@ -19,7 +19,7 @@
   gap: 5px;
   padding: 0 12px;
   color: #fff;
-  background: linear-gradient(90deg, #00c4cc 0%, #7d2ae8 100%);
+  background: #1a1a1a; /* the host app's ink colour, so the editor reads as part of it */
 }
 .editor-top .icon-button:hover:not(:disabled), .header-text:hover { background: #ffffff2c; color: #fff; }
 .editor-top input:focus-visible, .editor-top button:focus-visible { outline-color: #fff; }
