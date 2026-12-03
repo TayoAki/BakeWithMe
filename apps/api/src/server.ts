@@ -17,7 +17,8 @@ import { isZone, toLocal } from './lib/time.js';
 import { approveBatch, cancelDelivery, markPublished, releaseHeld, retryDelivery } from './modules/delivery.js';
 import { addOwnMedia, addReel, assetUrl, editPost, removeReel, saveDesign } from './modules/campaign.js';
 import { publishedContent, refreshWorkspaceStats } from './modules/stats.js';
-import { createFromTemplate, templateCatalogue } from './modules/templates.js';
+import { createFromTemplate } from './modules/templates.js';
+import { deleteDesign, designFile, fullCatalogue, getDesign, listDesigns, makeDesign, saveDesignDoc } from './modules/studio.js';
 import { buildDesign } from './modules/design.js';
 import { activePreset, deletePreset, listPresets, presetFromReference, savePreset, setActivePreset } from './modules/presets.js';
 import { checkRenderToken } from './lib/formeRender.js';
@@ -119,7 +120,8 @@ export async function buildServer() {
   });
 
   // ---------- workspace and settings ----------
-  const brandSchema = z.object({ displayName: z.string().max(80).optional(), color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(), tagline: z.string().max(120).optional() });
+  const brandSchema = z.object({ displayName: z.string().max(80).optional(), color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(), tagline: z.string().max(120).optional(),
+    phone: z.string().max(30).optional(), email: z.string().max(120).optional(), website: z.string().max(120).optional(), brokerage: z.string().max(80).optional(), license: z.string().max(40).optional() });
   app.post('/api/workspaces', { preHandler: authed }, async (req) => {
     const b = z.object({ name: z.string().min(1).max(80), region: z.string().max(40).default('US'), timezone: z.string().refine(isZone, 'Unknown time zone'), brand: brandSchema.default({}) }).parse(req.body);
     const r = await one(appPool, 'select create_workspace($1,$2,$3,$4,$5) as id', [req.userId, b.name, b.region, b.timezone, b.brand]);
@@ -433,8 +435,26 @@ export async function buildServer() {
   });
   app.delete('/api/posts/:id', W, (req) => removeReel(req.ws, req.userId, id(req)));
   // Post templates: the catalogue, and making one post from a template for a listing.
-  app.get('/api/templates', W, () => ({ templates: templateCatalogue() }));
-  app.post('/api/listings/:id/templates/:template', W, (req) => createFromTemplate(req.ws, req.userId, id(req), String((req.params as any).template), (req.body as any)?.inputs ?? {}));
+  app.get('/api/templates', W, () => fullCatalogue());
+  app.post('/api/listings/:id/templates/:template', W, (req) => createFromTemplate(req.ws, req.userId, id(req), String((req.params as any).template), (req.body as any)?.inputs ?? {}, (req.body as any)?.size === 'story' ? 'story' : 'post'));
+  // Designs to edit and download: Facebook images, print pieces, branding, presentations and guides.
+  app.get('/api/designs', W, (req) => tx(req, async (db) => ({ designs: await listDesigns(db) })));
+  app.post('/api/designs', W, (req) => makeDesign(req.ws, req.userId, req.body));
+  app.get('/api/designs/:id/design', W, (req) => tx(req, async (db) => { const d = await getDesign(db, id(req)); return { design: d.design, version: 0, isCurrent: true }; }));
+  app.post('/api/designs/:id/design', W, async (req) => {
+    let payload: any = null;
+    for await (const part of req.parts()) {
+      if (part.type === 'file') await part.toBuffer(); // the editor's page images are not kept; pages are drawn on download
+      else if (part.fieldname === 'payload') { try { payload = JSON.parse(String(part.value)); } catch { /* handled below */ } }
+    }
+    return saveDesignDoc(req.ws, req.userId, id(req), z.object({ design: z.record(z.unknown()) }).parse(payload).design);
+  });
+  app.delete('/api/designs/:id', W, (req) => tx(req, (db) => deleteDesign(db, req.ws, req.userId, id(req))));
+  app.get('/api/designs/:id/file', W, async (req, reply) => {
+    const q = z.object({ as: z.enum(['pdf', 'png']).default('pdf'), page: z.coerce.number().int().min(1).max(24).default(1) }).parse(req.query);
+    const f = await designFile(req.ws, id(req), q.as, q.page);
+    return reply.header('content-type', f.mime).header('content-disposition', `attachment; filename="${f.name}"`).header('cache-control', 'private, no-store').send(f.body);
+  });
   // The agent's own photos or video for a listing, as posts they can design and schedule.
   app.post('/api/listings/:id/media', W, async (req) => {
     const files: { name: string; mime: string; body: Buffer }[] = []; let rights = false;

@@ -113,7 +113,7 @@ export interface ProfileTile {
 }
 export interface Profile { account: Connection | null; synced: boolean; timezone: string; tiles: ProfileTile[] }
 export interface WorkspaceSettings {
-  workspace: { id: string; name: string; region: string; timezone: string; brand: { displayName?: string; color?: string; tagline?: string }; kill_switch: boolean };
+  workspace: { id: string; name: string; region: string; timezone: string; brand: { displayName?: string; color?: string; tagline?: string; phone?: string; email?: string; website?: string; brokerage?: string; license?: string }; kill_switch: boolean };
   policy: { mode: string; paused: boolean; version: number } | null;
   member: { role: string; digest_opt_in: boolean; digest_hour: number; quiet_start: number; quiet_end: number };
 }

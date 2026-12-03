@@ -35,6 +35,23 @@ const release = () => {
 };
 export async function closeRenderer() { if (idle) clearTimeout(idle); await browser?.close().catch(() => {}); browser = null; }
 
+/** Lays page images out as a PDF, one image to a page of the given size. */
+export async function imagesToPdf(pages: Buffer[], inches: [number, number]): Promise<Buffer> {
+  if (!formeRenderEnabled()) throw new FormeUnavailable('No renderer is configured.');
+  await acquire();
+  let page: Page | null = null;
+  try {
+    page = await (await getBrowser()).newPage();
+    const [w, h] = inches;
+    await page.setContent(`<html><head><style>@page{size:${w}in ${h}in;margin:0}html,body{margin:0}img{display:block;width:${w}in;height:${h}in;break-after:page}img:last-child{break-after:auto}</style></head><body>${
+      pages.map((p) => `<img src="data:image/jpeg;base64,${p.toString('base64')}">`).join('')}</body></html>`, { waitUntil: 'load', timeout: 30_000 });
+    return await page.pdf({ width: `${w}in`, height: `${h}in`, printBackground: true, margin: { top: '0', right: '0', bottom: '0', left: '0' } });
+  } finally {
+    await page?.close().catch(() => {});
+    release();
+  }
+}
+
 /** A short-lived token that lets the renderer (which has no session) read one asset's image. */
 export function renderToken(assetId: string, ttlSeconds = 600) {
   const exp = Math.floor(Date.now() / 1000) + ttlSeconds;

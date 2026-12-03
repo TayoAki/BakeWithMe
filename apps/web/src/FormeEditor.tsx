@@ -10,7 +10,8 @@ const FORME = '/forme/embed.html';
  * The design editor (Forme), framed from this same site. It opens a post's design, and on save asks the editor
  * for one image per slide and stores both as a new version of the post.
  */
-export function FormeEditor({ postId, title, onClose, onSaved }: { postId: string; title: string; onClose: () => void; onSaved: () => void | Promise<void> }) {
+export function FormeEditor({ postId, designId, title, onClose, onSaved }: { postId?: string; designId?: string; title: string; onClose: () => void; onSaved: () => void | Promise<void> }) {
+  const base = designId ? `/api/designs/${designId}` : `/api/posts/${postId}`;
   const frame = useRef<HTMLIFrameElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const restore = useRef<HTMLElement | null>(document.activeElement as HTMLElement | null);
@@ -24,13 +25,13 @@ export function FormeEditor({ postId, title, onClose, onSaved }: { postId: strin
 
   useEffect(() => {
     let alive = true;
-    api<{ design: Design; version: number }>(`/api/posts/${postId}/design`).then((d) => { if (alive) setLoaded(d); }, (e) => { if (alive) setError(errorText(e)); });
+    api<{ design: Design; version: number }>(`${base}/design`).then((d) => { if (alive) setLoaded(d); }, (e) => { if (alive) setError(errorText(e)); });
     closeRef.current?.focus();
     const overflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const el = restore.current;
     return () => { alive = false; document.body.style.overflow = overflow; el?.focus?.(); };
-  }, [postId]);
+  }, [base]);
 
   const send = (message: unknown) => frame.current?.contentWindow?.postMessage(message, location.origin);
   useEffect(() => { if (ready && loaded) send({ type: 'forme:load', design: loaded.design }); }, [ready, loaded]);
@@ -48,7 +49,7 @@ export function FormeEditor({ postId, title, onClose, onSaved }: { postId: strin
           const fd = new FormData();
           fd.append('payload', JSON.stringify({ expectedVersion: state.current.version, design: m.design }));
           (m.pages as { id: string; blob: Blob }[]).forEach((p, i) => fd.append('pages', p.blob, `slide-${i + 1}.jpg`));
-          await api(`/api/posts/${postId}/design`, { method: 'POST', form: fd });
+          await api(`${base}/design`, { method: 'POST', form: fd });
           await onSaved();
           onClose();
         } catch (e) { setError(errorText(e)); setBusy(false); }
@@ -57,7 +58,7 @@ export function FormeEditor({ postId, title, onClose, onSaved }: { postId: strin
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [postId]);
+  }, [base]);
 
   const requestClose = () => {
     if (state.current.changed && !window.confirm('Close without saving your design changes?')) return;
@@ -71,9 +72,9 @@ export function FormeEditor({ postId, title, onClose, onSaved }: { postId: strin
         <button type="button" className="icon-btn" ref={closeRef} aria-label="Close the design editor" onClick={requestClose}><Icon name="close" /></button>
         <div className="fe-title"><strong>Edit design</strong><span className="muted">{title}</span></div>
         {error && <p className="fe-error" role="alert">{error}</p>}
-        <p className="muted small fe-note">Saving replaces this post's image. An approved post will need approving again.</p>
+        <p className="muted small fe-note">{designId ? 'Saving keeps your changes for the next download.' : 'Saving replaces this post\'s image. An approved post will need approving again.'}</p>
         <button type="button" className="btn" onClick={requestClose} disabled={busy}>Cancel</button>
-        <button type="button" className="btn btn-primary" onClick={save} disabled={busy || !ready || !loaded}>{busy ? 'Saving…' : 'Save and use this design'}</button>
+        <button type="button" className="btn btn-primary" onClick={save} disabled={busy || !ready || !loaded}>{busy ? 'Saving…' : designId ? 'Save design' : 'Save and use this design'}</button>
       </header>
       {!loaded && !error && <p className="fe-wait muted" role="status">Opening the design…</p>}
       <iframe ref={frame} className="fe-frame" title="Design editor" src={FORME} />

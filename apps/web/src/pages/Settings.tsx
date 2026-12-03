@@ -19,6 +19,8 @@ function WorkspaceCard({ s, reload }: { s: WorkspaceSettings; reload: () => Prom
   const [displayName, setDisplayName] = useState(w.brand?.displayName ?? '');
   const [color, setColor] = useState(w.brand?.color ?? DEFAULT_COLOR);
   const [tagline, setTagline] = useState(w.brand?.tagline ?? '');
+  const CONTACT = [['phone', 'Phone', 30], ['email', 'Email on your marketing', 120], ['website', 'Website', 120], ['brokerage', 'Brokerage', 80], ['license', 'License number', 40]] as const;
+  const [contact, setContact] = useState<Record<string, string>>(Object.fromEntries(CONTACT.map(([k]) => [k, (w.brand as Record<string, string | undefined>)?.[k] ?? ''])));
   const [kept, setKept] = useState(0);
   const act = useAction();
   const submit = (e: FormEvent) => {
@@ -27,6 +29,7 @@ function WorkspaceCard({ s, reload }: { s: WorkspaceSettings; reload: () => Prom
       const brand: Record<string, string> = { color };
       if (displayName.trim()) brand.displayName = displayName.trim();
       if (tagline.trim()) brand.tagline = tagline.trim();
+      for (const [k] of CONTACT) if (contact[k].trim()) brand[k] = contact[k].trim();
       const r = await api<{ scheduledPostsKeepApprovedTime: number }>('/api/workspace', { method: 'PATCH', body: { name: name.trim(), timezone, brand } });
       setKept(r.scheduledPostsKeepApprovedTime ?? 0);
       announce('Workspace saved.');
@@ -43,6 +46,11 @@ function WorkspaceCard({ s, reload }: { s: WorkspaceSettings; reload: () => Prom
           <Field label="Name shown on your posts">{(id) => <input id={id} type="text" maxLength={80} value={displayName} onChange={(e) => setDisplayName(e.target.value)} />}</Field>
           <Field label="Tagline">{(id) => <input id={id} type="text" maxLength={120} value={tagline} onChange={(e) => setTagline(e.target.value)} />}</Field>
           <Field label="Brand color" hint="Used on the rendered post images.">{(id, hint) => <div className="color-row"><input id={id} type="color" aria-describedby={hint} value={color} onChange={(e) => setColor(e.target.value)} /><span className="mono">{color}</span></div>}</Field>
+        </div>
+        <h3 className="set-sub">Contact details for print pieces</h3>
+        <p className="muted small">Shown on postcards, flyers, business cards and guides you make from templates. Leave any of them empty to leave it off.</p>
+        <div className="grid-2">
+          {CONTACT.map(([k, label, max]) => <Field key={k} label={label}>{(id) => <input id={id} type="text" maxLength={max} value={contact[k]} onChange={(e) => setContact({ ...contact, [k]: e.target.value })} />}</Field>)}
         </div>
         {kept > 0 && <p className="note note-amber">{kept} scheduled {kept === 1 ? 'post keeps' : 'posts keep'} the exact moment you approved. Open the run to reschedule if you want the new time zone to apply.</p>}
         <ErrorNote error={act.error} />
