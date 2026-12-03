@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import type { Profile, ProfileTile } from '../api';
+import type { CalShowing, Profile, ProfileTile } from '../api';
 import { useAnnounce, useQuery } from '../hooks';
 import { Empty, Icon, PageHeader, PageState, fmtLocal, nowLocalIn, zoneLabel } from '../ui';
 import { KIND_LABEL, StatsRow } from '../Stats';
@@ -46,7 +46,7 @@ function CalPost({ tile }: { tile: ProfileTile }) {
   return <span className={cls} title={`${planned ? 'Planned' : 'Published'} ${time}`}>{inner}</span>;
 }
 
-export function Calendar({ tiles, zone }: { tiles: ProfileTile[]; zone: string }) {
+export function Calendar({ tiles, zone, showings = [] }: { tiles: ProfileTile[]; zone: string; showings?: CalShowing[] }) {
   const announce = useAnnounce();
   const today = nowLocalIn(zone).slice(0, 10);
   const [ym, setYm] = useState(() => ({ y: +today.slice(0, 4), m: +today.slice(5, 7) - 1 }));
@@ -62,6 +62,10 @@ export function Calendar({ tiles, zone }: { tiles: ProfileTile[]; zone: string }
     byDay.set(key, [...(byDay.get(key) ?? []), t]);
   }
   byDay.forEach((list) => list.sort((a, b) => a.atLocal.localeCompare(b.atLocal)));
+  const showsByDay = new Map<string, CalShowing[]>();
+  for (const s of showings) { const key = s.atLocal.slice(0, 10); if (key.startsWith(prefix)) showsByDay.set(key, [...(showsByDay.get(key) ?? []), s]); }
+  const showCount = [...showsByDay.values()].reduce((n, l) => n + l.length, 0);
+  const showText = (s: CalShowing) => `Showing at ${s.address} with ${s.contact}, ${timeOf(s.atLocal)} for ${s.minutes} minutes${s.status === 'requested' ? ' (held, not yet confirmed)' : ''}. ${s.travel} minutes of travel kept clear before and after.`;
   const cells: (number | null)[] = [...Array.from({ length: lead }, () => null), ...Array.from({ length: days }, (_, i) => i + 1)];
   while (cells.length % 7) cells.push(null);
   const agenda = [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b));
@@ -72,7 +76,7 @@ export function Calendar({ tiles, zone }: { tiles: ProfileTile[]; zone: string }
       <div className="cal-head">
         <div>
           <h2 id="cal-title" className="cal-title">{name}</h2>
-          <p className="muted small">{count === 0 ? 'No posts this month' : `${count} ${count === 1 ? 'post' : 'posts'} this month`} · Times in {zoneLabel(zone)}</p>
+          <p className="muted small">{count === 0 ? 'No posts this month' : `${count} ${count === 1 ? 'post' : 'posts'} this month`}{showCount > 0 ? ` · ${showCount} ${showCount === 1 ? 'showing' : 'showings'}` : ''} · Times in {zoneLabel(zone)}</p>
         </div>
         <div className="row">
           <button type="button" className="btn btn-small" disabled={isThisMonth} onClick={() => go(+today.slice(0, 4), +today.slice(5, 7) - 1)}>Today</button>
@@ -96,6 +100,7 @@ export function Calendar({ tiles, zone }: { tiles: ProfileTile[]; zone: string }
                   {list.length > 4 && <span className="cal-extra">+{list.length - 4}</span>}
                 </div>
               )}
+              {(showsByDay.get(key) ?? []).slice(0, 3).map((s) => <Link key={s.id} to="/clients/showings" className={`cal-show${s.status === 'requested' ? ' is-held' : ''}`} title={showText(s)} aria-label={showText(s)}><Icon name="home" size={12} />{timeOf(s.atLocal)}</Link>)}
             </div>
           );
         })}
@@ -104,7 +109,15 @@ export function Calendar({ tiles, zone }: { tiles: ProfileTile[]; zone: string }
         <li><span className="cal-key" />Published</li>
         <li><span className="cal-key is-planned" />Planned, with its time</li>
         <li><span className="cal-key is-today" />Today</li>
+        {showCount > 0 && <li><span className="cal-key is-show" />Showing</li>}
       </ul>
+      {showCount > 0 && (
+        <div className="cal-shows">
+          <h3>Showings in {name}</h3>
+          <ul>{[...showsByDay.entries()].sort(([a], [b]) => a.localeCompare(b)).flatMap(([key, list]) => list.map((s) => (
+            <li key={s.id}><span className="cal-shows-when">{dayName(key)}, {timeOf(s.atLocal)}</span><Link to="/clients/showings">{s.address}</Link><span className="muted small">with {s.contact} · {s.minutes} min, plus {s.travel} min travel each side{s.status === 'requested' ? ' · held, not yet confirmed' : ''}{s.source === 'instagram' ? ' · booked from Instagram' : ''}</span></li>)))}</ul>
+        </div>
+      )}
       <div className="cal-agenda">
         <h3>Posts in {name}, by day</h3>
         {agenda.length === 0 ? <p className="muted">No posts are published or planned in {name}.</p> : (
@@ -171,7 +184,7 @@ export function ProfilePage() {
               </div>
               <p className="muted small">View only. To change a post, open its run and edit it in Review.</p>
             </div>
-            {layout === 'calendar' ? <Calendar tiles={tiles} zone={p.timezone} /> : tiles.length === 0 ? (
+            {layout === 'calendar' ? <Calendar tiles={tiles} zone={p.timezone} showings={p.showings} /> : tiles.length === 0 ? (
               <Empty title={view === 'published' ? 'Nothing is published yet' : 'No posts yet'}>
                 <p className="muted">{view === 'published' && planned.length ? 'Switch to "With upcoming" to see what is scheduled.' : 'Approved posts appear here at their place in the grid, then turn into live posts when they publish.'}</p>
                 <div className="row center"><Link className="btn" to="/chat"><Icon name="chat" size={16} />Ask Shebly to launch a listing</Link></div>

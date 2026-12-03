@@ -1703,3 +1703,22 @@ table.rows tbody tr.is-bar th:first-child { border-left: 4px solid #b9661c; bord
 .auto-level { display: flex; gap: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; cursor: pointer; }
 .auto-level.is-on { border-color: var(--text); box-shadow: 0 0 0 1px var(--text); }
 .auto-level > span { display: grid; gap: 2px; }
+/* Showing availability on a listing, and showings on the calendar */
+.sa-window { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 14px; }
+.sa-days { display: flex; flex-wrap: wrap; gap: 4px; }
+.sa-day { min-width: 44px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--muted); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.sa-day.is-on { background: var(--ink); border-color: var(--ink); color: var(--on-ink); }
+.sa-time input { width: auto; }
+.sa-picks { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+.sa-pick { display: grid; gap: 6px; } .sa-pick > span { font-weight: 600; font-size: 15px; }
+.sa-next { padding-top: 12px; border-top: 1px solid var(--line); } .sa-next h3 { font-size: 15px; margin: 0 0 6px; } .sa-next ul { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
+.cal-show { display: flex; align-items: center; gap: 4px; margin-top: 3px; padding: 2px 6px; border-radius: 6px; background: var(--warm-soft); color: var(--warm-text); font-size: 11px; font-weight: 650; text-decoration: none; white-space: nowrap; overflow: hidden; }
+.cal-show.is-held { background: transparent; box-shadow: inset 0 0 0 1px var(--warm-2); }
+.cal-key.is-show { background: var(--warm-soft); box-shadow: inset 0 0 0 1px var(--warm-2); }
+.cal-shows { display: grid; gap: 8px; padding-top: 14px; border-top: 1px solid var(--line); }
+.cal-shows h3 { font-size: 14px; font-weight: 650; margin: 0; }
+.cal-shows ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.cal-shows li { display: grid; grid-template-columns: minmax(150px, 220px) minmax(0, 1fr); gap: 2px 12px; }
+.cal-shows li > .muted { grid-column: 2; }
+.cal-shows-when { font-weight: 600; font-size: 14px; }
+@media (max-width: 640px) { .cal-shows li { grid-template-columns: 1fr; } .cal-shows li > .muted { grid-column: 1; } }

@@ -1,3 +1,4 @@
+import { DateTime } from 'luxon';
 import { audit, emit, enqueue, many, one, withWorkspace, type Db } from '../db.js';
 import { alert } from '../lib/alerts.js';
 import { HttpError } from '../lib/http.js';
@@ -124,7 +125,7 @@ export async function autoSchedule(db: Db, ws: string, runId: string, title: str
     const out = await approveBatch(db, ws, by, camp.id, { connectionId: conns[0].id, zone: w.timezone, items: posts.map((p) => ({ postVersionId: p.id, version: p.version, scheduledLocal: slots[p.slot - 1] })) });
     const first = out.map((o) => o.dueAt).sort((a, b) => a.getTime() - b.getTime())[0];
     await audit(db, ws, { type: 'system', id: 'auto_mode' }, 'campaign.auto_approved', camp.id, { onBehalfOf: by, posts: out.length });
-    await notify(db, ws, { kind: 'auto_scheduled', subjectType: 'run', subjectId: runId, title: `Shebly scheduled ${out.length} posts for ${title}`, body: `Auto mode is on. The first goes out ${toLocal(first, w.timezone)}. Open it to change or cancel.`, link: `/runs/${runId}` });
+    await notify(db, ws, { kind: 'auto_scheduled', subjectType: 'run', subjectId: runId, title: `Shebly scheduled ${out.length} posts for ${title}`, body: `Auto mode is on. The first goes out ${DateTime.fromJSDate(first, { zone: w.timezone }).toFormat("cccc, LLLL d 'at' h:mm a")}. Open it to change or cancel.`, link: `/runs/${runId}` });
     return { done: true };
   } catch (e) {
     return { done: false, held: e instanceof HttpError ? e.message : 'The posts could not be scheduled automatically.' };

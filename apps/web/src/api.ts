@@ -111,7 +111,8 @@ export interface ProfileTile {
   id: string; state: 'published' | 'planned'; at: string; atLocal: string; image: string | null; caption: string;
   kind: string; permalink: string | null; runId: string | null; video?: string | null; stats?: import('./Stats').PostStats | null;
 }
-export interface Profile { account: Connection | null; synced: boolean; timezone: string; tiles: ProfileTile[] }
+export interface CalShowing { id: string; address: string; at: string; atLocal: string; minutes: number; status: string; source: string; contactId: string; contact: string; travel: number }
+export interface Profile { account: Connection | null; synced: boolean; timezone: string; tiles: ProfileTile[]; showings?: CalShowing[] }
 export interface WorkspaceSettings {
   workspace: { id: string; name: string; region: string; timezone: string; brand: { displayName?: string; color?: string; tagline?: string; phone?: string; email?: string; website?: string; brokerage?: string; license?: string }; kill_switch: boolean; auto_reply?: 'off' | 'simple' | 'all' };
   policy: { mode: string; paused: boolean; version: number; auto?: boolean; auto_at?: string | null } | null;

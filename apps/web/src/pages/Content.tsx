@@ -238,7 +238,7 @@ function CalendarTab() {
   return <PageState q={q}>{(p) => (
     <div className="stack-l">
       {p.account && !p.synced && <p className="muted small">The account could not be read just now, so this shows only posts published from RealtorOS.</p>}
-      <Calendar tiles={p.tiles} zone={p.timezone} />
+      <Calendar tiles={p.tiles} zone={p.timezone} showings={p.showings} />
     </div>
   )}</PageState>;
 }

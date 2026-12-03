@@ -188,6 +188,57 @@ function PhotoManager({ listing, reload, onOpen, head }: { listing: Listing; rel
   );
 }
 
+interface Rules { windows: { days: number[]; start: string; end: string }[]; minutes: number; travel: number; noticeHours: number; note: string }
+const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const STARTER: Rules = { windows: [{ days: [6, 7], start: '10:00', end: '16:00' }], minutes: 30, travel: 30, noticeHours: 12, note: '' };
+
+/** When this home can be shown. Shebly offers buyers only times that fit these windows and your other showings. */
+function ShowingAvailability({ listingId }: { listingId: string }) {
+  const q = useQuery<{ rules: Rules | null; slots: { start: string; label: string }[] }>(`/api/listings/${listingId}/showing-rules`, ['showing.updated']);
+  const [draft, setDraft] = useState<Rules | null>(null);
+  const [slots, setSlots] = useState<{ start: string; label: string }[] | null>(null);
+  const act = useAction();
+  const announce = useAnnounce();
+  const saved = q.data?.rules ?? null, r = draft ?? saved ?? STARTER, open = slots ?? q.data?.slots ?? [];
+  const set = (patch: Partial<Rules>) => setDraft({ ...r, ...patch });
+  const setWindow = (i: number, patch: Partial<Rules['windows'][number]>) => set({ windows: r.windows.map((w, j) => (j === i ? { ...w, ...patch } : w)) });
+  const bad = r.windows.some((w) => !w.days.length || w.end <= w.start);
+  const save = () => void act.run('save', async () => {
+    const out = await api<{ rules: Rules; slots: { start: string; label: string }[] }>(`/api/listings/${listingId}/showing-rules`, { method: 'PUT', body: r });
+    setDraft(null); setSlots(out.slots); announce('Showing availability saved.'); await q.reload();
+  });
+  const pick = (label: string, value: number, options: [number, string][], onChange: (n: number) => void) => (
+    <label className="field sa-pick"><span>{label}</span><select value={value} onChange={(e) => onChange(Number(e.target.value))}>{(options.some(([n]) => n === value) ? options : [...options, [value, `${value} minutes`] as [number, string]]).map(([n, text]) => <option key={n} value={n}>{text}</option>)}</select></label>);
+  return (
+    <section className="card stack" aria-labelledby="sa-title">
+      <div><h2 id="sa-title">Showing availability</h2>
+        <p className="muted">When a buyer asks to see this home, Shebly offers times from these windows that do not clash with your other showings, and books the one they pick. {saved ? '' : 'Nothing is offered until you save this.'}</p></div>
+      <div className="stack-s">
+        {r.windows.map((w, i) => (
+          <div key={i} className="sa-window" role="group" aria-label={`Window ${i + 1}`}>
+            <div className="sa-days">{DAY_NAMES.map((d, k) => { const on = w.days.includes(k + 1); return <button key={d} type="button" className={`sa-day${on ? ' is-on' : ''}`} aria-pressed={on} onClick={() => setWindow(i, { days: on ? w.days.filter((x) => x !== k + 1) : [...w.days, k + 1].sort() })}>{d}</button>; })}</div>
+            <label className="sa-time"><span className="sr-only">From</span><input type="time" value={w.start} onChange={(e) => setWindow(i, { start: e.target.value })} /></label><span className="muted">to</span>
+            <label className="sa-time"><span className="sr-only">Until</span><input type="time" value={w.end} onChange={(e) => setWindow(i, { end: e.target.value })} /></label>
+            <button type="button" className="btn btn-quiet btn-small" onClick={() => set({ windows: r.windows.filter((_, j) => j !== i) })}>Remove</button>
+          </div>
+        ))}
+        {r.windows.length === 0 && <p className="muted">No windows: buyers are not offered times for this home.</p>}
+        <div className="row">{r.windows.length < 8 && <button type="button" className="btn btn-small" onClick={() => set({ windows: [...r.windows, { days: [1, 2, 3, 4, 5], start: '17:00', end: '19:00' }] })}>Add a window</button>}</div>
+      </div>
+      <div className="sa-picks">
+        {pick('Each showing lasts', r.minutes, [[15, '15 minutes'], [30, '30 minutes'], [45, '45 minutes'], [60, '1 hour'], [90, '1 hour 30 minutes']], (n) => set({ minutes: n }))}
+        {pick('Travel time to keep clear', r.travel, [[0, 'None'], [15, '15 minutes'], [30, '30 minutes'], [45, '45 minutes'], [60, '1 hour'], [90, '1 hour 30 minutes']], (n) => set({ travel: n }))}
+        <label className="field sa-pick"><span>Notice you need</span><select value={r.noticeHours} onChange={(e) => set({ noticeHours: Number(e.target.value) })}>{[[0, 'None'], [2, '2 hours'], [12, '12 hours'], [24, '1 day'], [48, '2 days'], [72, '3 days']].concat([0, 2, 12, 24, 48, 72].includes(r.noticeHours) ? [] : [[r.noticeHours, `${r.noticeHours} hours`]]).map(([n, text]) => <option key={n} value={n}>{text}</option>)}</select></label>
+      </div>
+      <p className="hint">Travel time is kept free before and after each showing when your next or last one is at a different home. Back-to-back showings at this home need none.</p>
+      {bad && <p className="note note-red" role="alert">Each window needs at least one day, and must end after it starts.</p>}
+      <ErrorNote error={act.error} />
+      <div className="row"><button type="button" className="btn btn-primary" disabled={bad || !!act.busy || (!draft && !!saved)} onClick={save}>{act.busy ? 'Saving…' : saved ? 'Save changes' : 'Save availability'}</button></div>
+      {saved && !draft && <div className="sa-next"><h3>Next times Shebly would offer</h3>{open.length === 0 ? <p className="muted">No open times in the next three weeks.</p> : <ul>{open.map((s) => <li key={s.start}>{s.label}</li>)}</ul>}</div>}
+    </section>
+  );
+}
+
 function Launches({ listing }: { listing: Listing }) {
   const { workspace } = useSession();
   const runs = listing.runs ?? [];
@@ -306,6 +357,7 @@ function Detail({ listing, reload }: { listing: Listing; reload: () => Promise<v
       )} />
 
       <Launches listing={listing} />
+      <ShowingAvailability listingId={listing.id} />
 
       <section className="card confirm-card" aria-labelledby="confirm-title">
         <h2 id="confirm-title">{verified ? 'Confirmed' : 'Confirm the listing'}</h2>

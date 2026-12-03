@@ -18,6 +18,7 @@ import { approveBatch, cancelDelivery, markPublished, releaseHeld, retryDelivery
 import { addOwnMedia, addReel, assetUrl, editPost, removeReel, saveDesign } from './modules/campaign.js';
 import { publishedContent, refreshWorkspaceStats } from './modules/stats.js';
 import { createFromTemplate } from './modules/templates.js';
+import { getShowingRules, openSlots, setShowingRules, showingsBetween } from './modules/scheduling.js';
 import { admitSignup, createInvite, createResetLink, isAdmin, listBugs, listInvites, listUsers, listWorkspaces, overview, recentAdminEvents, returnInvite, setBug, setInviteDisabled, setSignupMode, setUserDisabled, setWorkspaceSuspended, signupMode, usePasswordReset, workspaceDetail } from './admin/admin.js';
 import { deleteDesign, designFile, fullCatalogue, getDesign, listDesigns, makeDesign, saveDesignDoc } from './modules/studio.js';
 import { buildDesign } from './modules/design.js';
@@ -484,6 +485,9 @@ export async function buildServer() {
     return addReel(req.ws, req.userId, id(req), file, rights);
   });
   app.delete('/api/posts/:id', W, (req) => removeReel(req.ws, req.userId, id(req)));
+  // When a listing can be shown, and the open times that follow from it and from the showings already booked.
+  app.get('/api/listings/:id/showing-rules', W, (req) => tx(req, async (db) => ({ rules: await getShowingRules(db, id(req)), slots: await openSlots(db, id(req), 5) })));
+  app.put('/api/listings/:id/showing-rules', W, (req) => tx(req, async (db) => { const rules = await setShowingRules(db, req.ws, req.userId, id(req), req.body); return { rules, slots: await openSlots(db, id(req), 5) }; }));
   // Post templates: the catalogue, and making one post from a template for a listing.
   app.get('/api/templates', W, () => fullCatalogue());
   app.post('/api/listings/:id/templates/:template', W, (req) => createFromTemplate(req.ws, req.userId, id(req), String((req.params as any).template), (req.body as any)?.inputs ?? {}, (req.body as any)?.size === 'story' ? 'story' : 'post'));
@@ -683,7 +687,7 @@ export async function buildServer() {
       } catch { /* show our own records and say the account could not be read */ }
     }
     tiles.sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
-    return { account: conn ? connView(conn) : null, synced, timezone: w.timezone, tiles };
+    return { account: conn ? connView(conn) : null, synced, timezone: w.timezone, tiles, showings: await showingsBetween(db, w.timezone) };
   }));
   app.get('/api/notifications', W, (req) => tx(req, (db) => many(db, `select id, kind, title, body, link, state, created_at from notifications
     where kind <> 'digest_sent' and ($1 or state <> 'cleared') order by created_at desc limit $2`, [(req.query as any).all === '1', (req.query as any).all === '1' ? 200 : 50])));

@@ -1,6 +1,7 @@
 // Instagram messages and comments: bring them in, sort them, draft a reply, and send only what the agent approves
 // (or, when the agent has turned it on, simple factual answers).
 import { z } from 'zod';
+import { bookFromConversation, matchSlot, openSlots, slotLabel, type Slot } from './scheduling.js';
 import { audit, emit, many, one, ownerPool, withWorkspace, type Db } from '../db.js';
 import { completeJson } from '../lib/ai.js';
 import { HttpError } from '../lib/http.js';
@@ -103,11 +104,43 @@ export async function draftReply(ws: string, itemId: string, force = false) {
       try { return await sendReply(ws, null, itemId, auto.text, byDm ? 'dm' : 'public'); } catch { return withWorkspace(ws, (db) => one(db, 'select * from inbox_items where id = $1', [itemId])); }
     }
   }
+  // They may be answering showing times offered earlier in this conversation. If so, hold that time and say so.
+  if (!force && item.from_handle && ['new', 'drafted'].includes(item.status)) {
+    const prev = await withWorkspace(ws, (db) => one(db, `select id, listing_id, offered_slots from inbox_items where connection_id = $1 and lower(from_handle) = lower($2) and id <> $3 and status = 'replied'
+      and offered_slots is not null and listing_id is not null and replied_at > now() - interval '72 hours' order by replied_at desc limit 1`, [item.connection_id, item.from_handle, itemId]));
+    const slots = (prev?.offered_slots ?? []) as Slot[], zone = prev ? ((await withWorkspace(ws, (db) => one(db, 'select timezone from workspaces limit 1'))).timezone as string) : '';
+    const pick = prev ? await matchSlot(item.body, slots, zone) : null;
+    if (prev && pick !== null) {
+      const booked = await withWorkspace(ws, async (db) => {
+        const s = await bookFromConversation(db, ws, { listingId: prev.listing_id, itemId, start: slots[pick].start });
+        if (!s) return null;
+        const text = `You're booked for ${slots[pick].label} at ${s.title}. See you there! If anything changes, just message me.`;
+        const u = await one(db, `update inbox_items set intent = 'showing', priority = 0, simple = false, listing_id = $2, draft_reply = $3, status = 'drafted', showing_id = $4,
+          reason = 'They picked one of the times you offered. It is held on your calendar and is confirmed when this reply is sent.' where id = $1 returning *`, [itemId, prev.listing_id, text, s.id]);
+        await db.query('update inbox_items set offered_slots = null where id = $1', [prev.id]);
+        await notify(db, ws, { kind: 'inbox_reply', subjectType: 'inbox_item', subjectId: itemId, title: `@${item.from_handle} picked a showing time`, body: `${slots[pick].label} at ${s.title}. Send the reply to confirm it.`, link: '/drafts' });
+        await emit(db, ws, 'inbox.updated', { itemId });
+        return { u, text };
+      });
+      if (booked) return (await autoSend(ws, itemId, booked.text, false)) ?? booked.u;
+    }
+  }
   const t = ctx.draftOthers || force ? await triage(ws, item, ctx.listings, ctx.agent) : { ...triageByRules(item, ctx.listings, ctx.agent), reply: '', reason: undefined };
+  // A showing request for a listing with availability set is answered with real open times, not a vague promise.
+  let offered: Slot[] | null = null;
+  if (t.intent === 'showing' && t.listingId && (ctx.draftOthers || force)) {
+    const slots = await withWorkspace(ws, (db) => openSlots(db, t.listingId!, 3));
+    const title = ctx.listings.find((l) => l.id === t.listingId)?.title ?? 'the home';
+    if (slots.length) {
+      offered = slots; t.simple = false;
+      t.reply = `Thanks for reaching out! I can show ${title} at ${slots.length === 1 ? 'this time' : 'these times'}:\n${slots.map((s) => `• ${s.label}`).join('\n')}\n${slots.length === 1 ? 'Does that work for you?' : 'Which works best for you?'}`;
+      t.reason = 'They asked for a showing. These are the next open times from the availability you set on the listing.';
+    } else t.reason = `${t.reason ? `${t.reason} ` : ''}Set showing availability on the listing and Shebly will offer real times.`.trim();
+  }
   const updated = await withWorkspace(ws, async (db) => {
     const status = t.intent === 'spam' ? 'dismissed' : 'drafted';
-    const u = await one(db, `update inbox_items set intent = $2, priority = $3, simple = $4, listing_id = $5, draft_reply = $6, reason = $8, status = case when status in ('new','drafted','failed') then $7 else status end
-      where id = $1 returning *`, [itemId, t.intent, t.priority, t.simple, t.listingId, t.reply || null, status, t.reason ?? null]);
+    const u = await one(db, `update inbox_items set intent = $2, priority = $3, simple = $4, listing_id = $5, draft_reply = $6, reason = $8, offered_slots = $9, status = case when status in ('new','drafted','failed') then $7 else status end
+      where id = $1 returning *`, [itemId, t.intent, t.priority, t.simple, t.listingId, t.reply || null, status, t.reason ?? null, offered ? JSON.stringify(offered) : null]);
     if (['showing', 'price', 'availability'].includes(t.intent) && !(await one(db, 'select 1 from leads where inbox_item_id = $1', [itemId]))) {
       const lead = await one(db, `insert into leads(workspace_id, source, listing_id, inbox_item_id, handle, name, message, follow_up_at) values ($1,$2,$3,$4,$5,$5,$6, now()) returning id`,
         [ws, item.kind, t.listingId, itemId, item.from_handle, item.body.slice(0, 1000)]);
@@ -118,15 +151,19 @@ export async function draftReply(ws: string, itemId: string, force = false) {
     return u;
   });
   // Auto mode for replies: send what was just drafted, within the level the owner chose and a daily ceiling.
-  if (updated?.status === 'drafted' && t.reply && !force) {
-    const auto = await withWorkspace(ws, async (db) => {
-      const w = await one(db, 'select auto_reply, kill_switch from workspaces limit 1');
-      if (!w || w.auto_reply === 'off' || w.kill_switch || (w.auto_reply === 'simple' && !t.simple)) return false;
-      return (await one(db, `select count(*)::int as n from inbox_items where auto_replied and replied_at > now() - interval '24 hours'`)).n < AUTO_REPLY_DAILY_LIMIT;
-    });
-    if (auto) { try { return await sendReply(ws, null, itemId, t.reply, 'public'); } catch { /* stays drafted for a person */ } }
-  }
+  if (updated?.status === 'drafted' && t.reply && !force) return (await autoSend(ws, itemId, t.reply, t.simple)) ?? updated;
   return updated;
+}
+
+/** Auto mode for replies: sends what was just drafted, within the level the owner chose and a daily ceiling. Null when it did not send. */
+async function autoSend(ws: string, itemId: string, text: string, simple: boolean) {
+  const auto = await withWorkspace(ws, async (db) => {
+    const w = await one(db, 'select auto_reply, kill_switch from workspaces limit 1');
+    if (!w || w.auto_reply === 'off' || w.kill_switch || (w.auto_reply === 'simple' && !simple)) return false;
+    return (await one(db, `select count(*)::int as n from inbox_items where auto_replied and replied_at > now() - interval '24 hours'`)).n < AUTO_REPLY_DAILY_LIMIT;
+  });
+  if (!auto) return null;
+  try { return await sendReply(ws, null, itemId, text, 'public'); } catch { return null; /* stays drafted for a person */ }
 }
 
 /** Sends a reply to Instagram. The row is claimed first, so two clicks or two workers cannot send twice. */
@@ -163,6 +200,15 @@ export async function sendReply(ws: string, userId: string | null, itemId: strin
   return withWorkspace(ws, async (db) => {
     const u = await one(db, `update inbox_items set status = 'replied', reply_text = $2, replied_at = now(), replied_by = $3, auto_replied = $4, reply_via = $5 where id = $1 returning *`, [itemId, text, userId, userId === null, via]);
     await clearNotifications(db, itemId, ['inbox_reply']);
+    if (u.showing_id) {
+      // The buyer has now been told, so the held time becomes a confirmed showing.
+      const s = await one(db, `update showings set status = 'confirmed' where id = $1 and status = 'requested' returning id, address, start_at`, [u.showing_id]);
+      if (s) {
+        const zone = (await one(db, 'select timezone from workspaces limit 1')).timezone as string;
+        await notify(db, ws, { kind: 'showing_booked', subjectType: 'inbox_item', subjectId: itemId, title: `Showing booked at ${s.address}`, body: `${slotLabel(s.start_at, zone)} with @${u.from_handle}. It is on your calendar.`, link: '/clients/showings' });
+        await emit(db, ws, 'showing.updated', { showingId: s.id });
+      }
+    }
     await audit(db, ws, userId ? { type: 'user', id: userId } : { type: 'system' }, 'inbox.replied', itemId, { kind: claim.item.kind, auto: userId === null, via });
     await emit(db, ws, 'inbox.updated', { itemId });
     return u;
