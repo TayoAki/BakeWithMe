@@ -5,6 +5,8 @@ import { api, type ActivityRow, type Connection, type PrivacyRequest, type Usage
 import { useAction, useAnnounce, useQuery, useSession } from '../hooks';
 import { Chip, ErrorNote, Field, Loading, PageHeader, PageState, ZoneSelect, fmtInstant, hourLabel, usd, zoneLabel } from '../ui';
 import { DEFAULT_COLOR } from './Welcome';
+import { isStore } from '../product';
+import { StoreCard } from './Store';
 
 const HOURS = Array.from({ length: 24 }, (_, h) => h);
 const KIND_LABEL: Record<string, string> = { render: 'Image renders', source_fetch: 'Listing page imports', model_fast: 'Writing (fast model)', model_smart: 'Writing (larger model)' };
@@ -427,7 +429,7 @@ function EmailCard() {
 }
 
 const SECTIONS = [
-  { id: 'workspace', label: 'Workspace' }, { id: 'instagram', label: 'Instagram' }, { id: 'email', label: 'Email' }, { id: 'publishing', label: 'Publishing' },
+  { id: 'workspace', label: 'Workspace' }, { id: 'instagram', label: 'Instagram' }, ...(isStore() ? [{ id: 'store', label: 'Store' }] : []), { id: 'email', label: 'Email' }, { id: 'publishing', label: 'Publishing' },
   { id: 'notifications', label: 'Notifications' }, { id: 'usage', label: 'Usage' }, { id: 'privacy', label: 'Privacy' }, { id: 'style', label: 'Content style' }, { id: 'activity', label: 'Activity' }, { id: 'account', label: 'Account' },
 ];
 
@@ -446,6 +448,7 @@ export function SettingsPage() {
           </div>
           {section === 'workspace' && <WorkspaceCard key={`ws-${s.workspace.id}`} s={s} reload={q.reload} />}
           {section === 'instagram' && <ConnectionCard />}
+          {section === 'store' && <StoreCard />}
           {section === 'publishing' && <><WorkflowCard s={s} reload={q.reload} /><AutoModeCard s={s} reload={q.reload} /></>}
           {section === 'notifications' && <NotificationsCard s={s} reload={q.reload} />}
           {section === 'usage' && <><PlanCard /><UsageCard /></>}

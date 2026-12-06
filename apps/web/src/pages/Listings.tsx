@@ -5,6 +5,7 @@ import { useAction, useQuery } from '../hooks';
 import { ListingCard } from './ListingCard';
 import { Empty, ErrorNote, Field, Icon, PageHeader, PageState } from '../ui';
 import { isStore, w } from '../product';
+import { StorePicker } from './Store';
 
 function AddListing({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
@@ -61,11 +62,12 @@ function AddListing({ onClose }: { onClose: () => void }) {
 export function ListingsPage() {
   const q = useQuery<ListingRow[]>('/api/listings', ['listing.updated']);
   const [params, setParams] = useSearchParams();
-  const adding = params.get('add') === '1';
+  const adding = params.get('add') === '1', picking = isStore() && params.get('pick') === '1';
   const setAdding = (v: boolean) => setParams(v ? { add: '1' } : {}, { replace: true });
   return (
     <div className="page page-wide">
-      <PageHeader title="Listings" actions={!adding && <><Link className="btn" to="/listings/changes"><Icon name="refresh" size={16} />{w('Listing changes')}</Link><button type="button" className="btn btn-primary" onClick={() => setAdding(true)}><Icon name="plus" size={16} />{w('Add listing')}</button></>} />
+      <PageHeader title="Listings" actions={!adding && <><Link className="btn" to="/listings/changes"><Icon name="refresh" size={16} />{w('Listing changes')}</Link><button type="button" className={isStore() ? 'btn' : 'btn btn-primary'} onClick={() => setAdding(true)}><Icon name="plus" size={16} />{w('Add listing')}</button>{isStore() && !picking && <button type="button" className="btn btn-primary" onClick={() => setParams({ pick: '1' }, { replace: true })}>Pick from your store</button>}</>} />
+      {picking && <StorePicker onClose={() => setParams({}, { replace: true })} />}
       {adding && <AddListing onClose={() => setAdding(false)} />}
       <PageState q={q}>{(rows) => rows.length === 0 ? (
         !adding ? (
