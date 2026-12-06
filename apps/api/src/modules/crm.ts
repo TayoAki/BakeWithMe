@@ -11,8 +11,11 @@ import { ProviderError, toProviderConnection } from '../providers/index.js';
 import { getMailbox, sendFromMailbox } from '../providers/mailbox.js';
 import { coverUrls } from './routines.js';
 import { memberOf, teamNames, type Me } from './team.js';
+import { isFashion, pack } from '../vertical/index.js';
 
-export const STAGES = ['buyer_lead', 'seller_lead', 'past_client', 'other'] as const;
+export const STAGES = ['buyer_lead', 'seller_lead', 'past_client', 'other', 'follower', 'shopper', 'customer', 'vip'] as const;
+/** A stage must be one this product uses. A new person starts in the product's first stage. */
+const stageFor = (stage: string | undefined) => { const ids = pack().stages.map((s) => s.id); if (stage === undefined) return ids[0]; if (!ids.includes(stage)) throw new HttpError(422, `Choose one of these stages: ${pack().stages.map((s) => s.label).join(', ')}.`); return stage; };
 interface Step { days: number; label: string }
 const SEQUENCES: { key: string; name: string; audience: string; steps: Step[] }[] = [
   { key: 'seller_nurture', name: 'Seller nurture', audience: 'seller_lead', steps: [{ days: 0, label: 'Introduce yourself' }, { days: 7, label: 'Send market update' }, { days: 21, label: 'Review timing' }, { days: 45, label: 'Offer a pricing conversation' }] },
@@ -51,7 +54,7 @@ const contactInput = z.object({
   name: z.string().trim().min(1).max(100),
   igHandle: z.string().trim().transform((h) => h.replace(/^@/, '').replace(/^https?:\/\/(www\.)?instagram\.com\//i, '').replace(/[/?].*$/, '').toLowerCase()).pipe(z.string().regex(/^[a-z0-9._]{1,30}$/, 'That does not look like an Instagram handle').or(z.literal(''))).optional(),
   email: z.string().trim().email().max(200).optional().or(z.literal('').transform(() => undefined)),
-  phone: z.string().trim().max(40).optional(), stage: z.enum(STAGES).default('buyer_lead'), address: z.string().trim().max(200).default(''),
+  phone: z.string().trim().max(40).optional(), stage: z.enum(STAGES).optional(), address: z.string().trim().max(200).default(''),
   listingId: z.string().uuid().nullish(), leadId: z.string().uuid().nullish(), ownerId: z.string().uuid().nullish(), sequenceId: z.string().uuid().nullish(),
   igUserId: z.string().max(80).optional(),
   nextLabel: z.string().trim().max(80).optional(), nextDue: z.string().datetime().optional(), notes: z.string().max(4000).optional(),
@@ -78,7 +81,7 @@ export async function createContact(db: Db, ws: string, userId: string, raw: unk
   // Their Instagram id is known once they have sent a direct message; it is what a DM is addressed to.
   const igId = b.igUserId ?? (lead?.kind === 'dm' ? lead.external_ref : null) ?? (handle ? (await one(db, `select external_ref from inbox_items where kind = 'dm' and lower(from_handle) = $1 and external_ref is not null order by received_at desc limit 1`, [handle]))?.external_ref : null) ?? null;
   const c = await one(db, `insert into contacts(workspace_id, name, email, phone, stage, address, listing_id, lead_id, owner_user_id, notes, profile, ig_handle, ig_user_id) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) returning id`,
-    [ws, b.name, b.email ?? null, b.phone ?? null, b.stage, b.address, b.listingId ?? lead?.listing_id ?? null, lead?.id ?? null, b.ownerId ?? me.userId, b.notes ?? '', JSON.stringify(b.profile ?? {}), handle, igId]);
+    [ws, b.name, b.email ?? null, b.phone ?? null, stageFor(b.stage), b.address, b.listingId ?? lead?.listing_id ?? null, lead?.id ?? null, b.ownerId ?? me.userId, b.notes ?? '', JSON.stringify(b.profile ?? {}), handle, igId]);
   if (b.sequenceId) await enroll(db, ws, c.id, b.sequenceId);
   else if (b.nextLabel) await db.query(`insert into touches(workspace_id, contact_id, channel, context, label, due_at) values ($1,$2,(select case when ig_handle is not null then 'dm' else 'email' end from contacts where id = $2),'nurture',$3,$4)`, [ws, c.id, b.nextLabel, b.nextDue ?? new Date()]);
   if (lead) await db.query(`update leads set status = case when status = 'new' then 'qualified' else status end, updated_at = now() where id = $1`, [lead.id]);
@@ -98,7 +101,7 @@ export async function updateContact(db: Db, ws: string, userId: string, id: stri
     await db.query(`update touches set channel = $2 where contact_id = $1 and status = 'planned'`, [id, b.igHandle ? 'dm' : 'email']);
   }
   await db.query(`update contacts set name = $2, email = $3, phone = $4, stage = $5, address = $6, owner_user_id = $7, notes = $8, profile = $9, listing_id = $10, updated_at = now() where id = $1`,
-    [id, b.name ?? cur.name, b.email === undefined ? cur.email : b.email, b.phone ?? cur.phone, b.stage ?? cur.stage, b.address ?? cur.address, b.ownerId === undefined ? cur.owner_user_id : b.ownerId, b.notes ?? cur.notes,
+    [id, b.name ?? cur.name, b.email === undefined ? cur.email : b.email, b.phone ?? cur.phone, b.stage ? stageFor(b.stage) : cur.stage, b.address ?? cur.address, b.ownerId === undefined ? cur.owner_user_id : b.ownerId, b.notes ?? cur.notes,
       JSON.stringify({ ...cur.profile, ...(b.profile ?? {}) }), b.listingId === undefined ? cur.listing_id : b.listingId]);
   if (b.sequenceId && b.sequenceId !== cur.sequence_id) await enroll(db, ws, id, b.sequenceId);
   if (b.nextLabel) await db.query(`insert into touches(workspace_id, contact_id, channel, context, label, due_at) values ($1,$2,(select case when ig_handle is not null then 'dm' else 'email' end from contacts where id = $2),'nurture',$3,$4)`, [ws, id, b.nextLabel, b.nextDue ?? new Date()]);

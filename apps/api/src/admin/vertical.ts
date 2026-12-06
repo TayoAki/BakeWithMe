@@ -4,10 +4,12 @@
 //
 // Each `sql` is run by the owner role across every workspace and must return rows of (workspace_id, n).
 
+import { isFashion, pack } from '../vertical/index.js';
+
 export interface Counter { key: string; label: string; sql: string }
 export interface FunnelStep { key: string; label: string; /** Rows of (workspace_id) that have reached this step. */ sql: string }
 
-export const VERTICAL = {
+const REALTOR = {
   product: 'RealtorOS',
   /** What one customer account does with the product, counted per workspace. Shown as columns and on the detail page. */
   counters: [
@@ -36,3 +38,24 @@ export const VERTICAL = {
   /** The connected account shown beside a workspace, if the product has one. Rows of (workspace_id, label). */
   connection: `select distinct on (workspace_id) workspace_id, '@' || handle || ' · ' || provider as label from connections where state = 'active' order by workspace_id, created_at desc`,
 };
+
+/** The same shape for a fashion store: products instead of listings, people instead of clients, no showings. */
+const FASHION: typeof REALTOR = {
+  ...REALTOR,
+  product: pack().name,
+  counters: [
+    { key: 'listings', label: 'Products', sql: `select workspace_id, count(*)::int as n from listings where status <> 'archived' group by 1` },
+    ...REALTOR.counters.filter((c) => ['scheduled', 'published', 'messages', 'replies', 'pages', 'designs'].includes(c.key)),
+    { key: 'leads', label: 'Subscribers', sql: `select workspace_id, count(*)::int as n from leads group by 1` },
+    { key: 'contacts', label: 'People', sql: `select workspace_id, count(*)::int as n from contacts group by 1` },
+    { key: 'customers', label: 'Customers', sql: `select workspace_id, count(*)::int as n from contacts where stage in ('customer','vip') group by 1` },
+  ],
+  funnel: [
+    REALTOR.funnel[0], REALTOR.funnel[1],
+    { key: 'listing', label: 'Confirmed a product', sql: `select distinct workspace_id from listings where status = 'verified'` },
+    { key: 'drafted', label: 'Had a drop drafted', sql: `select distinct workspace_id from campaigns` },
+    REALTOR.funnel[4], REALTOR.funnel[5],
+    { key: 'person', label: 'Heard from a follower', sql: `select distinct workspace_id from contacts` },
+  ],
+};
+export const VERTICAL = isFashion() ? FASHION : REALTOR;

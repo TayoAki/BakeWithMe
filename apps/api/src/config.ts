@@ -39,6 +39,8 @@ export const config = {
   s3: { endpoint: env('S3_ENDPOINT'), bucket: env('S3_BUCKET'), key: env('S3_ACCESS_KEY_ID'), secret: env('S3_SECRET_ACCESS_KEY') },
   dataDir: resolve(ROOT, env('DATA_DIR', '.data')),
   alertWebhook: env('ALERT_WEBHOOK_URL'),
+  /** Which product this deployment is: 'realtor' (the default) or 'fashion'. */
+  product: (process.env.PRODUCT ?? 'realtor').trim().toLowerCase(),
   /** Emails of the people who run the product and may open the admin area. Comma-separated. */
   adminEmails: (process.env.ADMIN_EMAILS ?? '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean),
   resendKey: env('RESEND_API_KEY'),

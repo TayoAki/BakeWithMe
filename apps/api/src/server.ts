@@ -18,6 +18,7 @@ import { approveBatch, cancelDelivery, markPublished, releaseHeld, retryDelivery
 import { addOwnMedia, addReel, assetUrl, editPost, removeReel, saveDesign } from './modules/campaign.js';
 import { publishedContent, refreshWorkspaceStats } from './modules/stats.js';
 import { createFromTemplate } from './modules/templates.js';
+import { publicPack } from './vertical/index.js';
 import { getShowingRules, openSlots, setShowingRules, showingsBetween } from './modules/scheduling.js';
 import { admitSignup, createInvite, createResetLink, isAdmin, listBugs, listInvites, listUsers, listWorkspaces, overview, recentAdminEvents, returnInvite, setBug, setInviteDisabled, setSignupMode, setUserDisabled, setWorkspaceSuspended, signupMode, usePasswordReset, workspaceDetail } from './admin/admin.js';
 import { deleteDesign, designFile, fullCatalogue, getDesign, listDesigns, makeDesign, saveDesignDoc } from './modules/studio.js';
@@ -110,6 +111,7 @@ export async function buildServer() {
     return { ok: true };
   });
   app.get('/api/auth/signup-mode', async () => ({ mode: await signupMode() }));
+  app.get('/api/product', async () => publicPack());
   app.post('/api/auth/reset', async (req) => {
     const b = z.object({ token: z.string().min(20).max(200), password: z.string().min(8).max(200) }).parse(req.body);
     return usePasswordReset(b.token, b.password);

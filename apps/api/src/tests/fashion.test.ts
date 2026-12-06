@@ -1,0 +1,111 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { config } from '../config.js';
+import { closePools, many, one, ownerPool, withWorkspace } from '../db.js';
+import { validateCaption } from '../modules/campaign.js';
+import { createContact } from '../modules/crm.js';
+import { syncWorkspaceInbox } from '../modules/inbox.js';
+import { addPhoto, createManual, parseListingHtml, verifyListing } from '../modules/listings.js';
+import { advanceRun, createLaunchRun } from '../modules/runs.js';
+import { pack, publicPack } from '../vertical/index.js';
+import { makeWorkspace, photo, runStatus } from './helpers.js';
+
+// This file runs the app as the fashion product. Every other test file runs it as RealtorOS.
+beforeAll(() => { (config as { product: string }).product = 'fashion'; });
+afterAll(async () => { (config as { product: string }).product = 'realtor'; await closePools(); });
+
+const DRESS = { name: 'Marlow Linen Dress', price: '148', sizes: 'XS, S, M, L, XL', colors: 'Ecru, Black', materials: '100% organic linen', category: 'Dress', availability: 'In stock', productUrl: 'https://shop.example/products/marlow-linen-dress', description: 'A relaxed midi dress cut from washed linen, with side pockets and a tie back.' };
+async function product(w: { ws: string; userId: string }, facts: Record<string, unknown> = DRESS, photos = 3) {
+  const { listingId } = await withWorkspace(w.ws, (db) => createManual(db, w.ws, w.userId, facts));
+  for (let i = 0; i < photos; i++) { const b = await photo(i + 7); await withWorkspace(w.ws, (db) => addPhoto(db, w.ws, listingId, b)); }
+  await withWorkspace(w.ws, (db) => verifyListing(db, w.ws, w.userId, listingId, true));
+  return listingId;
+}
+const inbound = (accountId: string, kind: 'dm' | 'comment', from: string, body: string) =>
+  ownerPool.query('insert into sandbox_inbox(id, account_id, kind, from_id, from_handle, body) values ($1,$2,$3,$4,$5,$6)', [`${kind}_${from}_${Date.now()}_${Math.random().toString(36).slice(2)}`, accountId, kind, `id_${from}`, from, body]);
+const item = (ws: string, from: string) => withWorkspace(ws, (db) => one(db, 'select * from inbox_items where from_handle = $1 order by created_at desc limit 1', [from]));
+const person = (ws: string, handle: string) => withWorkspace(ws, (db) => one(db, 'select name, stage, ig_handle from contacts where ig_handle = $1', [handle]));
+
+describe('the fashion product', () => {
+  it('describes itself: products, drops and people, with no showings or deal screens', () => {
+    const p = publicPack();
+    expect(p.record).toMatchObject({ one: 'product', Many: 'Products' });
+    expect(p.person.Many).toBe('People');
+    expect(p.launch.noun).toBe('drop');
+    expect(p.facts.map((f) => f.key)).toEqual(expect.arrayContaining(['name', 'price', 'sizes', 'colors', 'materials', 'productUrl']));
+    expect(p.facts.some((f) => ['address', 'beds', 'baths'].includes(f.key))).toBe(false);
+    expect(p.hidden).toEqual(expect.arrayContaining(['showings', 'transactions']));
+    expect(pack().stages.map((s) => s.id)).toEqual(['follower', 'shopper', 'customer', 'vip', 'other']);
+  });
+
+  it('keeps a product record: a name and a price are needed, and a store page is read for its details', async () => {
+    const w = await makeWorkspace();
+    await expect(withWorkspace(w.ws, (db) => createManual(db, w.ws, w.userId, { price: '40' }))).rejects.toMatchObject({ status: 400, message: 'Add at least the product name.' });
+    const { listingId } = await withWorkspace(w.ws, (db) => createManual(db, w.ws, w.userId, { name: 'Sample Tee' }));
+    await expect(withWorkspace(w.ws, (db) => verifyListing(db, w.ws, w.userId, listingId, true))).rejects.toMatchObject({ status: 422, message: 'Add the price before confirming.' });
+    const id = await product(w);
+    const l = await withWorkspace(w.ws, (db) => one(db, 'select l.title, l.status, r.facts from listings l join listing_revisions r on r.id = l.current_revision_id where l.id = $1', [id]));
+    expect(l).toMatchObject({ title: 'Marlow Linen Dress', status: 'verified', facts: { price: 148, sizes: 'XS, S, M, L, XL', materials: '100% organic linen' } });
+    const page = `<html><head><title>Juno Wool Coat | Northfold</title><script type="application/ld+json">${JSON.stringify({ '@type': 'Product', name: 'Juno Wool Coat', sku: 'NF-204', color: 'Camel', material: '80% wool, 20% nylon', description: 'A double-breasted coat.', image: ['/img/coat-1.jpg', '/img/coat-2.jpg'], offers: { price: '320.00', availability: 'https://schema.org/OutOfStock' } })}</script></head></html>`;
+    const read = parseListingHtml(page, 'https://northfold.example/products/juno-wool-coat');
+    expect(read.facts).toMatchObject({ name: 'Juno Wool Coat', price: 320, sku: 'NF-204', colors: 'Camel', materials: '80% wool, 20% nylon', availability: 'Sold out', productUrl: 'https://northfold.example/products/juno-wool-coat' });
+    expect(read.images).toEqual(['https://northfold.example/img/coat-1.jpg', 'https://northfold.example/img/coat-2.jpg']);
+  });
+
+  it('drafts a drop from the product: three posts and a story that say only what the product says', async () => {
+    const w = await makeWorkspace(), id = await product(w);
+    const { runId } = await withWorkspace(w.ws, (db) => createLaunchRun(db, w.ws, w.userId, id, null));
+    await advanceRun(w.ws, runId);
+    expect(await runStatus(w.ws, runId)).toBe('needs_review');
+    const posts = await withWorkspace(w.ws, (db) => many(db, 'select p.kind, p.caption, p.alt_text, p.doc, p.warnings from post_versions p join campaigns c on c.id = p.campaign_id where c.run_id = $1 and p.is_current order by p.slot', [runId]));
+    expect(posts.map((p) => p.kind)).toEqual(['photo', 'photo', 'carousel', 'story']);
+    expect(posts[0].doc.slides[0]).toMatchObject({ eyebrow: 'New drop', headline: 'Marlow Linen Dress', sub: '$148' });
+    expect(posts[1].doc.slides[0].headline).toBe('100% organic linen');
+    expect(posts[3].doc.slides[0].footer).toBe('Link in bio');
+    for (const p of posts) { expect(p.caption).toContain('Marlow Linen Dress'); expect(p.caption).not.toMatch(/listing|showing|bed|bath/i); expect(p.warnings).toEqual([]); expect(p.alt_text).toMatch(/of Marlow Linen Dress in Ecru\.$/); }
+    expect(posts[0].caption).toContain('Link in bio to shop.');
+  });
+
+  it('checks captions against the product: prices, discounts, stock and claims that need evidence', () => {
+    const f = { name: 'Marlow Linen Dress', price: 148, materials: '100% organic linen' }, sale = { ...f, price: 111, compareAtPrice: 148 };
+    expect(validateCaption('Marlow Linen Dress, $148. Link in bio.', f)).toEqual({ ok: true, warnings: [] });
+    expect(validateCaption('Now only $99!', f).ok).toBe(false);
+    expect(validateCaption('On sale this week.', f)).toMatchObject({ ok: false });
+    expect(validateCaption('Was $148, now $111. 25% off.', sale)).toEqual({ ok: true, warnings: [] });
+    expect(validateCaption('40% off today', sale).ok).toBe(false);
+    expect(validateCaption('Shop now!', { ...f, availability: 'Sold out' }).ok).toBe(false);
+    // "Organic" is on the materials line, so saying it is not a new claim; "sustainable" is.
+    expect(validateCaption('Cut from organic linen.', f).warnings).toEqual([]);
+    expect(validateCaption('Our most sustainable dress yet.', f).warnings[0]).toMatch(/environmental or ethical claim/);
+    expect(validateCaption('Only 3 left, selling fast.', f).warnings[0]).toMatch(/stock or time is limited/);
+    expect(validateCaption('So slimming on everyone.', f).warnings[0]).toMatch(/wearer's body/);
+  });
+
+  it('answers store questions from the product, and turns everyone who writes in into a person', async () => {
+    const w = await makeWorkspace();
+    await product(w);
+    await inbound(w.accountId, 'comment', 'ava.wears', 'Obsessed with this!!');
+    await inbound(w.accountId, 'dm', 'tall.tess', 'What sizes does the Marlow Linen Dress come in?');
+    await inbound(w.accountId, 'comment', 'linkplease', 'Link?');
+    await inbound(w.accountId, 'dm', 'late.parcel', 'Hi, my order hasn\'t arrived yet');
+    await inbound(w.accountId, 'comment', 'spam.bot', 'Click my link for free followers');
+    await syncWorkspaceInbox(w.ws);
+    expect(await item(w.ws, 'tall.tess')).toMatchObject({ intent: 'details', simple: true, draft_reply: 'Marlow Linen Dress comes in XS, S, M, L, XL. Happy to send measurements if that helps!' });
+    expect((await item(w.ws, 'linkplease')).draft_reply).toBe('You can shop Marlow Linen Dress here: https://shop.example/products/marlow-linen-dress');
+    expect(await item(w.ws, 'late.parcel')).toMatchObject({ intent: 'other', priority: 0, simple: false });
+    expect((await item(w.ws, 'late.parcel')).draft_reply).toMatch(/order number/);
+    expect((await item(w.ws, 'spam.bot')).status).toBe('dismissed');
+    // The inbox is the customer list.
+    expect(await person(w.ws, 'ava.wears')).toMatchObject({ name: '@ava.wears', stage: 'follower' });
+    expect(await person(w.ws, 'tall.tess')).toMatchObject({ stage: 'shopper' });
+    expect(await person(w.ws, 'spam.bot')).toBeFalsy();
+    await inbound(w.accountId, 'dm', 'ava.wears', 'How much is it?');
+    await syncWorkspaceInbox(w.ws);
+    expect((await item(w.ws, 'ava.wears')).draft_reply).toBe('Marlow Linen Dress is $148. The link is in our bio.');
+    expect((await person(w.ws, 'ava.wears')).stage).toBe('shopper');
+    expect((await withWorkspace(w.ws, (db) => many(db, 'select 1 from contacts'))).length).toBe(4);
+    // Stages belong to the product: a store has customers, not buyer leads.
+    await expect(withWorkspace(w.ws, (db) => createContact(db, w.ws, w.userId, { name: 'Wrong', email: 'w@example.com', stage: 'buyer_lead' }))).rejects.toMatchObject({ status: 422 });
+    const vip = await withWorkspace(w.ws, (db) => createContact(db, w.ws, w.userId, { name: 'Regular Rae', email: 'rae@example.com', stage: 'vip' }));
+    expect((await withWorkspace(w.ws, (db) => one(db, 'select stage from contacts where id = $1', [vip.id]))).stage).toBe('vip');
+  });
+});

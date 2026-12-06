@@ -12,6 +12,7 @@ import { storage } from '../lib/storage.js';
 import { recordUsage } from '../lib/usage.js';
 import { readListingPage, updateFacts, verifyListing, type Facts } from './listings.js';
 import { cancelRun, createLaunchRun } from './runs.js';
+import { isFashion, pack } from '../vertical/index.js';
 
 // ---------- daily plan ----------
 export interface PlanItem { key: string; kind: string; title: string; detail: string; link: string; priority: number; done: boolean; minutes: number; action: string }
@@ -343,7 +344,7 @@ export async function generateReport(ws: string, weekStart?: string) {
   const active = data.posts.published + data.inbox.received + data.leads.total > 0;
   const r = active ? await completeJson({
     tier: 'fast',
-    system: 'You write a three-sentence weekly summary for a solo real estate agent about their Instagram marketing. Plain, specific, encouraging without hype. Use only the numbers given; never invent figures or causes. Leave out anything that is zero unless it is the point. End with the single most useful next step.',
+    system: 'You write a three-sentence weekly summary for ' + pack().persona + ' about their Instagram marketing. Plain, specific, encouraging without hype. Use only the numbers given; never invent figures or causes. Leave out anything that is zero unless it is the point. End with the single most useful next step.',
     task: 'Reply with {"summary":"..."}.', data, schema: z.object({ summary: z.string().min(20).max(700) }), maxTokens: 300,
   }) : null;
   if (r) summary = r.data.summary.trim();

@@ -10,13 +10,17 @@ import { HttpError } from '../lib/http.js';
 import { FIRECRAWL_USD_PER_CREDIT, firecrawlEnabled, scrapeListing } from '../lib/firecrawl.js';
 import { notify } from '../lib/notify.js';
 import { invalidateSlot } from './delivery.js';
+import { isFashion, pack } from '../vertical/index.js';
 
 export interface Facts {
   address?: string; city?: string; state?: string; zip?: string;
   price?: number; beds?: number; baths?: number; sqft?: number;
   propertyType?: string; description?: string; listingStatus?: string; mlsNumber?: string; listedBy?: string;
+  // A product, when the deployment is a store rather than an agent.
+  name?: string; compareAtPrice?: number; category?: string; sizes?: string; colors?: string; materials?: string; availability?: string; productUrl?: string; sku?: string;
 }
-export const FACT_KEYS = ['address', 'city', 'state', 'zip', 'price', 'beds', 'baths', 'sqft', 'propertyType', 'description', 'listingStatus', 'mlsNumber', 'listedBy'] as const;
+export const FACT_KEYS = ['address', 'city', 'state', 'zip', 'price', 'beds', 'baths', 'sqft', 'propertyType', 'description', 'listingStatus', 'mlsNumber', 'listedBy',
+  'name', 'compareAtPrice', 'category', 'sizes', 'colors', 'materials', 'availability', 'productUrl', 'sku'] as const;
 
 function cleanFacts(input: Record<string, unknown>): Facts {
   const f: Facts = {};
@@ -24,10 +28,11 @@ function cleanFacts(input: Record<string, unknown>): Facts {
   const num = (k: keyof Facts) => { const v = Number(String(input[k] ?? '').replace(/[$,\s]/g, '')); if (Number.isFinite(v) && v > 0) (f as any)[k] = v; };
   str('address', 200); str('city', 80); str('state', 40); str('zip', 12); str('propertyType', 60); str('listingStatus', 40); str('description', 2000); str('mlsNumber', 40); str('listedBy', 160);
   num('price'); num('beds'); num('baths'); num('sqft');
+  str('name', 120); str('category', 60); str('sizes', 120); str('colors', 120); str('materials', 200); str('availability', 40); str('productUrl', 300); str('sku', 60); num('compareAtPrice');
   return f;
 }
-const titleOf = (f: Facts) => f.address ?? 'Untitled listing';
-const addressKey = (f: Facts) => `addr:${[f.address, f.zip].filter(Boolean).join(' ').toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+const titleOf = (f: Facts) => (isFashion() ? f.name ?? 'Untitled product' : f.address ?? 'Untitled listing');
+const addressKey = (f: Facts) => (isFashion() ? `product:${[f.name, f.sku].filter(Boolean).join(' ').toLowerCase().replace(/[^a-z0-9]+/g, '-')}` : `addr:${[f.address, f.zip].filter(Boolean).join(' ').toLowerCase().replace(/[^a-z0-9]+/g, '-')}`);
 
 // ---------- permitted fetch ----------
 async function assertPublicUrl(raw: string): Promise<URL> {
@@ -71,6 +76,12 @@ export function parseListingHtml(html: string, baseUrl: string): { facts: Facts;
       set('baths', n.numberOfBathroomsTotal ?? n.numberOfFullBathrooms, 'structured data');
       set('sqft', n.floorSize?.value, 'structured data');
       set('description', n.description, 'structured data');
+      if (typeof n['@type'] === 'string' && /^(Product|ProductGroup|IndividualProduct)$/.test(n['@type'])) {
+        // A store's product page. Only the first offer is read; anything else is for the owner to fill in.
+        set('name', n.name, 'structured data'); set('sku', n.sku ?? n.mpn, 'structured data'); set('category', typeof n.category === 'string' ? n.category.split('>').pop()?.trim() : undefined, 'structured data');
+        set('colors', n.color, 'structured data'); set('materials', n.material, 'structured data'); set('sizes', Array.isArray(n.size) ? n.size.join(', ') : n.size, 'structured data');
+        const av = String(offer?.availability ?? ''); set('availability', /OutOfStock|SoldOut/i.test(av) ? 'Sold out' : /PreOrder/i.test(av) ? 'Pre-order' : /LimitedAvailability/i.test(av) ? 'Low stock' : /InStock/i.test(av) ? 'In stock' : undefined, 'structured data');
+      }
       if (typeof n['@type'] === 'string' && /Residence|House|Apartment|Condo/i.test(n['@type'])) set('propertyType', n['@type'].replace(/([a-z])([A-Z])/g, '$1 $2'), 'structured data');
       for (const im of [n.image, n.photo].flat().filter(Boolean)) addImage(typeof im === 'string' ? im : im.url ?? im.contentUrl);
     }
@@ -81,6 +92,7 @@ export function parseListingHtml(html: string, baseUrl: string): { facts: Facts;
   const desc = meta('og:description') ?? meta('description') ?? '';
   const text = `${title} ${desc}`;
   set('description', desc, 'page description');
+  if (isFashion()) { set('name', title.split(/\s[|–—-]\s/)[0].trim(), 'page title'); set('productUrl', baseUrl, 'the link you pasted'); set('price', text.match(/\$\s?(\d[\d,]*(?:\.\d{2})?)/)?.[1], 'page text'); }
   set('price', text.match(/\$\s?([\d,]{5,})/)?.[1], 'page text');
   set('beds', text.match(/(\d+(?:\.\d)?)\s*(?:bd|beds?|bedrooms?)\b/i)?.[1], 'page text');
   set('baths', text.match(/(\d+(?:\.\d)?)\s*(?:ba|baths?|bathrooms?)\b/i)?.[1], 'page text');
@@ -124,7 +136,7 @@ const MAX_IMPORT_PHOTOS = 20;
 export async function readListingPage(rawUrl: string, opts: { photos?: boolean; maxPhotos?: number } = {}) {
   const url = await assertPublicUrl(rawUrl);
   let facts: Facts, provenance: Record<string, string>, images: string[], cost: { units: number; usd: number };
-  if (firecrawlEnabled() && process.env.ALLOW_PRIVATE_FETCH !== '1') {
+  if (firecrawlEnabled() && process.env.ALLOW_PRIVATE_FETCH !== '1' && !isFashion()) {
     const s = await scrapeListing(url.toString());
     facts = cleanFacts(s.facts);
     provenance = Object.fromEntries(Object.keys(facts).map((k) => [k, `read from ${url.hostname.replace(/^www\./, '')}`]));
@@ -160,7 +172,7 @@ export async function saveImported(db: Db, ws: string, userId: string, page: Awa
     await audit(db, ws, { type: 'user', id: userId }, 'listing.imported', id, { source: url.toString(), photos });
     await emit(db, ws, 'listing.updated', { listingId: id });
   }
-  const missing = ['address', 'price', 'beds', 'baths'].filter((k) => (facts as any)[k] === undefined);
+  const missing = (isFashion() ? ['name', 'price', 'sizes'] : ['address', 'price', 'beds', 'baths']).filter((k) => (facts as any)[k] === undefined);
   return { listingId: id, created, photos, missing };
 }
 
@@ -175,7 +187,7 @@ export async function importListing(ws: string, userId: string, rawUrl: string) 
 
 export async function createManual(db: Db, ws: string, userId: string, input: Record<string, unknown>) {
   const facts = cleanFacts(input);
-  if (!facts.address) throw new HttpError(400, 'Add at least the street address.');
+  if (isFashion() ? !facts.name : !facts.address) throw new HttpError(400, isFashion() ? 'Add at least the product name.' : 'Add at least the street address.');
   const provenance = Object.fromEntries(Object.keys(facts).map((k) => [k, 'entered by agent']));
   const { id, created } = await upsertListing(db, ws, addressKey(facts), facts, provenance, null);
   if (created) await audit(db, ws, { type: 'user', id: userId }, 'listing.created', id);
@@ -210,8 +222,8 @@ export async function updateFacts(db: Db, ws: string, userId: string, listingId:
 export async function verifyListing(db: Db, ws: string, userId: string, listingId: string, rightsConfirmed: boolean) {
   const cur = await one(db, 'select r.id, r.facts from listings l join listing_revisions r on r.id = l.current_revision_id where l.id = $1 for update of l', [listingId]);
   if (!cur) throw new HttpError(404, 'Listing not found.');
-  const missing = ['address', 'price'].filter((k) => cur.facts[k] === undefined);
-  if (missing.length) throw new HttpError(422, `Add the ${missing.join(' and ')} before confirming.`);
+  const missing = pack().required.filter((k) => cur.facts[k] === undefined);
+  if (missing.length) throw new HttpError(422, `Add the ${missing.map((k) => pack().facts.find((x) => x.key === k)?.label.toLowerCase() ?? k).join(' and ')} before confirming.`);
   const photos = await one(db, `select count(*)::int as n from assets where listing_id = $1 and kind = 'photo'`, [listingId]);
   if (photos.n > 0 && !rightsConfirmed) throw new HttpError(422, 'Confirm that you have the right to use these photos.');
   await db.query('update listing_revisions set verified_at = now(), verified_by = $1, rights_confirmed = $2 where id = $3', [userId, rightsConfirmed, cur.id]);

@@ -1,6 +1,8 @@
 // Instagram messages and comments: bring them in, sort them, draft a reply, and send only what the agent approves
 // (or, when the agent has turned it on, simple factual answers).
 import { z } from 'zod';
+import { isFashion } from '../vertical/index.js';
+import { FASHION_TRIAGE_SYSTEM, FASHION_WHY, fashionTriageByRules } from '../vertical/fashion.js';
 import { bookFromConversation, matchSlot, openSlots, slotLabel, type Slot } from './scheduling.js';
 import { audit, emit, many, one, ownerPool, withWorkspace, type Db } from '../db.js';
 import { completeJson } from '../lib/ai.js';
@@ -28,6 +30,7 @@ const money = (n: unknown) => (typeof n === 'number' ? `$${n.toLocaleString('en-
 
 /** Sorting and a reply without a model: keyword rules and the listing's confirmed facts. */
 export function triageByRules(item: { kind: string; body: string; context: string | null }, listings: ListingLite[], agent: string): Triage {
+  if (isFashion()) return fashionTriageByRules(item, listings);
   const t = item.body.toLowerCase();
   const about = listings.find((l) => l.title && (t.includes(l.title.toLowerCase()) || (item.context ?? '').toLowerCase().includes(l.title.toLowerCase()))) ?? (listings.length === 1 ? listings[0] : null);
   const f = about?.facts ?? {};
@@ -68,7 +71,7 @@ Never describe who a home or neighbourhood is suited to in terms of race, religi
 async function triage(ws: string, item: { kind: string; body: string; context: string | null; from_handle: string }, listings: ListingLite[], agent: string): Promise<Triage> {
   const rules = triageByRules(item, listings, agent);
   const r = await completeJson({
-    tier: 'fast', system: SYSTEM, task: 'Reply with {"intent":"...","priority":2,"simple":false,"listingId":null,"reply":"...","why":"..."}.',
+    tier: 'fast', system: isFashion() ? FASHION_TRIAGE_SYSTEM : SYSTEM, task: 'Reply with {"intent":"...","priority":2,"simple":false,"listingId":null,"reply":"...","why":"..."}.',
     data: { channel: item.kind === 'dm' ? 'direct message' : 'public comment', from: item.from_handle, message: item.body, postCaption: item.context, agentName: agent, listings: listings.slice(0, 12) },
     schema: triageSchema, maxTokens: 500,
   });
@@ -80,7 +83,7 @@ async function triage(ws: string, item: { kind: string; body: string; context: s
   const prices = [...d.reply.matchAll(/\$\s?([\d,]+(?:\.\d+)?)\s*([kKmM])?/g)].map((m) => Number(m[1].replace(/,/g, '')) * (m[2] ? (/[kK]/.test(m[2]) ? 1e3 : 1e6) : 1));
   const known = new Set(listings.map((l) => Number(l.facts.price)).filter(Boolean));
   if (prices.some((p) => !known.has(p))) return { ...rules, intent: d.intent, priority: d.priority, listingId, reason: `${WHY[d.intent]} A first draft mentioned a price that is not on the listing, so it was replaced.` };
-  return { intent: d.intent, priority: d.priority, simple: d.simple && d.intent !== 'showing', listingId, reply: d.intent === 'spam' ? '' : d.reply.trim() || rules.reply, reason: (d as any).why?.trim() || WHY[d.intent] };
+  return { intent: d.intent, priority: d.priority, simple: d.simple && d.intent !== 'showing', listingId, reply: d.intent === 'spam' ? '' : d.reply.trim() || rules.reply, reason: (d as any).why?.trim() || (isFashion() ? FASHION_WHY : WHY)[d.intent] };
 }
 
 async function context(db: Db) {
@@ -145,6 +148,13 @@ export async function draftReply(ws: string, itemId: string, force = false) {
       const lead = await one(db, `insert into leads(workspace_id, source, listing_id, inbox_item_id, handle, name, message, follow_up_at) values ($1,$2,$3,$4,$5,$5,$6, now()) returning id`,
         [ws, item.kind, t.listingId, itemId, item.from_handle, item.body.slice(0, 1000)]);
       await emit(db, ws, 'lead.created', { leadId: lead.id });
+    }
+    if (isFashion() && t.intent !== 'spam' && item.from_handle) {
+      const owner = await one(db, `select user_id from members where role = 'owner' order by created_at limit 1`);
+      const known = await one(db, 'select id, stage from contacts where lower(ig_handle) = lower($1)', [item.from_handle]);
+      if (!known && owner) await contactFromItem(db, ws, owner.user_id, itemId).catch(() => null);
+      // Someone who only followed along and now asks about a product has moved a step closer.
+      else if (known?.stage === 'follower' && ['price', 'details', 'availability'].includes(t.intent)) await db.query(`update contacts set stage = 'shopper', updated_at = now() where id = $1`, [known.id]);
     }
     if (t.priority <= 1) await notify(db, ws, { kind: 'inbox_reply', subjectType: 'inbox_item', subjectId: itemId, title: `@${item.from_handle || 'someone'} ${t.intent === 'showing' ? 'wants a showing' : 'asked a question'}`, body: item.body.slice(0, 140), link: `/inbox?item=${itemId}` });
     await emit(db, ws, 'inbox.updated', { itemId });
@@ -363,7 +373,8 @@ export async function contactFromItem(db: Db, ws: string, userId: string, itemId
   const existing = await one(db, 'select id from contacts where lower(ig_handle) = lower($1)', [item.from_handle]);
   if (existing) return { id: existing.id as string, created: false };
   const { createContact } = await import('./crm.js');
-  const stage = item.intent === 'showing' || item.intent === 'price' || item.intent === 'availability' || item.intent === 'details' ? 'buyer_lead' : 'other';
+  const asked = item.intent === 'showing' || item.intent === 'price' || item.intent === 'availability' || item.intent === 'details';
+  const stage = isFashion() ? (asked ? 'shopper' : 'follower') : asked ? 'buyer_lead' : 'other';
   const c = await createContact(db, ws, userId, { name: `@${item.from_handle}`, igHandle: item.from_handle, igUserId: item.kind === 'dm' ? item.external_ref ?? undefined : undefined, stage, listingId: item.listing_id, nextLabel: 'Follow up on their message', notes: `First reached out on Instagram: "${String(item.body).slice(0, 200)}"` });
   await emit(db, ws, 'inbox.updated', { itemId });
   return { id: c.id, created: true };

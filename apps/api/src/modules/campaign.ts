@@ -14,6 +14,8 @@ import { FormeUnavailable, formeRenderEnabled, renderDesign, renderToken } from 
 import { buildDesign, checkDesign, plainDesign, setRoleText } from './design.js';
 import { addPhoto } from './listings.js';
 import { activePreset } from './presets.js';
+import { isFashion } from '../vertical/index.js';
+import { dropPlan, FASHION_CAPTION_SYSTEM, FASHION_CAPTION_TASK, fashionCaptions, productName, validateFashionCaption, money as shopMoney } from '../vertical/fashion.js';
 
 /** Where the editor and the renderer fetch a listing photo from. Same origin, so the canvas can be exported. */
 export const assetUrl = (ws: string, assetId: string) => `/api/assets/${assetId}/image?ws=${ws}`;
@@ -27,6 +29,7 @@ const place = (f: Facts) => [f.city, f.state].filter(Boolean).join(', ');
 
 /** Deterministic copy used when no model is configured or its answer fails validation. */
 export function templateCaptions(f: Facts, brand: Brand): string[] {
+  if (isFashion()) return fashionCaptions(f, brand);
   const where = place(f) ? ` in ${place(f)}` : '';
   const sign = brand.displayName ? `\n\n${brand.displayName}` : '';
   return [
@@ -41,6 +44,7 @@ export function templateCaptions(f: Facts, brand: Brand): string[] {
  * must match the listing. Wording that could raise a fair-housing question is flagged for the agent.
  */
 export function validateCaption(caption: string, f: Facts): { ok: boolean; warnings: string[] } {
+  if (isFashion()) return validateFashionCaption(caption, f);
   const warnings: string[] = [];
   if (caption.length > 2200) return { ok: false, warnings: ['Caption is longer than Instagram allows (2,200 characters).'] };
   const num = (s: string) => Number(s.replace(/[,$]/g, ''));
@@ -74,9 +78,10 @@ async function draftCopy(facts: Facts, brand: Brand) {
   const fallback = templateCaptions(facts, brand);
   const r = await completeJson({
     tier: 'fast',
+    ...(isFashion() ? { system: FASHION_CAPTION_SYSTEM, task: FASHION_CAPTION_TASK } : {
     system: 'You write Instagram captions for a US real estate agent. Use only facts given in the data. Do not invent features, prices, schools or neighborhood claims. Never describe the kind of person who should live there. Plain, warm, specific. No emoji. No more than 3 hashtags.',
-    task: 'Write three captions as {"posts":[{"slot":1,"caption":"..."},{"slot":2,...},{"slot":3,...}]}. Slot 1 announces the new listing. Slot 2 highlights one or two features from the description. Slot 3 introduces a photo carousel tour. End each with an invitation to message the agent.',
-    data: { facts, agent: brand.displayName ?? null },
+    task: 'Write three captions as {"posts":[{"slot":1,"caption":"..."},{"slot":2,...},{"slot":3,...}]}. Slot 1 announces the new listing. Slot 2 highlights one or two features from the description. Slot 3 introduces a photo carousel tour. End each with an invitation to message the agent.' }),
+    data: { facts, [isFashion() ? 'brand' : 'agent']: brand.displayName ?? null },
     schema: captionSchema,
   });
   const captions = fallback.map((fb, i) => {
@@ -104,7 +109,8 @@ export async function draftPosts(ws: string, runId: string) {
   const footer = place(facts) || 'For sale';
   const alt = (what: string) => `${what} of ${facts.address}${place(facts) ? `, ${place(facts)}` : ''}.`;
   const tour = (photos.length >= 2 ? photos : [photos[0] ?? null, null]).slice(0, 5);
-  const posts: DraftPost[] = [
+  const drop = isFashion() ? dropPlan(facts, brand, photos.map((x) => x.id as string)) : null;
+  const posts: DraftPost[] = drop ? drop.posts.map((d, i) => ({ slot: d.slot, kind: d.kind, caption: captions[Math.min(i, 2) === 2 && d.slot === 4 ? 0 : Math.min(i, 2)], altText: drop.alt(d.what), doc: { template: d.template, slides: d.slides } })) : [
     { slot: 1, kind: 'photo', caption: captions[0], altText: alt('Exterior photo'),
       doc: { template: 'just_listed', slides: [{ photoAssetId: ph(0), eyebrow: 'Just listed', headline: facts.address!, sub: [place(facts), money(facts.price)].filter(Boolean).join(' · ') || statLine(facts), footer: statLine(facts) || footer }] } },
     { slot: 2, kind: 'photo', caption: captions[1], altText: alt('Interior photo'),
@@ -119,10 +125,10 @@ export async function draftPosts(ws: string, runId: string) {
     const again = await one(db, 'select id from campaigns where run_id = $1', [runId]);
     if (again) return again.id as string;
     const c = await one(db, 'insert into campaigns(workspace_id, run_id, listing_id, listing_revision_id, brief) values ($1,$2,$3,$4,$5) returning id',
-      [ws, runId, ctx.listingId, ctx.revisionId, { goal: 'Launch the listing with three posts', source: usage ? 'model' : 'template' }]);
+      [ws, runId, ctx.listingId, ctx.revisionId, { goal: isFashion() ? 'Announce the product with three posts and a story' : 'Launch the listing with three posts', source: usage ? 'model' : 'template' }]);
     for (const p of posts) {
       const v = validateCaption(p.caption, facts);
-      const design = buildDesign({ title: `${facts.address ?? 'Listing'} · post ${p.slot}`, preset: ctx.preset, slides: p.doc.slides, brand, photoUrl: (id) => assetUrl(ws, id), story: p.kind === 'story' });
+      const design = buildDesign({ title: `${(isFashion() ? facts.name : facts.address) ?? 'Post'} · post ${p.slot}`, preset: ctx.preset, slides: p.doc.slides, brand, photoUrl: (id) => assetUrl(ws, id), story: p.kind === 'story' });
       await db.query(`insert into post_versions(workspace_id, campaign_id, slot, version, kind, caption, alt_text, doc, warnings, design) values ($1,$2,$3,1,$4,$5,$6,$7,$8,$9)`,
         [ws, c.id, p.slot, p.kind, p.caption, p.altText, p.doc, v.warnings, design]);
     }
@@ -312,7 +318,8 @@ export async function addReel(ws: string, userId: string, campaignId: string, fi
   await storage.put(key, file.body, mov ? 'video/quicktime' : 'video/mp4');
   const facts = ctx.facts as Facts;
   const where = [facts.city, facts.state].filter(Boolean).join(', ');
-  const caption = `Take a look inside ${facts.address}${where ? ` in ${where}` : ''}.${facts.price ? ` Listed at $${facts.price.toLocaleString('en-US')}.` : ''} Message me for details or a private tour.`;
+  const caption = isFashion() ? `${productName(facts)} in motion.${facts.price ? ` ${shopMoney(facts.price)}.` : ''} ${facts.productUrl ? 'Link in bio to shop.' : 'Message us to order.'}`
+    : `Take a look inside ${facts.address}${where ? ` in ${where}` : ''}.${facts.price ? ` Listed at $${facts.price.toLocaleString('en-US')}.` : ''} Message me for details or a private tour.`;
   return withWorkspace(ws, async (db) => {
     const a = await one(db, `insert into assets(workspace_id, listing_id, kind, object_key, content_hash, mime, alt_text, rights) values ($1,$2,'video',$3,$4,$5,$6,'agent_confirmed')
       on conflict (workspace_id, kind, content_hash, listing_id) do update set object_key = excluded.object_key returning id`, [ws, ctx.listing_id, key, hash, mov ? 'video/quicktime' : 'video/mp4', `Video tour of ${facts.address}.`]);
@@ -369,11 +376,12 @@ export async function addOwnMedia(ws: string, userId: string, listingId: string,
     if (!slot) throw new HttpError(409, 'This review already has four posts of your own. Schedule or remove one first.');
     const facts = (await one(db, 'select rev.facts from campaigns c join listing_revisions rev on rev.id = c.listing_revision_id where c.id = $1', [run.campaignId])).facts as Facts;
     const where = [facts.city, facts.state].filter(Boolean).join(', ');
-    const caption = `${facts.address}${where ? `, ${where}` : ''}.${facts.price ? ` Listed at $${facts.price.toLocaleString('en-US')}.` : ''} Message me for details or a private tour.`;
+    const caption = isFashion() ? `${productName(facts)}.${facts.price ? ` ${shopMoney(facts.price)}.` : ''} ${facts.productUrl ? 'Link in bio to shop.' : 'Message us to order.'}`
+      : `${facts.address}${where ? `, ${where}` : ''}.${facts.price ? ` Listed at $${facts.price.toLocaleString('en-US')}.` : ''} Message me for details or a private tour.`;
     const doc = { template: unique.length > 1 ? 'carousel' : 'feature', slides: unique.map((a) => ({ photoAssetId: a, eyebrow: '', headline: '', sub: '', footer: '' })) };
-    const design = plainDesign(`${facts.address ?? 'Listing'} · your post`, unique, (a) => assetUrl(ws, a));
+    const design = plainDesign(`${(isFashion() ? facts.name : facts.address) ?? 'Post'} · your post`, unique, (a) => assetUrl(ws, a));
     const p = await one(db, `insert into post_versions(workspace_id, campaign_id, slot, version, kind, caption, alt_text, doc, warnings, created_by, design)
-      values ($1,$2,$3,(select coalesce(max(version), 0) + 1 from post_versions where campaign_id = $2 and slot = $3),$4,$5,$6,$7,$8,$9,$10) returning id`, [ws, run.campaignId, slot, unique.length > 1 ? 'carousel' : 'photo', caption, `Photo of ${facts.address}.`, doc, validateCaption(caption, facts).warnings, userId, design]);
+      values ($1,$2,$3,(select coalesce(max(version), 0) + 1 from post_versions where campaign_id = $2 and slot = $3),$4,$5,$6,$7,$8,$9,$10) returning id`, [ws, run.campaignId, slot, unique.length > 1 ? 'carousel' : 'photo', caption, `Photo of ${isFashion() ? productName(facts) : facts.address}.`, doc, validateCaption(caption, facts).warnings, userId, design]);
     await audit(db, ws, { type: 'user', id: userId }, 'post.own_media_added', p.id, { photos: unique.length });
     return { id: p.id as string, slot };
   });

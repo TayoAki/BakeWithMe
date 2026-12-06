@@ -10,6 +10,7 @@ import { retryDelivery } from './delivery.js';
 import { importListing } from './listings.js';
 import { cancelRun, createLaunchRun, pauseRun, retryRun, runSummaries } from './runs.js';
 import { agentTurn, settleProposal } from './agent.js';
+import { isFashion, pack } from '../vertical/index.js';
 
 const INTENTS = ['answer', 'launch', 'import', 'status', 'pause', 'resume', 'cancel', 'confirm_cancel', 'retry', 'rewrite', 'open', 'usage', 'notifications', 'connect', 'help', 'unsupported'] as const;
 type IntentName = (typeof INTENTS)[number];
@@ -298,7 +299,7 @@ async function act(ws: string, userId: string, threadId: string, intent: Intent,
       if (!targets.length) return { reply: 'That post is already live, so I can\'t change it here. Edit it in Instagram.', card: review, runId: r.id };
       const out = await completeJson({
         tier: 'escalation',
-        system: 'You revise Instagram captions for a US real estate agent. Apply exactly the requested change and keep everything else as it was: do not add hashtags, names, numbers or sentences that were not already there unless the agent asks for them. If asked for shorter, the result must have fewer characters than the original. Use only facts in the data. Do not invent features, prices or neighborhood claims, and never describe the kind of person who should live there. No emoji.',
+        system: 'You revise Instagram captions for ' + pack().persona + '. Apply exactly the requested change and keep everything else as it was: do not add hashtags, names, numbers or sentences that were not already there unless the agent asks for them. If asked for shorter, the result must have fewer characters than the original. Use only facts in the data. Do not invent features, prices or neighborhood claims, and never describe the kind of person who should live there. No emoji.',
         task: 'Return {"posts":[{"slot":<number>,"caption":"..."}]} with one entry per caption given, revised as the agent asked.',
         data: { request: intent.instruction, facts: ctxData.facts, captions: targets.map((p) => ({ slot: p.slot, caption: p.caption })) },
         schema: z.object({ posts: z.array(z.object({ slot: z.number().int(), caption: z.string().min(10).max(2200) })) }),

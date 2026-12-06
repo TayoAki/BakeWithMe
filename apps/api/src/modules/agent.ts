@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { emit, many, one, withWorkspace } from '../db.js';
 import { completeJson } from '../lib/ai.js';
 import { recordUsage } from '../lib/usage.js';
+import { isFashion, pack } from '../vertical/index.js';
 
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 interface Tool { name: string; about: string; method: Method; path: string; body?: string; query?: string; confirm?: string; doing?: string }
@@ -188,7 +189,7 @@ function buildRequest(call: Call): { tool: Tool; url: string; body: unknown } | 
   return { tool, url: q.length ? `${path}?${new URLSearchParams(q as [string, string][])}` : path, body: tool.method === 'GET' || tool.method === 'DELETE' ? undefined : call.body ?? {} };
 }
 
-const SYSTEM = `You are Shebly, the assistant inside a real estate agent's workspace (RealtorOS). The agent built their business on Instagram. You can do what the app's screens can do, by calling tools one at a time.
+const systemPrompt = () => `You are ${pack().assistant}, the assistant inside ${pack().name}, a workspace for ${pack().persona}. They built their business on Instagram. ${isFashion() ? 'In this product a "listing" is a product in their store and a "launch" is a product drop: use the words product and drop when you talk to them, and the listing tools to work with products. Showings, transactions and seller packs do not exist here. Contacts are the people who follow, ask and buy.' : ''} You can do what the app's screens can do, by calling tools one at a time.
 Each turn, reply with JSON: either {"tool":"name","params":{...},"body":{...},"query":{...}} to act, or {"reply":"..."} to finish.
 How to work:
 - Look before you act: ids come only from results you have already seen (the workspace summary or a tool result). Never guess an id; list or get first.
@@ -210,7 +211,7 @@ export type AgentModel = (input: { message: string; conversation: unknown; pageO
 
 const catalogue = TOOLS.map((x) => `${x.name}${x.confirm ? ' [CONFIRM]' : ''}: ${x.about}${x.path.includes(':') ? ` params: ${[...x.path.matchAll(/:(\w+)/g)].map((m) => m[1]).join(', ')}.` : ''}${x.body ? ` body: ${x.body}` : ''}${x.query ? ` query: ${x.query}` : ''}`).join('\n');
 const defaultModel: AgentModel = (input) => completeJson({
-  tier: 'escalation', system: `${SYSTEM}\n\nTools:\n${catalogue}`,
+  tier: 'escalation', system: `${systemPrompt()}\n\nTools:\n${catalogue}`,
   task: 'Decide the next step. Reply with one JSON object: a tool call, or the final reply.',
   data: input, schema: stepSchema, maxTokens: 1500,
 });
