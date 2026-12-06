@@ -209,7 +209,8 @@ export function Shell() {
         </div>
       </header>
 
-      {wide && chatsPinned && !appOnly && <div className="col-chats">{list}</div>}
+      {/* With no chats yet, the list is only shown on the chat screen: beside a page it is an empty column. */}
+      {wide && chatsPinned && !appOnly && (onChat || (threads.data?.length ?? 0) > 0) && <div className="col-chats">{list}</div>}
       {!wide && chatsDrawer && (
         <div className="drawer-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) setChatsDrawer(false); }} onKeyDown={(e) => { if (e.key === 'Escape') setChatsDrawer(false); }}>
           <div className="drawer">{list}</div>

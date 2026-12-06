@@ -70,11 +70,20 @@ export function useQuery<T>(path: string | null, events: readonly string[] = [],
   const load = useCallback(async () => {
     if (!path) return;
     const mine = ++seq.current;
-    try {
-      const data = await api<T>(path);
-      if (mine === seq.current) setState({ path, data, loading: false });
-    } catch (error) {
-      if (mine === seq.current) setState((s) => ({ path, data: s.path === path ? s.data : undefined, error, loading: false }));
+    // The server restarts for a few seconds on each release; a read that cannot reach it is tried again before giving up.
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const data = await api<T>(path);
+        if (mine === seq.current) setState({ path, data, loading: false });
+        return;
+      } catch (error) {
+        if (mine !== seq.current) return;
+        const unreachable = (error as { status?: number })?.status === 0 || [502, 503, 504].includes((error as { status?: number })?.status ?? -1)
+          || (error as { extra?: { message?: unknown } })?.extra?.message === 'Application not found'; // the host's answer while a release is switching over
+        if (unreachable && attempt < 3) { await new Promise((r) => window.setTimeout(r, 1500 * (attempt + 1))); if (mine !== seq.current) return; continue; }
+        setState((s) => ({ path, data: s.path === path ? s.data : undefined, error, loading: false }));
+        return;
+      }
     }
   }, [path]);
   useEffect(() => {

@@ -1,3 +1,4 @@
+import { w } from '../product';
 import { useId, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { api, type Listing, type ListingRow, type Post, type RunDetail } from '../api';
@@ -114,7 +115,7 @@ export function ListingCard({ l, defaultOpen }: { l: ListingRow; defaultOpen?: b
                   {[0, 1].map((i) => <li key={i} className="social-post"><span className="sk social-post-sk" /><div className="social-post-foot"><span className="sk sk-line" /></div></li>)}
                 </ul>
               ) : posts.length === 0 ? (
-                <p className="muted listing-empty">{l.status === 'verified' ? 'No posts yet. Generate content and Shebly drafts two photo posts and a carousel from this listing\'s photos.' : 'Confirm the facts and photo rights, then Shebly can draft the posts.'}</p>
+                <p className="muted listing-empty">{w(l.status === 'verified' ? 'No posts yet. Generate content and Shebly drafts two photo posts and a carousel from this listing\'s photos.' : 'Confirm the facts and photo rights, then Shebly can draft the posts.')}</p>
               ) : (
                 <ul className="social-grid">{posts.map((p) => <PostCard key={p.id} post={p} runId={active!.id} onView={() => setViewing(p.slot)} />)}</ul>
               )}

@@ -22,7 +22,9 @@ export async function api<T = unknown>(path: string, opts: Options = {}): Promis
   else if (opts.body !== undefined) { headers['content-type'] = 'application/json'; body = JSON.stringify(opts.body); }
   let res: Response;
   try {
-    res = await fetch(path, { method: opts.method ?? (body ? 'POST' : 'GET'), headers, body, credentials: 'include' });
+    const method = opts.method ?? (body ? 'POST' : 'GET');
+    // A read that gets no answer is given up on, so the screen can say so and try again instead of waiting forever.
+    res = await fetch(path, { method, headers, body, credentials: 'include', ...(method === 'GET' ? { signal: AbortSignal.timeout(20000) } : {}) });
   } catch {
     throw new ApiError(0, 'Could not reach the server. Check your connection and try again.');
   }
