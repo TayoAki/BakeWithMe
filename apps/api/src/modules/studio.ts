@@ -10,7 +10,7 @@ import { HttpError } from '../lib/http.js';
 import { recordUsage } from '../lib/usage.js';
 import { assetUrl } from './campaign.js';
 import { finish, FORMATS, Sheet } from './layout.js';
-import { PIECES, pieceById, type PieceCtx } from './pieces.js';
+import { offeredPieces, pieceById, type PieceCtx } from './pieces.js';
 import { buildSocial, clean, loadListing, loadStyle, maintenanceList, SOCIAL_FORMATS, socialTemplate, templateCatalogue, themeOf, type Usage } from './templates.js';
 
 const sizeInfo = (ids: string[]) => ids.map((id) => ({ id, label: FORMATS[id].label, width: FORMATS[id].px[0], height: FORMATS[id].px[1] }));
@@ -18,7 +18,7 @@ const sizeInfo = (ids: string[]) => ids.map((id) => ({ id, label: FORMATS[id].la
 export function fullCatalogue() {
   return {
     templates: templateCatalogue().map((t) => ({ ...t, sizes: sizeInfo(SOCIAL_FORMATS) })),
-    pieces: PIECES.map(({ id, category, name, about, sizes, fields, listing, minPhotos }) => ({ id, category, name, about, fields, listing, minPhotos: minPhotos ?? (listing === 'required' ? 1 : 0), sizes: sizeInfo(sizes) })),
+    pieces: offeredPieces().map(({ id, category, name, about, sizes, fields, listing, minPhotos }) => ({ id, category, name, about, fields, listing, minPhotos: minPhotos ?? (listing === 'required' ? 1 : 0), sizes: sizeInfo(sizes) })),
   };
 }
 

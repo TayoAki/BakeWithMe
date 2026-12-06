@@ -6,13 +6,15 @@ import { HttpError } from '../lib/http.js';
 import type { Sheet } from './layout.js';
 import type { Facts } from './listings.js';
 import { clean, money, NUMBERS, pairs, statLine, where, type BrandInfo, type Field } from './templates.js';
+import { isFashion } from '../vertical/index.js';
+import { detailLine, money as shopMoney, productName } from '../vertical/fashion.js';
 
 export interface PieceCtx { facts: Facts | null; photos: string[]; brand: BrandInfo; inputs: Record<string, unknown>; jobs: string[] }
 export interface Piece { id: string; category: string; name: string; about: string; sizes: string[]; fields: Field[]; listing: 'required' | 'optional' | 'none'; minPhotos?: number; usesJobs?: boolean; build: (s: Sheet, c: PieceCtx) => any[] }
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const who = (b: BrandInfo) => b.displayName ?? '';
-const role = (b: BrandInfo) => b.tagline || 'Real estate agent';
+const role = (b: BrandInfo) => b.tagline || (isFashion() ? '' : 'Real estate agent');
 const contact = (b: BrandInfo) => [b.phone, b.email, b.website].filter(Boolean) as string[];
 const firm = (b: BrandInfo) => [b.brokerage, b.license && `Lic. ${b.license}`].filter(Boolean).join(' · ');
 const initials = (b: BrandInfo) => (who(b).match(/\b[A-Za-z]/g) ?? ['R']).slice(0, 2).join('').toUpperCase();
@@ -291,7 +293,7 @@ export const PIECES: Piece[] = [
       return s.page(dark ? s.t.accent : s.t.paper);
     }) },
   { id: 'highlight_covers', category: 'Business branding', name: 'Highlight covers', about: 'Seven matching covers for your Instagram highlights.', sizes: ['phone'], fields: [], listing: 'none',
-    build: (s) => ['Listings', 'Sold', 'Buyers', 'Sellers', 'Tips', 'Reviews', 'About'].map((label) => {
+    build: (s) => (isFashion() ? ['New in', 'Shop', 'Reviews', 'Sizing', 'Care', 'Studio', 'About'] : ['Listings', 'Sold', 'Buyers', 'Sellers', 'Tips', 'Reviews', 'About']).map((label) => {
       const d = 560;
       s.circle('Disc', (s.w - d) / 2, (s.h - d) / 2, d, s.t.accent);
       s.head('Letter', label[0], (s.w - d) / 2, (s.h - d) / 2 + d * 0.2, d, d * 0.5, { color: WHITE, align: 'center', lineHeight: 1 });
@@ -532,4 +534,60 @@ export const PIECES: Piece[] = [
       return pages;
     } },
 ];
-export const pieceById = (pieceId: string) => PIECES.find((p) => p.id === pieceId);
+// ---------- pieces for a store ----------
+const SIZE_ROWS: NonNullable<Field['pair']> = { a: 'Size', b: 'Measurements', aMax: 10, bMax: 60, rows: 8, aHint: 'S', bHint: 'Bust 34 in · Waist 27 in · Length 44 in' };
+const STORE_PIECES: Piece[] = [
+  { id: 'thank_you_card', category: 'Store', name: 'Thank-you card', about: 'A card to put in every parcel, front and back.', sizes: ['postcard_6x4', 'postcard_7x5'], listing: 'none',
+    fields: [{ key: 'message', label: 'Your message (optional)', kind: 'long', max: 240, hint: 'Leave empty to use a short thank-you.' }],
+    build: (s, c) => {
+      const z = Z(s), b = c.brand;
+      s.flow(80 * z, s.w - 160 * z).head('Title', 'Thank you', 150 * z, { color: WHITE, align: 'center', lineHeight: 1 }).gap(28 * z).rule(80 * z, 4 * z, 'center', WHITE).gap(24 * z).text('Brand', who(b), 30 * z, { color: WHITE, align: 'center', weight: 700, letterSpacing: 2 * z }).center(0, s.h);
+      const front = s.page(s.t.accent);
+      const fl = s.flow(110 * z, s.w - 220 * z).tag('From all of us', 18 * z, { align: 'center' }).gap(18 * z)
+        .text('Message', clean(c.inputs.message, 240) || 'Thank you for your order. Every piece is packed by hand, and it means a great deal that you chose a small brand. We hope you love it.', 27 * z, { align: 'center', lineHeight: 1.5 })
+        .gap(30 * z).rule(60 * z, 3 * z, 'center').gap(22 * z).text('Ask', 'Share how you wear it and tag us.', 22 * z, { align: 'center', color: s.t.soft }).gap(8 * z);
+      for (const line of contact(b)) fl.text('Contact', line, 20 * z, { align: 'center', color: s.t.soft });
+      fl.center(0, s.h);
+      return [front, s.page()];
+    } },
+  { id: 'discount_card', category: 'Store', name: 'Discount card', about: 'A card with a code you already set up in your store.', sizes: ['postcard_6x4', 'card'], listing: 'none',
+    fields: [{ key: 'offer', label: 'The offer', kind: 'text', required: true, max: 40, hint: 'For example: 10% off your next order' }, { key: 'code', label: 'Code', kind: 'text', required: true, max: 20, hint: 'Exactly as it is set up in your store' },
+      { key: 'terms', label: 'Terms', kind: 'text', required: true, max: 120, hint: 'For example: One use per customer. Ends March 31, 2027.' }],
+    build: (s, c) => {
+      const z = Z(s), b = c.brand, offer = clean(c.inputs.offer, 40), code = clean(c.inputs.code, 20).toUpperCase(), terms = clean(c.inputs.terms, 120);
+      if (!offer || !code || !terms) throw new HttpError(422, 'Add the offer, the code and its terms.');
+      const cw = Math.min(s.w - 200 * z, Math.max(300 * z, code.length * 44 * z + 90 * z));
+      s.rect('Bar', 0, 0, s.w, 14 * z, s.t.accent);
+      s.flow(80 * z, s.w - 160 * z).tag(`A thank-you from ${who(b)}`, 18 * z, { align: 'center' }).gap(18 * z).head('Offer', offer, 76 * z, { align: 'center', lineHeight: 1.05 }).gap(30 * z)
+        .box(96 * z, (y) => { s.outline('Code box', (s.w - cw) / 2, y, cw, 96 * z, s.t.ink, 3 * z, { corner: 12 * z }); s.text('Code', code, (s.w - cw) / 2, y + 26 * z, cw, 40 * z, { align: 'center', weight: 800, letterSpacing: 6 * z }); })
+        .gap(26 * z).text('Terms', terms, 18 * z, { align: 'center', color: s.t.soft, lineHeight: 1.4 }).gap(10 * z).text('Website', b.website ?? '', 22 * z, { align: 'center', weight: 700 }).center(14 * z, s.h);
+      return [s.page()];
+    } },
+  { id: 'size_guide_sheet', category: 'Store', name: 'Size guide', about: 'A size chart for a product, from the measurements you enter.', sizes: ['letter', 'post'], listing: 'optional',
+    fields: [{ key: 'sizes', label: 'Sizes', kind: 'stats', required: true, pair: SIZE_ROWS, hint: 'Enter your own measurements. Nothing here is filled in for you.' }, { key: 'note', label: 'Fit note (optional)', kind: 'text', max: 120, hint: 'For example: Relaxed fit. Size down for a closer cut.' }],
+    build: (s, c) => {
+      const z = s.f.id === 'letter' ? 1.2 : 1, m = 0.085 * s.w, rows = pairs(c.inputs.sizes, SIZE_ROWS, 'Add between one and eight sizes, each with its measurements.'), note = clean(c.inputs.note, 120);
+      let y = s.flow(m, s.w - m * 2).tag('Size guide', 20 * z).gap(10 * z).head('Title', c.facts ? productName(c.facts) : 'Find your size', 62 * z).gap(note ? 12 * z : 0).text('Note', note, 24 * z, { color: s.t.soft }).gap(22 * z).rule(70 * z, 4 * z).at(m) + 40 * z;
+      const rh = Math.min(96 * z, (s.h - m * 1.6 - y) / rows.length);
+      rows.forEach((r, i) => { s.rect(`Row ${i + 1}`, m, y, s.w - m * 2, rh - 10 * z, i % 2 ? s.t.paper : WHITE, { corner: 10 * z, stroke: s.t.line, strokeWidth: 1.5 * z }); s.head(`Size ${i + 1}`, r.value, m + 24 * z, y + (rh - 10 * z) / 2 - 22 * z, 150 * z, 36 * z, { weight: 700 }); s.text(`Measurements ${i + 1}`, r.label, m + 190 * z, y + (rh - 10 * z) / 2 - 14 * z, s.w - m * 2 - 214 * z, 22 * z, { color: s.t.soft }); y += rh; });
+      s.text('Brand', [who(c.brand), c.brand.website].filter(Boolean).join(' · '), m, s.h - m * 0.9, s.w - m * 2, 18 * z, { color: s.t.soft, weight: 700 });
+      return [s.page()];
+    } },
+  { id: 'product_lookbook', category: 'Store', name: 'Lookbook', about: 'A cover and a page for each photo of a product, with its name and price.', sizes: ['letter', 'slide'], listing: 'required', minPhotos: 2,
+    build: (s, c) => {
+      const f = c.facts!, name = productName(f), price = shopMoney(f.price), z = Z(s), m = M(s);
+      const pages = [cover(s, c, 'Lookbook', name, [price, detailLine(f)].filter(Boolean).join(' · '))];
+      c.photos.slice(1, 6).forEach((id, i) => {
+        s.photo(id, 0, 0, s.w, s.h); s.shade(0, s.h * 0.55, s.w, s.h * 0.45, 0.7);
+        s.flow(m, s.w - m * 2).head('Name', name, 54 * z, { color: '#fffaf2' }).gap(6 * z).text('Details', i === 0 ? [price, f.materials].filter(Boolean).join(' · ') : detailLine(f) || price, 24 * z, { color: '#fffaf2' }).up(s.h - m);
+        pages.push(s.page('#111111'));
+      });
+      pages.push(closing(s, c, 'Shop the piece', f.productUrl ? `Find ${name} at ${f.productUrl.replace(/^https?:\/\//, '').replace(/\/$/, '')}` : `Message us to order ${name}.`));
+      return pages;
+    }, fields: [] },
+];
+
+/** Branding pieces suit any business. The printed sales material is written for real estate; a store gets its own set. */
+const SHARED = ['Business branding', 'Facebook'];
+export const offeredPieces = () => (isFashion() ? [...PIECES.filter((p) => SHARED.includes(p.category)), ...STORE_PIECES] : PIECES);
+export const pieceById = (pieceId: string) => offeredPieces().find((p) => p.id === pieceId);

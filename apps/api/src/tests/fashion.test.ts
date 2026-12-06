@@ -7,6 +7,10 @@ import { syncWorkspaceInbox } from '../modules/inbox.js';
 import { addPhoto, createManual, parseListingHtml, verifyListing } from '../modules/listings.js';
 import { advanceRun, createLaunchRun } from '../modules/runs.js';
 import { pack, publicPack } from '../vertical/index.js';
+import { FORMATS } from '../modules/layout.js';
+import { offeredPieces } from '../modules/pieces.js';
+import { fullCatalogue, getDesign, makeDesign } from '../modules/studio.js';
+import { buildSocial, SOCIAL_FORMATS, templateCatalogue } from '../modules/templates.js';
 import { makeWorkspace, photo, runStatus } from './helpers.js';
 
 // This file runs the app as the fashion product. Every other test file runs it as RealtorOS.
@@ -108,4 +112,41 @@ describe('the fashion product', () => {
     const vip = await withWorkspace(w.ws, (db) => createContact(db, w.ws, w.userId, { name: 'Regular Rae', email: 'rae@example.com', stage: 'vip' }));
     expect((await withWorkspace(w.ws, (db) => one(db, 'select stage from contacts where id = $1', [vip.id]))).stage).toBe('vip');
   });
+  it('draws every fashion template and store piece soundly, and offers none of the real estate ones', async () => {
+    const w = await makeWorkspace();
+    await ownerPool.query('update workspaces set brand = brand || $2::jsonb where id = $1', [w.ws, JSON.stringify({ website: 'northfold.example', email: 'hello@northfold.example' })]);
+    const id = await product(w, { ...DRESS, price: '111', compareAtPrice: '148' }, 4);
+    const sound = (design: any, what: string) => {
+      for (const p of design.pages) for (const e of p.elements) expect(e.x >= -0.5 && e.y >= -0.5 && e.x + e.w <= design.width + 1 && e.y + e.h <= design.height + 1, `${what}: ${e.label} at ${Math.round(e.x)},${Math.round(e.y)} ${Math.round(e.w)}x${Math.round(e.h)}`).toBe(true);
+      const text = design.pages.flatMap((p: any) => p.elements.filter((e: any) => e.type === 'text').map((e: any) => String(e.text))).join(' | ');
+      expect(text, what).not.toMatch(/undefined|NaN|null|\[object|listing|real estate|showing/i);
+    };
+    const inputs: Record<string, Record<string, unknown>> = {
+      size_guide: { lines: 'Runs true to size\nModel is 5 ft 9 and wears S\nRelaxed through the waist' }, care_guide: { lines: 'Cool machine wash; Line dry; Warm iron' },
+      fabric_note: { fact: 'Our linen is woven in a family mill in Portugal.' }, this_or_that: { a: 'Ecru', b: 'Black' }, question: { question: 'Which color should we restock first?' },
+      customer_review: { quote: 'The fabric is beautiful and it gets softer every wash. I have worn it all summer.', client: 'Priya' }, behind_the_scenes: { note: 'Every piece is cut and sewn in small batches in our studio.' },
+      styling_tip: { occasion: 'a summer wedding' }, statement: {},
+      discount_card: { offer: '10% off your next order', code: 'thanks10', terms: 'One use per customer. Ends March 31, 2031.' },
+      size_guide_sheet: { note: 'Relaxed fit.', sizes: ['XS', 'S', 'M', 'L', 'XL'].map((v) => ({ value: v, label: 'Bust 34 in · Waist 27 in · Length 44 in' })) },
+    };
+    const names = templateCatalogue().map((t) => t.id);
+    expect(names).toEqual(expect.arrayContaining(['new_drop', 'back_in_stock', 'on_sale', 'size_guide', 'customer_review']));
+    expect(names.some((n) => ['open_house', 'sold', 'market_update', 'under_contract'].includes(n))).toBe(false);
+    for (const t of templateCatalogue()) for (const size of SOCIAL_FORMATS) {
+      const { design, content } = await buildSocial(w.ws, id, t.id, inputs[t.id] ?? {}, size);
+      expect([design.width, design.height], `${t.id} ${size}`).toEqual(FORMATS[size].px);
+      sound(design, `${t.id} as ${size}`);
+      expect(content.caption, t.id).not.toMatch(/listing|showing|message me/i);
+    }
+    expect((await buildSocial(w.ws, id, 'on_sale', {}, 'post')).content.body).toBe('$111 · was $148');
+    const full = await product(w, { ...DRESS, name: 'Full Price Shirt' }, 1);
+    await expect(buildSocial(w.ws, full, 'on_sale', {}, 'post')).rejects.toMatchObject({ status: 422 });
+    expect([...new Set(fullCatalogue().pieces.map((p) => p.category))].sort()).toEqual(['Business branding', 'Facebook', 'Store']);
+    for (const p of offeredPieces()) for (const size of p.sizes) {
+      const made = await makeDesign(w.ws, w.userId, { template: p.id, listingId: p.listing === 'none' ? null : id, size, inputs: inputs[p.id] ?? {} });
+      const d = await withWorkspace(w.ws, (db) => getDesign(db, made.designId));
+      sound(d.design, `${p.id} at ${size}`);
+    }
+    await expect(makeDesign(w.ws, w.userId, { template: 'seller_guide', inputs: {} })).rejects.toMatchObject({ status: 404 });
+  }, 120_000);
 });

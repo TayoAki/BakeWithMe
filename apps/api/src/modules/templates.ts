@@ -14,6 +14,8 @@ import { buildDesign, type Preset } from './design.js';
 import { finish, FORMATS, Sheet, type Format, type Theme } from './layout.js';
 import type { Facts } from './listings.js';
 import { activePreset } from './presets.js';
+import { isFashion } from '../vertical/index.js';
+import { FASHION_TEMPLATES, writeFashionCopy } from '../vertical/fashionTemplates.js';
 
 type Layout = 'photo' | 'card' | 'list' | 'stats' | 'collage' | 'choice' | 'number' | 'quote';
 export interface Field { key: string; label: string; kind: 'text' | 'long' | 'date' | 'time' | 'choice' | 'stats'; required?: boolean; options?: string[]; hint?: string; max?: number;
@@ -67,10 +69,11 @@ export const TEMPLATES: Template[] = [
   { id: 'statement', group: 'Engage', name: 'Bold line', about: 'A few words in large type over a listing photo.', layout: 'card', writes: 'model',
     fields: [{ key: 'line', label: 'Your line (optional)', kind: 'text', max: 40, hint: 'Leave empty and Shebly will suggest one.' }] },
 ];
-const BY_ID = new Map(TEMPLATES.map((t) => [t.id, t]));
+/** The templates this product offers. */
+const offered = () => (isFashion() ? FASHION_TEMPLATES : TEMPLATES);
 export const SOCIAL_FORMATS = ['post', 'story', 'facebook'];
-export const socialTemplate = (templateId: string) => BY_ID.get(templateId);
-export const templateCatalogue = () => TEMPLATES.map(({ id, group, name, about, layout, fields, minPhotos, writes }) => ({ id, group, name, about, layout, fields, minPhotos: minPhotos ?? 1, writes }));
+export const socialTemplate = (templateId: string) => offered().find((t) => t.id === templateId);
+export const templateCatalogue = () => offered().map(({ id, group, name, about, layout, fields, minPhotos, writes }) => ({ id, group, name, about, layout, fields, minPhotos: minPhotos ?? 1, writes }));
 
 // ---------- what goes on the image ----------
 export interface Content { eyebrow: string; headline: string; body: string; bullets: string[]; stats: { value: string; label: string }[]; options: [string, string] | null; footer: string; caption: string; alt: string }
@@ -310,11 +313,11 @@ export const loadStyle = (ws: string) => withWorkspace(ws, async (db) => ({ bran
 
 /** Writes and draws a social template without saving it anywhere. */
 export async function buildSocial(ws: string, listingId: string, templateId: string, rawInputs: unknown, formatId: string) {
-  const t = BY_ID.get(templateId), f = FORMATS[formatId];
+  const t = socialTemplate(templateId), f = FORMATS[formatId];
   if (!t) throw new HttpError(404, 'That template does not exist.');
   if (!f || !SOCIAL_FORMATS.includes(formatId)) throw new HttpError(422, 'Choose Instagram post, Instagram story or Facebook post.');
   const ctx = { ...(await loadListing(ws, listingId, t.plain ? 0 : t.minPhotos ?? 1)), ...(await loadStyle(ws)) };
-  const { content, usage } = await writeCopy(t, inputSchema.parse(rawInputs), ctx.facts, ctx.brand.displayName ?? '');
+  const { content, usage } = await (isFashion() ? writeFashionCopy : writeCopy)(t, inputSchema.parse(rawInputs), ctx.facts, ctx.brand.displayName ?? '');
   const check = validateCaption(content.caption, ctx.facts);
   if (!check.ok) throw new HttpError(422, check.warnings[0]);
   const title = `${ctx.l.title} · ${t.name}`;
