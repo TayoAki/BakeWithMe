@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { api, type ListingRow } from '../../api';
 import { useAction, useAnnounce, useQuery } from '../../hooks';
 import { Avatar, Empty, ErrorNote, Field, Handle, Icon, PageHeader, PageState, Tabs, Thumb } from '../../ui';
+import { isStore } from '../../product';
 import { ClientNav, TouchPanel, dueLabel, shortDate, type Touch } from './shared';
 
 export interface Contact {
@@ -11,7 +12,12 @@ export interface Contact {
 }
 interface Sequence { id: string; key: string; name: string; audience: string; steps: { days: number; label: string }[]; contacts: number }
 interface Data { instagram: { handle: string | null; canMessage: boolean }; contacts: Contact[]; sequences: Sequence[]; owners: { id: string; name: string }[]; leads: { id: string; name: string; email: string | null; phone: string | null }[]; emailConfigured: boolean; canManage: boolean; meId: string }
-export const STAGE: Record<string, { label: string; cls: string }> = { buyer_lead: { label: 'Buyer lead', cls: 'pill-warm' }, seller_lead: { label: 'Seller lead', cls: 'pill-warm' }, past_client: { label: 'Past client', cls: 'pill-green' }, other: { label: 'Contact', cls: '' } };
+const REALTOR_STAGE: Record<string, { label: string; cls: string }> = { buyer_lead: { label: 'Buyer lead', cls: 'pill-warm' }, seller_lead: { label: 'Seller lead', cls: 'pill-warm' }, past_client: { label: 'Past client', cls: 'pill-green' }, other: { label: 'Contact', cls: '' } };
+const STORE_STAGE: Record<string, { label: string; cls: string }> = { follower: { label: 'Follower', cls: '' }, shopper: { label: 'Shopper', cls: 'pill-warm' }, customer: { label: 'Customer', cls: 'pill-green' }, vip: { label: 'VIP', cls: 'pill-green' }, other: { label: 'Contact', cls: '' } };
+/** The stages this product offers. Module scope is safe: the product is known before any screen loads. */
+export const STAGE: Record<string, { label: string; cls: string }> = isStore() ? STORE_STAGE : REALTOR_STAGE;
+/** A stage's label and style, including one this product does not offer (an older record). */
+export const stageOf = (k: string) => STAGE[k] ?? REALTOR_STAGE[k] ?? STORE_STAGE[k] ?? { label: 'Contact', cls: '' };
 const EVENTS = ['contact.updated'] as const;
 
 function AddContact({ d, onDone }: { d: Data; onDone: (id?: string) => Promise<void> }) {
@@ -56,7 +62,7 @@ function ContactPanel({ c, d, onChanged }: { c: Contact; d: Data; onChanged: () 
   const plan = () => void act.run('plan', async () => { await api(`/api/contacts/${c.id}`, { method: 'PATCH', body: { nextLabel: label || 'Check in' } }); setLabel(''); await onChanged(); });
   return (
     <section className="card stack" aria-label={c.name}>
-      <header className="who-head"><Avatar name={c.name} size="l" /><div><h2>{c.name}</h2>{c.igHandle && c.name !== `@${c.igHandle}` && <p className="icon-line"><Icon name="instagram" size={18} /><a href={`https://instagram.com/${c.igHandle}`} target="_blank" rel="noreferrer">@{c.igHandle}</a></p>}<p className="muted">{STAGE[c.stage].label}{c.ownerName ? ` · Assigned to ${c.ownerName.split(' ')[0]}` : ''}</p></div></header>
+      <header className="who-head"><Avatar name={c.name} size="l" /><div><h2>{c.name}</h2>{c.igHandle && c.name !== `@${c.igHandle}` && <p className="icon-line"><Icon name="instagram" size={18} /><a href={`https://instagram.com/${c.igHandle}`} target="_blank" rel="noreferrer">@{c.igHandle}</a></p>}<p className="muted">{stageOf(c.stage).label}{c.ownerName ? ` · Assigned to ${c.ownerName.split(' ')[0]}` : ''}</p></div></header>
       {c.lastInbound && tab === 'next' && <div className="thread"><p className="bubble">{c.lastInbound.body}</p><p className="muted small">Their last {c.lastInbound.kind === 'dm' ? 'message' : 'comment'} · {shortDate(c.lastInbound.at)} · <Link to={`/inbox?item=${c.lastInbound.id}`}>Open in inbox</Link></p></div>}
       <Tabs label="Contact sections" value={tab} onChange={setTab} tabs={[{ id: 'next', label: 'Next touch' }, { id: 'activity', label: 'Activity' }]} />
       {tab === 'activity' ? (
@@ -116,7 +122,7 @@ export function NurturePage() {
           <Tabs label="CRM sections" value={tab} onChange={setTab} tabs={[{ id: 'follow', label: 'Follow-ups', count: due.length }, { id: 'contacts', label: 'Contacts', count: data.contacts.length }, { id: 'sequences', label: 'Sequences' }]} />
           {tab === 'sequences' ? (
             <div className="seq-grid">{data.sequences.map((s) => (
-              <section key={s.id} className="card stack"><div><h2>{s.name}</h2><p className="muted">For {STAGE[s.audience]?.label.toLowerCase()}s · {s.contacts} {s.contacts === 1 ? 'contact' : 'contacts'}</p></div>
+              <section key={s.id} className="card stack"><div><h2>{s.name}</h2><p className="muted">For {stageOf(s.audience).label.toLowerCase()}s · {s.contacts} {s.contacts === 1 ? 'contact' : 'contacts'}</p></div>
                 <ol className="seq-steps">{s.steps.map((st, n) => <li key={n}><span className="seq-n">{n + 1}</span><span><strong>{st.label}</strong><span className="muted small">{st.days === 0 ? 'Right away' : `Day ${st.days}`} · Instagram DM you approve</span></span></li>)}</ol></section>
             ))}</div>
           ) : data.contacts.length === 0 ? (
@@ -138,7 +144,7 @@ export function NurturePage() {
                         return (
                           <tr key={c.id} className={current?.id === c.id ? 'is-on' : ''} onClick={() => pick(c.id)}>
                             <th scope="row"><button type="button" className="row-main" onClick={() => pick(c.id)}><Avatar name={c.name} /><span><strong>{c.name}</strong><span className="muted small">{c.igHandle ? `@${c.igHandle}` : c.address || c.email || c.phone}{c.dmOpen ? ' · can message now' : ''}</span></span>{c.cover && <Thumb src={c.cover} size="m" />}</button></th>
-                            <td>{tab === 'contacts' && data.canManage ? <select aria-label={`Stage for ${c.name}`} value={c.stage} onClick={(e) => e.stopPropagation()} onChange={(e) => setStage(c, e.target.value)}>{Object.entries(STAGE).map(([k, s]) => <option key={k} value={k}>{s.label}</option>)}</select> : <span className={`pill ${STAGE[c.stage].cls}`}>{STAGE[c.stage].label}</span>}</td>
+                            <td>{tab === 'contacts' && data.canManage ? <select aria-label={`Stage for ${c.name}`} value={c.stage} onClick={(e) => e.stopPropagation()} onChange={(e) => setStage(c, e.target.value)}>{Object.entries(STAGE).map(([k, s]) => <option key={k} value={k}>{s.label}</option>)}</select> : <span className={`pill ${stageOf(c.stage).cls}`}>{stageOf(c.stage).label}</span>}</td>
                             <td>{tab === 'follow' ? c.next?.label : c.ownerName ?? 'Unassigned'}</td>
                             <td>{tab === 'follow' ? <span className={due2?.hot ? 'due-hot' : ''}>{due2?.text}</span> : data.canManage && <button type="button" className="btn btn-quiet btn-small" onClick={(e) => { e.stopPropagation(); remove(c); }}>Delete</button>}</td>
                           </tr>

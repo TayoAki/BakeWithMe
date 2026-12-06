@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
+import { isStore } from '../product';
 import { useAction, useAnnounce, useQuery } from '../hooks';
 import { Avatar, Chip, Empty, ErrorNote, Handle, Icon, PageHeader, PageState, Tabs, money, relTime } from '../ui';
 
@@ -16,7 +17,8 @@ export const INTENT: Record<string, { label: string; long: string; tone: 'red' |
   details: { label: 'Question', long: 'Asked about the home', tone: 'amber' }, availability: { label: 'Availability', long: 'Asked if it is still available', tone: 'amber' },
   praise: { label: 'Kind words', long: 'A kind comment', tone: 'green' }, spam: { label: 'Spam', long: 'Looks like spam', tone: 'neutral' }, other: { label: 'General', long: 'General message', tone: 'neutral' },
 };
-export const intentOf = (i: InboxItem) => (i.templateKind === 'guide' ? { label: 'Guide request', long: 'Asked for your guide', tone: 'amber' as const } : INTENT[i.intent] ?? INTENT.other);
+const STORE_INTENT: typeof INTENT = { showing: { label: 'Wants to buy', long: 'Wants to buy or book a fitting', tone: 'amber' }, details: { label: 'Question', long: 'Asked about the product', tone: 'amber' } };
+export const intentOf = (i: InboxItem) => (i.templateKind === 'guide' ? { label: 'Guide request', long: 'Asked for your guide', tone: 'amber' as const } : (isStore() ? STORE_INTENT[i.intent] : undefined) ?? INTENT[i.intent] ?? INTENT.other);
 export const isOpen = (i: InboxItem) => ['new', 'drafted', 'failed', 'sending'].includes(i.status);
 export const INBOX_EVENTS = ['inbox.updated', 'lead.created'] as const;
 const clock = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
