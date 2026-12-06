@@ -7,6 +7,7 @@ import { Palette, type Command } from './Palette';
 import { Icon, Kbd, fmtInstant } from './ui';
 import { BugReport } from './BugReport';
 import { Breadcrumbs } from './Breadcrumbs';
+import { hidden, product, w } from './product';
 
 const isToday = (p: string) => p.startsWith('/today') || p.startsWith('/runs');
 const NAV: { to: string; label: string; mobileLabel?: string; icon: string; mobileIcon?: string; match: (p: string) => boolean }[] = [
@@ -124,7 +125,7 @@ export function Shell() {
     const needs = rs.filter((r) => ['needs_input', 'needs_review', 'needs_attention'].includes(r.status)).length;
     const live = rs.filter((r) => ['running', 'scheduled'].includes(r.status)).length;
     const words = (s: string) => s.replace(/_/g, ' ');
-    return [
+    const all: Command[] = [
       { id: 'home', group: 'Go to', label: 'Home', sub: 'Just the chat with Shebly', icon: 'home', detail: 'Closes the app panel and gives the chat the whole stage.', run: () => navigate('/chat') },
       { id: 'today', group: 'Go to', label: 'Today', sub: needs ? `${needs} ${needs === 1 ? 'needs' : 'need'} you` : 'What needs you, what is running', icon: 'today', detail: 'Your current priority, runs in progress and what finished this week.', stats: [['Need you', String(needs)], ['Running', String(live)], ['All runs', String(rs.length)]], run: () => navigate('/today') },
       { id: 'listings', group: 'Go to', label: 'Listings', sub: `${ls.length} ${ls.length === 1 ? 'listing' : 'listings'}`, icon: 'listings', detail: 'Every listing with its facts, photos and confirmation status.', stats: [['Confirmed', String(ls.filter((l) => l.status === 'verified').length)], ['Waiting to confirm', String(ls.filter((l) => l.status !== 'verified').length)]], run: () => navigate('/listings') },
@@ -152,13 +153,15 @@ export function Shell() {
       { id: 'add-listing', group: 'Actions', label: 'Add listing', sub: 'Paste a link or enter facts', icon: 'plus', detail: 'Opens the add listing form on the Listings page.', run: () => navigate('/listings?add=1') },
       { id: 'connect', group: 'Actions', label: 'Connect Instagram', sub: 'Account and publishing access', icon: 'external', detail: 'Opens the Instagram section of Settings, where the account is connected and checked.', run: () => navigate('/settings#instagram') },
       { id: 'pause', group: 'Actions', label: 'Pause or resume publishing', sub: 'Hold every scheduled post', icon: 'alert', detail: 'Opens the Publishing section of Settings. Pausing holds scheduled posts until you resume.', run: () => navigate('/settings#publishing') },
-      { id: 'bug', group: 'Actions', label: 'Report a problem', sub: 'Tell the RealtorOS team what went wrong', icon: 'alert', detail: 'Sends a short report with the page you are on.', run: () => setBug(true) },
+      { id: 'bug', group: 'Actions', label: 'Report a problem', sub: `Tell the ${product().name} team what went wrong`, icon: 'alert', detail: 'Sends a short report with the page you are on.', run: () => setBug(true) },
       ...(me.admin ? [{ id: 'admin', group: 'Actions', label: 'Open admin', sub: 'People, workspaces, cost and sign-up', icon: 'settings', detail: 'Only you and the other operators can see this.', run: () => { window.location.assign('/admin'); } }] : []),
       { id: 'notifications', group: 'Actions', label: 'Open notifications', sub: unread ? `${unread} unread` : 'Nothing unread', icon: 'bell', detail: 'Shows what Shebly has flagged for you.', run: () => setOpen(true) },
       ...ls.map((l): Command => ({ id: `l-${l.id}`, group: 'Listings', label: l.title, sub: l.status === 'verified' ? 'Confirmed' : 'Waiting to confirm', icon: 'listings', detail: 'Open this listing to see its facts and photos, or to launch it.', stats: [['Photos', String(l.photos)], ['Status', l.status === 'verified' ? 'Confirmed' : 'Not confirmed']], run: () => navigate(`/listings/${l.id}`) })),
       ...rs.map((r): Command => ({ id: `r-${r.id}`, group: 'Runs', label: r.listing_title ?? 'Run', sub: r.next_action ?? words(r.status), icon: 'review', detail: 'Open this run to see its posts, schedule, live links and timeline.', stats: [['Status', words(r.status)], ['Published', `${r.published} of 3`]], run: () => navigate(`/runs/${r.id}`) })),
       ...ts.map((t): Command => ({ id: `t-${t.id}`, group: 'Chats', label: t.title, sub: 'Chat with Shebly', icon: 'chat', detail: 'Reopen this conversation.', run: () => { setThreadId(t.id); setChatsDrawer(false); if (mobile) navigate('/chat'); } })),
     ];
+    const gone: Record<string, string> = { showings: 'showings', transactions: 'transactions', packs: 'packs', postclose: 'post-close' };
+    return all.filter((c) => !(c.id in gone && hidden(gone[c.id]))).map((c) => ({ ...c, label: w(c.label), sub: w(c.sub), detail: w(c.detail) }));
   }, [navigate, newChat, listings.data, runs.data, threads.data, unread, mobile, setThreadId, onChat, chatHidden, setChatHidden]);
 
   const back = backFor(pathname);
@@ -170,9 +173,9 @@ export function Shell() {
     <div className={`shell ${wide && chatsPinned ? 'with-chats' : ''} ${!mobile && onChat ? 'chat-only' : ''} ${appOnly ? 'app-only' : ''}`}>
       <a href="#main" className="skip-link">Skip to content</a>
       <nav className="rail" aria-label="Main">
-        <div className="rail-mark" aria-hidden="true">R</div>
+        <div className="rail-mark" aria-hidden="true">{product().name[0]}</div>
         <ul>
-          {NAV.filter((n) => !mobile || !['/reports', '/automations', '/drafts'].includes(n.to)).map((n) => {
+          {NAV.filter((n) => !mobile || !['/reports', '/automations', '/drafts'].includes(n.to)).map((n) => ({ ...n, label: w(n.label), ...(n.mobileLabel ? { mobileLabel: w(n.mobileLabel) } : {}) })).map((n) => {
             const on = n.match(pathname);
             return (
               <li key={n.to}>

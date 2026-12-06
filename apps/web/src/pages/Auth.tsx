@@ -3,12 +3,13 @@ import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { useAction } from '../hooks';
 import { ErrorNote, Field } from '../ui';
+import { product } from '../product';
 
 function AuthFrame({ title, lead, children }: { title: string; lead: string; children: React.ReactNode }) {
   return (
     <main className="center-page">
       <div className="auth-card">
-        <p className="wordmark">RealtorOS</p>
+        <p className="wordmark">{product().name}</p>
         <h1>{title}</h1>
         <p className="muted">{lead}</p>
         {children}
@@ -52,9 +53,9 @@ export function Signup({ onDone }: { onDone: () => Promise<void> }) {
   };
   if (mode === 'closed') return <AuthFrame title="Sign-up is closed" lead="We are not taking new accounts right now."><p className="auth-alt">Already have an account? <Link to="/login">Sign in</Link></p></AuthFrame>;
   return (
-    <AuthFrame title="Create your account" lead="A workspace for one agent: listings in, scheduled Instagram posts out.">
+    <AuthFrame title="Create your account" lead={product().tagline}>
       <form onSubmit={submit} className="stack">
-        {mode === 'invite' && <Field label="Invite code" hint="RealtorOS is in a closed beta. Use the code you were sent.">{(id, hint) => <input id={id} type="text" required maxLength={60} autoCapitalize="characters" aria-describedby={hint} value={inviteCode} onChange={(e) => setInviteCode(e.target.value)} />}</Field>}
+        {mode === 'invite' && <Field label="Invite code" hint={`${product().name} is in a closed beta. Use the code you were sent.`}>{(id, hint) => <input id={id} type="text" required maxLength={60} autoCapitalize="characters" aria-describedby={hint} value={inviteCode} onChange={(e) => setInviteCode(e.target.value)} />}</Field>}
         <Field label="Your name">{(id) => <input id={id} type="text" autoComplete="name" required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} />}</Field>
         <Field label="Email">{(id) => <input id={id} type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />}</Field>
         <Field label="Password" hint="At least 8 characters.">{(id, hint) => <input id={id} type="password" autoComplete="new-password" required minLength={8} aria-describedby={hint} value={password} onChange={(e) => setPassword(e.target.value)} />}</Field>

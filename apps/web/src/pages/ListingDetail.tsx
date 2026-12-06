@@ -5,18 +5,21 @@ import { api, errorText, type Listing, type ListingPhoto } from '../api';
 import { useAction, useAnnounce, useQuery, useSession } from '../hooks';
 import { Chip, ErrorNote, Field, Icon, PageHeader, PageState, fmtInstant, money } from '../ui';
 import { Lightbox } from '../Lightbox';
+import { hidden, isStore, product, w } from '../product';
 
-const FIELDS: { key: string; label: string; numeric?: boolean; wide?: boolean }[] = [
+const AGENT_FIELDS: { key: string; label: string; numeric?: boolean; wide?: boolean; hint?: string }[] = [
   { key: 'address', label: 'Street address', wide: true },
   { key: 'city', label: 'City' }, { key: 'state', label: 'State' }, { key: 'zip', label: 'ZIP' },
   { key: 'price', label: 'Price (USD)', numeric: true }, { key: 'beds', label: 'Beds', numeric: true }, { key: 'baths', label: 'Baths', numeric: true },
   { key: 'sqft', label: 'Square feet', numeric: true }, { key: 'propertyType', label: 'Property type' },
   { key: 'listingStatus', label: 'Listing status' }, { key: 'mlsNumber', label: 'MLS number' }, { key: 'listedBy', label: 'Listed by' },
 ];
-const toForm = (l: Listing) => Object.fromEntries([...FIELDS.map((f) => f.key), 'description'].map((k) => [k, (l.facts as any)[k] === undefined ? '' : String((l.facts as any)[k])])) as Record<string, string>;
+/** The fields of the record: fixed for an agent, taken from the product's own description for a store. */
+const fields = () => (isStore() ? product().facts.filter((f) => f.kind !== 'long').map((f) => ({ key: f.key, label: f.kind === 'money' ? `${f.label} (USD)` : f.label, numeric: f.kind !== 'text', wide: f.key === 'name' || f.key === 'productUrl' || f.key === 'materials', hint: f.hint })) : AGENT_FIELDS);
+const toForm = (l: Listing) => Object.fromEntries([...fields().map((f) => f.key), 'description'].map((k) => [k, (l.facts as any)[k] === undefined ? '' : String((l.facts as any)[k])])) as Record<string, string>;
 const sourceText = (s?: string) => (s ? `Source: ${s}` : 'Source: not provided');
 
-const photoAlt = (p: ListingPhoto, i: number) => p.altText || `Listing photo ${i + 1}`;
+const photoAlt = (p: ListingPhoto, i: number) => p.altText || w(`Listing photo ${i + 1}`);
 const hostOf = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return url; } };
 
 /** Cover photo with the next few beside it. Every tile opens the viewer at that photo. */
@@ -52,6 +55,7 @@ function FactSummary({ listing }: { listing: Listing }) {
   const items: [string, React.ReactNode][] = [];
   const add = (k: string, v: React.ReactNode) => { if (v !== undefined && v !== null && v !== '' && v !== 0) items.push([k, v]); };
   add('Price', money(f.price));
+  if (isStore()) { const x = f as Record<string, any>; add('Was', x.compareAtPrice ? money(Number(x.compareAtPrice)) : ''); add('Sizes', x.sizes); add('Colors', x.colors); add('Materials', x.materials); add('Availability', x.availability); add('Category', x.category); }
   add('Beds', f.beds);
   add('Baths', f.baths);
   add('Sq ft', f.sqft ? Number(f.sqft).toLocaleString('en-US') : '');
@@ -284,7 +288,7 @@ function Detail({ listing, reload }: { listing: Listing; reload: () => Promise<v
     e.preventDefault();
     void save.run('save', async () => {
       await api(`/api/listings/${listing.id}`, { method: 'PATCH', body: { expectedVersion: listing.version, facts: Object.fromEntries(dirtyKeys.map((k) => [k, form[k].trim()])) } });
-      announce('Facts saved. The listing needs to be confirmed again.');
+      announce(w('Facts saved. The listing needs to be confirmed again.'));
       await reload();
     });
   };
@@ -301,7 +305,7 @@ function Detail({ listing, reload }: { listing: Listing; reload: () => Promise<v
   };
   const onConfirm = () => void confirm.run('confirm', async () => {
     await api(`/api/listings/${listing.id}/verify`, { body: { rightsConfirmed: rights } });
-    announce('Listing confirmed.');
+    announce(w('Listing confirmed.'));
     await reload();
   });
   const onLaunch = () => void launch.run('launch', async () => {
@@ -321,12 +325,12 @@ function Detail({ listing, reload }: { listing: Listing; reload: () => Promise<v
       )}
 
       <section className="card" aria-labelledby="facts-title">
-        <h2 id="facts-title">Facts</h2>
-        <p className="muted">Shebly writes captions only from these facts. Each one shows where it came from.</p>
+        <h2 id="facts-title">{isStore() ? 'Details' : 'Facts'}</h2>
+        <p className="muted">{isStore() ? 'Shebly writes captions and answers questions only from these details. Each one shows where it came from.' : 'Shebly writes captions only from these facts. Each one shows where it came from.'}</p>
         <form onSubmit={onSave} className="stack">
           <div className="facts-grid">
-            {FIELDS.map((f) => (
-              <Field key={f.key} label={f.label} hint={sourceText(listing.provenance[f.key])} className={f.wide ? 'span-all' : ''}>
+            {fields().map((f) => (
+              <Field key={f.key} label={f.label} hint={[f.hint, sourceText(listing.provenance[f.key])].filter(Boolean).join(' · ')} className={f.wide ? 'span-all' : ''}>
                 {(id, hint) => <input id={id} type="text" inputMode={f.numeric ? 'decimal' : undefined} aria-describedby={hint} value={form[f.key]} onChange={(e) => setForm((s) => ({ ...s, [f.key]: e.target.value }))} />}
               </Field>
             ))}
@@ -334,10 +338,10 @@ function Detail({ listing, reload }: { listing: Listing; reload: () => Promise<v
               {(id, hint) => <textarea id={id} rows={4} maxLength={2000} aria-describedby={hint} value={form.description} onChange={(e) => setForm((s) => ({ ...s, description: e.target.value }))} />}
             </Field>
           </div>
-          {dirty && <p className="note note-amber">{verified ? 'Saving changes un-confirms this listing and withdraws any posts already scheduled from the old facts. You will need to confirm it again.' : 'You have unsaved changes.'}</p>}
+          {dirty && <p className="note note-amber">{verified ? w('Saving changes un-confirms this listing and withdraws any posts already scheduled from the old facts. You will need to confirm it again.') : 'You have unsaved changes.'}</p>}
           <ErrorNote error={save.error} onReload={() => void reload().then(() => save.setError(null))} />
           <div className="row">
-            <button type="submit" className="btn" disabled={!dirty || !!save.busy}>{save.busy ? 'Saving…' : 'Save facts'}</button>
+            <button type="submit" className="btn" disabled={!dirty || !!save.busy}>{save.busy ? 'Saving…' : isStore() ? 'Save details' : 'Save facts'}</button>
             {dirty && <button type="button" className="btn btn-quiet" onClick={() => setForm(saved)}>Discard changes</button>}
           </div>
         </form>
@@ -357,7 +361,7 @@ function Detail({ listing, reload }: { listing: Listing; reload: () => Promise<v
       )} />
 
       <Launches listing={listing} />
-      <ShowingAvailability listingId={listing.id} />
+      {!hidden('showing-rules') && <ShowingAvailability listingId={listing.id} />}
 
       <section className="card confirm-card" aria-labelledby="confirm-title">
         <h2 id="confirm-title">{verified ? 'Confirmed' : 'Confirm the listing'}</h2>

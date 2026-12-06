@@ -6,6 +6,7 @@ import { Chip, ErrorNote, Field, Icon, PageHeader, PageState, fmtLocal, zoneLabe
 import { RUN_EVENTS } from './Run';
 import { FormeEditor } from '../FormeEditor';
 import { StatsNote, StatsRow } from '../Stats';
+import { isStore } from '../product';
 
 const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
 const ico = (d: ReactNode, size = 22) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{d}</svg>;
@@ -19,7 +20,8 @@ const I = {
   instagram: (s = 26) => ico(<><rect x="3.500" y="3.500" width="17" height="17" rx="5" /><circle cx="12" cy="12" r="4" /><circle cx="17.200" cy="6.800" r="0.600" fill="currentColor" /></>, s),
   stack: (s = 16) => ico(<><rect x="8" y="8" width="12" height="12" rx="2.500" /><path d="M16 8V6.500A2.500 2.500 0 0 0 13.500 4h-7A2.500 2.500 0 0 0 4 6.500v7A2.500 2.500 0 0 0 6.500 16H8" /></>, s),
 };
-const POST_NAMES = ['Just listed', 'Inside the home', 'Home tour', 'Story', 'Reel', 'Your post', 'Your post 2', 'Your post 3', 'Your post 4'];
+const POST_NAMES = isStore() ? ['New drop', 'The details', 'Photo set', 'Story', 'Reel', 'Your post', 'Your post 2', 'Your post 3', 'Your post 4']
+  : ['Just listed', 'Inside the home', 'Home tour', 'Story', 'Reel', 'Your post', 'Your post 2', 'Your post 3', 'Your post 4'];
 const titleOf = (post: Post, total: number) => (post.kind === 'story' ? 'Story' : post.kind === 'reel' ? 'Reel' : post.slot >= 6 ? POST_NAMES[post.slot - 1] : `Post ${post.slot} of ${total}`);
 const KIND_SHORT: Record<string, string> = { photo: 'Single photo', carousel: 'Carousel', story: 'Story', reel: 'Reel' };
 const kindLabel = (p: Post) => (p.kind === 'carousel' ? `Carousel${p.images.length ? `, ${p.images.length} images` : ''}` : p.kind === 'story' ? 'Story · 24 hours' : p.kind === 'reel' ? 'Reel · video' : 'Single photo');

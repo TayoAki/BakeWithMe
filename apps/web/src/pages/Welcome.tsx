@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { api, type Me } from '../api';
 import { useAction } from '../hooks';
 import { ErrorNote, Field, ZoneSelect } from '../ui';
+import { product } from '../product';
 
 export const DEFAULT_COLOR = '#1a1a1a';
 
@@ -29,7 +30,7 @@ export function Welcome({ me, onDone }: { me: Me; onDone: () => Promise<void> })
   return (
     <main className="center-page">
       <div className="auth-card auth-card-wide">
-        <p className="wordmark">RealtorOS</p>
+        <p className="wordmark">{product().name}</p>
         <h1>Set up your workspace</h1>
         <p className="muted">Five details and you are in. Everything here can be changed later in Settings.</p>
         <form onSubmit={submit} className="stack">

@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { ApiError, errorText } from './api';
+import { w } from './product';
 
 // ---------- formatting ----------
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -61,7 +62,7 @@ const STATUS: Record<string, { label: string; tone: Tone }> = {
 export const statusLabel = (s: string) => STATUS[s]?.label ?? s.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
 export function Chip({ status, label, tone }: { status?: string; label?: string; tone?: Tone }) {
   const s = status ? STATUS[status] : undefined;
-  return <span className={`chip chip-${tone ?? s?.tone ?? 'neutral'}`}><span className="chip-dot" aria-hidden="true" />{label ?? (status ? statusLabel(status) : '')}</span>;
+  return <span className={`chip chip-${tone ?? s?.tone ?? 'neutral'}`}><span className="chip-dot" aria-hidden="true" />{w(label ?? (status ? statusLabel(status) : ''))}</span>;
 }
 
 // ---------- icons ----------
@@ -157,7 +158,7 @@ export function PageState<T>({ q, children }: { q: { data: T | undefined; error:
   return <Skeleton />;
 }
 export function Empty({ title, children }: { title: string; children?: ReactNode }) {
-  return <div className="empty"><p className="empty-title">{title}</p>{children}</div>;
+  return <div className="empty"><p className="empty-title">{w(title)}</p>{children}</div>;
 }
 
 export function Field({ label, hint, children, className }: { label: string; hint?: ReactNode; children: (id: string, hintId?: string) => ReactNode; className?: string }) {
@@ -165,7 +166,7 @@ export function Field({ label, hint, children, className }: { label: string; hin
   const hintId = hint ? `${id}-hint` : undefined;
   return (
     <div className={`field ${className ?? ''}`}>
-      <label htmlFor={id}>{label}</label>
+      <label htmlFor={id}>{w(label)}</label>
       {children(id, hintId)}
       {hint && <p className="hint" id={hintId}>{hint}</p>}
     </div>
@@ -175,9 +176,9 @@ export function Field({ label, hint, children, className }: { label: string; hin
 export function PageHeader({ title, back, actions, children }: { title: ReactNode; back?: { to: string; label: string }; actions?: ReactNode; children?: ReactNode }) {
   return (
     <header className="page-header">
-      {back && <Link to={back.to} className="back-link"><Icon name="back" size={16} />{back.label}</Link>}
+      {back && <Link to={back.to} className="back-link"><Icon name="back" size={16} />{w(back.label)}</Link>}
       <div className="page-header-row">
-        <h1>{title}</h1>
+        <h1>{w(title)}</h1>
         {actions && <div className="row">{actions}</div>}
       </div>
       {children}
@@ -240,7 +241,7 @@ export function Thumb({ src, size = 'm', icon = 'listings' }: { src?: string | n
 export function Tabs<T extends string>({ label, tabs, value, onChange }: { label: string; tabs: { id: T; label: string; count?: number }[]; value: T; onChange: (id: T) => void }) {
   return (
     <div className="tabs" role="group" aria-label={label}>
-      {tabs.map((t) => <button key={t.id} type="button" aria-pressed={value === t.id} className="tab" onClick={() => onChange(t.id)}>{t.label}{t.count !== undefined && <span className="tab-count">{t.count}</span>}</button>)}
+      {tabs.map((t) => <button key={t.id} type="button" aria-pressed={value === t.id} className="tab" onClick={() => onChange(t.id)}>{w(t.label)}{t.count !== undefined && <span className="tab-count">{t.count}</span>}</button>)}
     </div>
   );
 }

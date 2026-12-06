@@ -4,6 +4,7 @@ import { useLocation } from 'react-router-dom';
 import { api, setApiErrorListener } from './api';
 import { useAction } from './hooks';
 import { ErrorNote, Field } from './ui';
+import { product } from './product';
 
 // The last thing the server refused, kept so a report can include it without the person copying it.
 let lastError = '';
@@ -35,7 +36,7 @@ export function BugReport({ onClose }: { onClose: () => void }) {
         <h2 id="bug-title">{sent ? 'Thanks, we have it' : 'Report a problem'}</h2>
         {sent ? (
           <>
-            <p>Your report was sent to the RealtorOS team. Reference <strong>{sent}</strong>.</p>
+            <p>Your report was sent to the {product().name} team. Reference <strong>{sent}</strong>.</p>
             <p className="muted">If something is stuck right now (for example a post that will not publish), pause the run from its page while we look.</p>
             <div className="row"><button type="button" className="btn btn-primary" autoFocus onClick={() => ref.current?.close()}>Done</button></div>
           </>

@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { api } from './api';
+import { product, w } from './product';
 
 interface Crumb { label: string; to?: string }
 const TOP: Record<string, string> = {
@@ -42,7 +43,7 @@ export function Breadcrumbs() {
     trail.push({ label: TOP[p[0]], to: `/${p[0]}` });
     if (p[0] === 'listings' && p[1] === 'changes') trail.push({ label: 'Listing changes' });
     else if (kind === 'listing') trail.push({ label: name ?? 'Listing' });
-    else if (kind === 'run') { trail.push({ label: name ? `${name} launch` : 'Launch', to: `/runs/${p[1]}` }); if (p[2] === 'review') trail.push({ label: 'Review posts' }); }
+    else if (kind === 'run') { trail.push({ label: name ? `${name} ${product().launch.noun}` : 'Launch', to: `/runs/${p[1]}` }); if (p[2] === 'review') trail.push({ label: 'Review posts' }); }
     else if (p[0] === 'clients' && CLIENTS[p[1]]) { trail.push({ label: CLIENTS[p[1]], to: `/clients/${p[1]}` }); if (kind) trail.push({ label: name ?? (kind === 'pack' ? 'Seller pack' : 'Transaction') }); }
     else if (p[0] === 'leads' && (p[1] === 'quiz' || p[1] === 'guide')) { trail.push({ label: p[1] === 'quiz' ? 'Quizzes' : 'Guides', to: `/leads?tab=${p[1] === 'quiz' ? 'quizzes' : 'guides'}` }); trail.push({ label: name ?? (p[1] === 'quiz' ? 'Quiz' : 'Guide') }); }
     else if (tab && TABS[p[0]]?.[tab]) trail.push({ label: TABS[p[0]][tab] });
@@ -53,7 +54,7 @@ export function Breadcrumbs() {
     <nav className="trail" aria-label="Breadcrumb">
       <ol>
         <li><Link to="/today">Daily plan</Link></li>
-        {trail.map((c, n) => <li key={n}>{c.to ? <Link to={c.to}>{c.label}</Link> : <span aria-current="page">{c.label}</span>}</li>)}
+        {trail.map((c, n) => <li key={n}>{c.to ? <Link to={c.to}>{w(c.label)}</Link> : <span aria-current="page">{w(c.label)}</span>}</li>)}
       </ol>
     </nav>
   );

@@ -4,6 +4,7 @@ import { api, ApiError, getWorkspaceId, type ListingRow } from '../api';
 import { FormeEditor, renderDesignPreview } from '../FormeEditor';
 import { useAction, useAnnounce, useQuery } from '../hooks';
 import { Chip, Empty, ErrorNote, PageState } from '../ui';
+import { w } from '../product';
 
 interface Pair { a: string; b: string; aMax: number; bMax: number; rows: number; aHint: string; bHint: string }
 interface TField { key: string; label: string; kind: 'text' | 'long' | 'date' | 'time' | 'choice' | 'stats'; required?: boolean; options?: string[]; hint?: string; max?: number; pair?: Pair }
@@ -17,8 +18,8 @@ interface Item { id: string; social: boolean; tab: string; section: string; name
 
 const WRITES = { facts: 'Filled from the listing', model: 'Written by Shebly', agent: 'Uses your words' } as const;
 const SOCIAL = 'Social posts', MINE = 'Your designs';
-const TABS = [SOCIAL, 'Checklists', 'Postcards', 'Newsletters', 'Door hangers', 'Business branding', 'Flyers and forms', 'Presentations', 'Guides'];
 const SECTION: Record<string, string> = { Listing: 'About the listing', Teach: 'Teach something', Engage: 'Start a conversation' };
+const ORDER = ['Checklists', 'Postcards', 'Newsletters', 'Door hangers', 'Store', 'Business branding', 'Flyers and forms', 'Presentations', 'Guides'];
 const SKETCH: Record<string, string> = { Checklists: 'list', Postcards: 'wide', Newsletters: 'stats', 'Door hangers': 'tall', 'Business branding': 'card', 'Flyers and forms': 'list', Presentations: 'wide', Guides: 'photo', Facebook: 'wide', number: 'card', quote: 'card' };
 
 /** A small drawing of the layout, so a template can be recognised before it is made. */
@@ -85,8 +86,8 @@ export function Templates() {
   const uid = useId();
 
   const items: Item[] = [
-    ...(catalogue.data?.templates ?? []).map((t): Item => ({ id: t.id, social: true, tab: SOCIAL, section: SECTION[t.group] ?? t.group, name: t.name, about: t.about, sketch: SKETCH[t.layout] ?? t.layout, fields: t.fields, sizes: t.sizes, listing: 'required', note: WRITES[t.writes] })),
-    ...(catalogue.data?.pieces ?? []).map((p): Item => ({ id: p.id, social: false, tab: p.category === 'Facebook' ? SOCIAL : p.category, section: p.category === 'Facebook' ? 'Your Facebook page' : '', name: p.name, about: p.about, sketch: SKETCH[p.category] ?? 'list', fields: p.fields, sizes: p.sizes, listing: p.listing, note: p.listing === 'required' ? 'Filled from the listing' : 'Uses your details' })),
+    ...(catalogue.data?.templates ?? []).map((t): Item => ({ id: t.id, social: true, tab: SOCIAL, section: w(SECTION[t.group] ?? t.group), name: t.name, about: t.about, sketch: SKETCH[t.layout] ?? t.layout, fields: t.fields, sizes: t.sizes, listing: 'required', note: w(WRITES[t.writes]) })),
+    ...(catalogue.data?.pieces ?? []).map((p): Item => ({ id: p.id, social: false, tab: p.category === 'Facebook' ? SOCIAL : p.category, section: p.category === 'Facebook' ? 'Your Facebook page' : '', name: p.name, about: p.about, sketch: SKETCH[p.category] ?? 'list', fields: p.fields, sizes: p.sizes, listing: p.listing, note: p.listing === 'required' ? w('Filled from the listing') : 'Uses your details' })),
   ];
   const ready = (listings.data ?? []).filter((l) => l.status === 'verified');
   const t = items.find((x) => x.id === picked) ?? null;
@@ -120,7 +121,7 @@ export function Templates() {
     <PageState q={catalogue}>{() => (
       <div className="stack">
         <div className="tpl-tabs" role="group" aria-label="Kinds of template">
-          {TABS.map((x) => <button key={x} type="button" className="tpl-tab" aria-pressed={tab === x} onClick={() => { setTab(x); setPicked(null); }}>{x}</button>)}
+          {[SOCIAL, ...ORDER.filter((c) => items.some((i) => i.tab === c))].map((x) => <button key={x} type="button" className="tpl-tab" aria-pressed={tab === x} onClick={() => { setTab(x); setPicked(null); }}>{x}</button>)}
           <button type="button" className="tpl-tab tpl-tab-mine" aria-pressed={tab === MINE} onClick={() => { setTab(MINE); setPicked(null); }}>{MINE}{mine.length > 0 && <span className="tab-count">{mine.length}</span>}</button>
         </div>
         {tab === MINE ? (
@@ -146,14 +147,14 @@ export function Templates() {
               ))}
             </div>
             <section className="card stack tpl-form" aria-labelledby={`${uid}-t`}>
-              {!t ? <><h2 id={`${uid}-t`}>Pick a template</h2><p className="muted">{tab === SOCIAL ? 'Each one is drawn in your style with your listing\'s photos and facts, as an Instagram post, a story or a Facebook image. You can change every word on the canvas before it goes out.' : 'Each one is drawn in your style with your name and contact details. You can edit it on the canvas, then download it as a PDF to print or send.'}</p></> : <>
+              {!t ? <><h2 id={`${uid}-t`}>Pick a template</h2><p className="muted">{tab === SOCIAL ? w('Each one is drawn in your style with your listing\'s photos and facts, as an Instagram post, a story or a Facebook image. You can change every word on the canvas before it goes out.') : 'Each one is drawn in your style with your name and contact details. You can edit it on the canvas, then download it as a PDF to print or send.'}</p></> : <>
                 <div className="row tpl-head"><h2 id={`${uid}-t`}>{t.name}</h2><Chip tone="neutral" label={t.note} /></div>
                 <p className="muted">{t.about}</p>
                 {t.sizes.length > 1 && <div className="field"><label htmlFor={`${uid}-s`}>Size</label><select id={`${uid}-s`} value={size!.id} onChange={(e) => setSizeId(e.target.value)}>{t.sizes.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</select>
                   {t.social && <p className="hint">{toReview ? 'Goes to Review, where you check the caption and pick a time.' : 'Facebook images are kept under Your designs to download. This app publishes to Instagram only.'}</p>}</div>}
                 {t.listing !== 'none' && (ready.length === 0 && t.listing === 'required'
-                  ? <p className="note"><span>This one is filled in from a listing whose facts you have confirmed. <Link to="/listings">Open listings</Link>.</span></p>
-                  : <div className="field"><label htmlFor={`${uid}-l`}>Listing{t.listing === 'optional' ? ' (optional)' : ''}</label><select id={`${uid}-l`} value={chosen || (t.listing === 'optional' ? 'none' : '')} onChange={(e) => setListingId(e.target.value)}>{t.listing === 'optional' && <option value="none">No listing</option>}{ready.map((l) => <option key={l.id} value={l.id}>{l.title}</option>)}</select></div>)}
+                  ? <p className="note"><span>{w('This one is filled in from a listing whose facts you have confirmed.')} <Link to="/listings">{w('Open listings')}</Link>.</span></p>
+                  : <div className="field"><label htmlFor={`${uid}-l`}>{w('Listing')}{t.listing === 'optional' ? ' (optional)' : ''}</label><select id={`${uid}-l`} value={chosen || (t.listing === 'optional' ? 'none' : '')} onChange={(e) => setListingId(e.target.value)}>{t.listing === 'optional' && <option value="none">{w('No listing')}</option>}{ready.map((l) => <option key={l.id} value={l.id}>{l.title}</option>)}</select></div>)}
                 {t.fields.map((f) => f.kind === 'stats' && pair ? (
                   <fieldset key={f.key} className="field tpl-nums"><legend>{f.label}</legend>
                     {rows.map((r, i) => (
@@ -172,7 +173,7 @@ export function Templates() {
                       : <input id={`${uid}-${f.key}`} type={f.kind === 'date' ? 'date' : f.kind === 'time' ? 'time' : 'text'} maxLength={f.max} value={values[f.key] ?? ''} onChange={(e) => setValues({ ...values, [f.key]: e.target.value })} />}
                     {f.hint && <p className="hint">{f.hint}</p>}</div>
                 ))}
-                {t.note === WRITES.model && <p className="note"><span>Shebly writes this one without numbers or promises. Read it before you schedule it; you know your market.</span></p>}
+                {t.note === w(WRITES.model) && <p className="note"><span>Shebly writes this one without numbers or promises. Read it before you schedule it; you know your market.</span></p>}
                 <ErrorNote error={act.error} />
                 <div className="row"><button type="button" className="btn btn-primary btn-large" disabled={missing || !!act.busy} onClick={make}>{act.busy ? 'Making it…' : toReview ? 'Make this post' : 'Make this design'}</button></div>
               </>}

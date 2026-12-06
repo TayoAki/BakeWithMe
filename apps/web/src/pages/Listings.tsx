@@ -4,36 +4,42 @@ import { api, type ListingRow } from '../api';
 import { useAction, useQuery } from '../hooks';
 import { ListingCard } from './ListingCard';
 import { Empty, ErrorNote, Field, Icon, PageHeader, PageState } from '../ui';
+import { isStore, w } from '../product';
 
 function AddListing({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
   const [mode, setMode] = useState<'url' | 'manual'>('url');
   const [url, setUrl] = useState('');
-  const [f, setF] = useState({ address: '', city: '', state: '', zip: '', price: '' });
+  const [f, setF] = useState({ address: '', city: '', state: '', zip: '', price: '', name: '' });
   const act = useAction();
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF((s) => ({ ...s, [k]: e.target.value }));
   const submit = (e: FormEvent) => {
     e.preventDefault();
     void act.run('add', async () => {
-      const r = await api<{ listingId: string }>('/api/listings', { body: mode === 'url' ? { url: url.trim() } : f });
+      const r = await api<{ listingId: string }>('/api/listings', { body: mode === 'url' ? { url: url.trim() } : isStore() ? { name: f.name, price: f.price } : { address: f.address, city: f.city, state: f.state, zip: f.zip, price: f.price } });
       navigate(`/listings/${r.listingId}`);
     });
   };
   return (
     <section className="card add-listing" aria-labelledby="add-title">
       <div className="card-head">
-        <h2 id="add-title">Add a listing</h2>
-        <button type="button" className="icon-btn" aria-label="Close add listing" onClick={onClose}><Icon name="close" size={18} /></button>
+        <h2 id="add-title">{w('Add a listing')}</h2>
+        <button type="button" className="icon-btn" aria-label={w('Close add listing')} onClick={onClose}><Icon name="close" size={18} /></button>
       </div>
-      <div className="segmented" role="group" aria-label="How to add the listing">
+      <div className="segmented" role="group" aria-label={w('How to add the listing')}>
         <button type="button" aria-pressed={mode === 'url'} onClick={() => setMode('url')}>Paste a link</button>
-        <button type="button" aria-pressed={mode === 'manual'} onClick={() => setMode('manual')}>Enter facts</button>
+        <button type="button" aria-pressed={mode === 'manual'} onClick={() => setMode('manual')}>{isStore() ? 'Enter details' : 'Enter facts'}</button>
       </div>
       <form onSubmit={submit} className="stack">
         {mode === 'url' ? (
-          <Field label="Listing page link" hint="Shebly reads the public page for facts and photos. You confirm everything before anything is drafted.">
+          <Field label="Listing page link" hint={isStore() ? 'Shebly reads your store\'s public product page for details and photos. You confirm everything before anything is drafted.' : 'Shebly reads the public page for facts and photos. You confirm everything before anything is drafted.'}>
             {(id, hint) => <input id={id} type="url" required placeholder="https://" aria-describedby={hint} value={url} onChange={(e) => setUrl(e.target.value)} />}
           </Field>
+        ) : isStore() ? (
+          <>
+            <Field label="Product name">{(id) => <input id={id} type="text" required maxLength={120} autoComplete="off" value={f.name} onChange={set('name')} />}</Field>
+            <Field label="Price (USD)" hint="You can add sizes, colors, materials and photos on the next screen.">{(id, hint) => <input id={id} type="text" inputMode="decimal" placeholder="148" aria-describedby={hint} value={f.price} onChange={set('price')} />}</Field>
+          </>
         ) : (
           <>
             <Field label="Street address">{(id) => <input id={id} type="text" required maxLength={200} autoComplete="off" value={f.address} onChange={set('address')} />}</Field>
@@ -46,7 +52,7 @@ function AddListing({ onClose }: { onClose: () => void }) {
           </>
         )}
         <ErrorNote error={act.error} />
-        <div className="row"><button type="submit" className="btn btn-primary" disabled={!!act.busy}>{act.busy ? (mode === 'url' ? 'Reading the page…' : 'Adding…') : mode === 'url' ? 'Import listing' : 'Add listing'}</button></div>
+        <div className="row"><button type="submit" className="btn btn-primary" disabled={!!act.busy}>{act.busy ? (mode === 'url' ? 'Reading the page…' : 'Adding…') : w(mode === 'url' ? 'Import listing' : 'Add listing')}</button></div>
       </form>
     </section>
   );
@@ -59,12 +65,12 @@ export function ListingsPage() {
   const setAdding = (v: boolean) => setParams(v ? { add: '1' } : {}, { replace: true });
   return (
     <div className="page page-wide">
-      <PageHeader title="Listings" actions={!adding && <><Link className="btn" to="/listings/changes"><Icon name="refresh" size={16} />Listing changes</Link><button type="button" className="btn btn-primary" onClick={() => setAdding(true)}><Icon name="plus" size={16} />Add listing</button></>} />
+      <PageHeader title="Listings" actions={!adding && <><Link className="btn" to="/listings/changes"><Icon name="refresh" size={16} />{w('Listing changes')}</Link><button type="button" className="btn btn-primary" onClick={() => setAdding(true)}><Icon name="plus" size={16} />{w('Add listing')}</button></>} />
       {adding && <AddListing onClose={() => setAdding(false)} />}
       <PageState q={q}>{(rows) => rows.length === 0 ? (
         !adding ? (
           <Empty title="No listings yet">
-            <p className="muted">Paste a listing link or enter the facts yourself. Once a listing is confirmed, Shebly can draft its posts and story.</p>
+            <p className="muted">{w('Paste a listing link or enter the facts yourself. Once a listing is confirmed, Shebly can draft its posts and story.')}</p>
             <div className="row center"><button type="button" className="btn btn-primary" onClick={() => setAdding(true)}>Add your first listing</button></div>
           </Empty>
         ) : null

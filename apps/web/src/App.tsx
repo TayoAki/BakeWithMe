@@ -32,6 +32,7 @@ import { ShowingsPage } from './pages/clients/Showings';
 import { TransactionPage, TransactionsPage } from './pages/clients/Transactions';
 import { PackPage, PacksPage } from './pages/clients/Packs';
 import { TeamPage } from './pages/clients/Team';
+import { isStore, product } from './product';
 
 // An invitation link is remembered across sign-in or sign-up, then accepted once an account is signed in.
 const invited = location.pathname.match(/^\/invite\/([\w-]{10,})/);
@@ -75,7 +76,7 @@ export function App() {
   setWorkspaceId(workspace?.id ?? null);
 
   if (error && me === undefined) {
-    return <main className="center-page"><div className="auth-card"><h1>RealtorOS</h1><div className="note note-red" role="alert"><span>{error}</span><button type="button" className="btn btn-small" onClick={() => void reload()}>Try again</button></div></div></main>;
+    return <main className="center-page"><div className="auth-card"><h1>{product().name}</h1><div className="note note-red" role="alert"><span>{error}</span><button type="button" className="btn btn-small" onClick={() => void reload()}>Try again</button></div></div></main>;
   }
   if (me === undefined) return <main className="center-page"><p className="muted" role="status">Loading…</p></main>;
 
@@ -87,7 +88,7 @@ export function App() {
           <Route path="/login" element={<Login onDone={reload} />} />
           <Route path="/signup" element={<Signup onDone={reload} />} />
           <Route path="/reset" element={<ResetPassword />} />
-          <Route path="/" element={pendingInvite() ? <Navigate to="/login" replace /> : <Landing />} />
+          <Route path="/" element={pendingInvite() || isStore() ? <Navigate to="/login" replace /> : <Landing />} />
           <Route path="*" element={<Navigate to="/login" replace />} />
         </Routes>
       </Announcer>

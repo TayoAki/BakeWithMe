@@ -4,6 +4,7 @@ import { api, errorText, type Card, type ListingRow, type Message, type RunSumma
 import { useLiveEvent, useQuery, useSession, type Query } from './hooks';
 import { Chip, Icon, IconTile, Kbd, relTime } from './ui';
 import { runNext } from './pages/Run';
+import { isStore, w } from './product';
 
 interface CardCtx { runs: RunSummary[] | undefined; listings: ListingRow[] | undefined; send: (text: string) => void; busy: boolean }
 const Ctx = createContext<CardCtx>({ runs: undefined, listings: undefined, send: () => {}, busy: false });
@@ -127,7 +128,7 @@ export function ChatPane({ threads, threadId, setThreadId, onNew, inputRef, chat
   const [sending, setSending] = useState<{ threadId: string | null; text: string; base: number } | null>(null);
   const [progress, setProgress] = useState<string | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
-  const [placeholder, setPlaceholder] = useState('Ask Shebly to launch a listing');
+  const [placeholder, setPlaceholder] = useState(w('Ask Shebly to launch a listing'));
   const endRef = useRef<HTMLDivElement>(null);
   const reloadThread = useRef(thread.reload); reloadThread.current = thread.reload;
   const reloadThreads = threads.reload;
@@ -181,11 +182,11 @@ export function ChatPane({ threads, threadId, setThreadId, onNew, inputRef, chat
   ] : /^\/listings\/[^/]+/.test(path) ? [
     say('Launch this listing', 'listings', 'launch'),
     say('What needs me?', 'today'),
-    { label: 'Paste a listing link', icon: 'external', run: () => { setPlaceholder('Paste the listing link here'); inputRef.current?.focus(); } },
+    { label: w('Paste a listing link'), icon: 'external', run: () => { setPlaceholder(w('Paste the listing link here')); inputRef.current?.focus(); } },
   ] : [
-    { label: 'Launch a listing', icon: 'listings', run: () => { setText('Launch '); inputRef.current?.focus(); } },
+    { label: w('Launch a listing'), icon: 'listings', run: () => { setText(isStore() ? 'Drop ' : 'Launch '); inputRef.current?.focus(); } },
     say('What needs me?', 'today'),
-    { label: 'Paste a listing link', icon: 'external', run: () => { setPlaceholder('Paste the listing link here'); inputRef.current?.focus(); } },
+    { label: w('Paste a listing link'), icon: 'external', run: () => { setPlaceholder(w('Paste the listing link here')); inputRef.current?.focus(); } },
   ];
   const empty = !threadId || (thread.data !== undefined && count === 0 && !sending);
   const title = threadId ? thread.data?.thread.title ?? threads.data?.find((t) => t.id === threadId)?.title ?? 'Chat' : 'New chat';
@@ -206,7 +207,7 @@ export function ChatPane({ threads, threadId, setThreadId, onNew, inputRef, chat
             <div className="chat-empty">
               <IconTile name="chat" tone="warm" />
               <p className="chat-empty-title">What should Shebly handle, {me.user.name.split(' ')[0]}?</p>
-              <p className="muted">Name a listing to launch or paste a listing link. Shebly drafts three Instagram posts, you approve them once, and they publish on schedule.</p>
+              <p className="muted">{w('Name a listing to launch or paste a listing link. Shebly drafts three Instagram posts, you approve them once, and they publish on schedule.')}</p>
             </div>
           ) : (
             <div className="chat-msgs">
@@ -236,7 +237,7 @@ export function ChatPane({ threads, threadId, setThreadId, onNew, inputRef, chat
               onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); } }} />
             <div className="composer-row">
               <div className="composer-chips" role="group" aria-label="Suggestions">
-                {chips.map((c) => <button key={c.label} type="button" className="chip-btn" disabled={!!sending} onClick={c.run}><Icon name={c.icon} size={15} />{c.label}</button>)}
+                {chips.map((c) => <button key={c.label} type="button" className="chip-btn" disabled={!!sending} onClick={c.run}><Icon name={c.icon} size={15} />{w(c.label)}</button>)}
               </div>
               <button type="submit" className="send-btn" aria-label="Send message" disabled={!!sending || !text.trim()}><Icon name="send" size={18} /></button>
             </div>

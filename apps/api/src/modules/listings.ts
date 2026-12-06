@@ -188,7 +188,7 @@ export async function importListing(ws: string, userId: string, rawUrl: string) 
 export async function createManual(db: Db, ws: string, userId: string, input: Record<string, unknown>) {
   const facts = cleanFacts(input);
   if (isFashion() ? !facts.name : !facts.address) throw new HttpError(400, isFashion() ? 'Add at least the product name.' : 'Add at least the street address.');
-  const provenance = Object.fromEntries(Object.keys(facts).map((k) => [k, 'entered by agent']));
+  const provenance = Object.fromEntries(Object.keys(facts).map((k) => [k, (isFashion() ? 'entered by you' : 'entered by agent')]));
   const { id, created } = await upsertListing(db, ws, addressKey(facts), facts, provenance, null);
   if (created) await audit(db, ws, { type: 'user', id: userId }, 'listing.created', id);
   await emit(db, ws, 'listing.updated', { listingId: id });
@@ -203,7 +203,7 @@ export async function updateFacts(db: Db, ws: string, userId: string, listingId:
   const facts = { ...cur.facts, ...cleanFacts(input) };
   for (const k of FACT_KEYS) if (input[k] === '' || input[k] === null) delete (facts as any)[k];
   const provenance = { ...cur.provenance };
-  for (const k of FACT_KEYS) if (k in input && (facts as any)[k] !== cur.facts[k]) provenance[k] = 'entered by agent';
+  for (const k of FACT_KEYS) if (k in input && (facts as any)[k] !== cur.facts[k]) provenance[k] = (isFashion() ? 'entered by you' : 'entered by agent');
   const rev = await one(db, 'insert into listing_revisions(workspace_id, listing_id, version, facts, provenance) values ($1,$2,$3,$4,$5) returning id, version',
     [ws, listingId, cur.version + 1, facts, provenance]);
   await db.query(`update listings set current_revision_id = $1, title = $2, status = 'draft', updated_at = now() where id = $3`, [rev.id, titleOf(facts), listingId]);
