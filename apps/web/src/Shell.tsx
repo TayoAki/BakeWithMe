@@ -186,8 +186,8 @@ export function Shell() {
             );
           })}
         </ul>
-        <button type="button" className="rail-link rail-extra" aria-label="Open command palette" title="Command palette (Ctrl or Cmd + K)" onClick={() => setPalette(true)}><Icon name="search" size={22} /></button>
-        <button type="button" className="rail-link rail-extra" aria-label="Report a problem" title="Report a problem" onClick={() => setBug(true)}><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 20.500V4.500M5 5.500c4-2.500 7 2.500 12.500 0v8.500c-5.500 2.500-8.500-2.500-12.500 0" /></svg></button>
+        <button type="button" className="rail-link rail-extra rail-optional" aria-label="Open command palette" title="Command palette (Ctrl or Cmd + K)" onClick={() => setPalette(true)}><Icon name="search" size={22} /></button>
+        <button type="button" className="rail-link rail-extra rail-optional" aria-label="Report a problem" title="Report a problem" onClick={() => setBug(true)}><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 20.500V4.500M5 5.500c4-2.500 7 2.500 12.500 0v8.500c-5.500 2.500-8.500-2.500-12.500 0" /></svg></button>
         <button type="button" ref={bellRef} className={`rail-link rail-extra ${open ? 'is-active' : ''}`} aria-label={bellLabel} aria-expanded={open} title="Notifications" onClick={() => setOpen((o) => !o)}>
           <Icon name="bell" size={22} />{unread > 0 && <span className="badge" aria-hidden="true">{unread > 9 ? '9+' : unread}</span>}
         </button>
