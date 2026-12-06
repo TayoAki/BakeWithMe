@@ -19,6 +19,7 @@ import { addOwnMedia, addReel, assetUrl, editPost, removeReel, saveDesign } from
 import { publishedContent, refreshWorkspaceStats } from './modules/stats.js';
 import { createFromTemplate } from './modules/templates.js';
 import { publicPack } from './vertical/index.js';
+import { setStoreAutomation, syncStore, useStoreProduct } from './modules/storeAuto.js';
 import { browseStore, connectWooKeys, disconnectStore, finishSquare, finishWoo, importFromStore, listStores, startSquare, startWoo } from './modules/stores.js';
 import { getShowingRules, openSlots, setShowingRules, showingsBetween } from './modules/scheduling.js';
 import { admitSignup, createInvite, createResetLink, isAdmin, listBugs, listInvites, listUsers, listWorkspaces, overview, recentAdminEvents, returnInvite, setBug, setInviteDisabled, setSignupMode, setUserDisabled, setWorkspaceSuspended, signupMode, usePasswordReset, workspaceDetail } from './admin/admin.js';
@@ -504,6 +505,14 @@ export async function buildServer() {
   });
   app.delete('/api/stores/:id', W, (req) => tx(req, (db) => disconnectStore(db, req.ws, req.userId, id(req))));
   app.get('/api/stores/:id/products', W, (req) => { const q = z.object({ search: z.string().max(80).optional(), cursor: z.string().max(400).optional() }).parse(req.query); return browseStore(req.ws, id(req), q); });
+  // Automation rests on the owner's own statement about their store, so only an owner sets it, by hand.
+  app.put('/api/stores/:id/automation', W, (req) => {
+    if (req.headers['x-agent-key']) throw new HttpError(403, 'Only you can change store automation, in Settings.');
+    if (req.role !== 'owner') throw new HttpError(403, 'Only the workspace owner can change store automation.');
+    return tx(req, (db) => setStoreAutomation(db, req.ws, req.userId, id(req), req.body));
+  });
+  app.post('/api/stores/:id/use', W, (req) => useStoreProduct(req.ws, req.userId, id(req), z.object({ externalId: z.string().min(1).max(80) }).parse(req.body).externalId));
+  app.post('/api/stores/:id/sync', W, (req) => syncStore(req.ws, id(req)));
   app.post('/api/stores/:id/import', W, (req) => importFromStore(req.ws, req.userId, id(req), z.object({ externalId: z.string().min(1).max(80) }).parse(req.body).externalId));
   // When a listing can be shown, and the open times that follow from it and from the showings already booked.
   app.get('/api/listings/:id/showing-rules', W, (req) => tx(req, async (db) => ({ rules: await getShowingRules(db, id(req)), slots: await openSlots(db, id(req), 5) })));

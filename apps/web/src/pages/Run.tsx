@@ -1,3 +1,4 @@
+import { w } from '../product';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api, type Post, type RunDetail, type RunSummary } from '../api';
@@ -215,7 +216,7 @@ export function RunView({ runId }: { runId: string }) {
                 <Chip status={run.status} />
               </div>
             </div>
-            {run.listing_id && <p className="muted meta-line"><Link to={`/listings/${run.listing_id}`}>Listing details</Link> · Started {fmtInstant(run.created_at, zone)}</p>}
+            {run.listing_id && <p className="muted meta-line"><Link to={`/listings/${run.listing_id}`}>{w('Listing details')}</Link> · Started {fmtInstant(run.created_at, zone)}</p>}
           </header>
 
           {run.staleFacts && !finished && (

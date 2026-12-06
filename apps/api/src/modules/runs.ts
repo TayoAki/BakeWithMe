@@ -116,6 +116,9 @@ export async function autoSchedule(db: Db, ws: string, runId: string, title: str
   if (conns.length !== 1) return { done: false, held: conns.length ? 'More than one Instagram account is connected, so you need to choose which one posts.' : 'No Instagram account that can publish is connected.' };
   const camp = await one(db, 'select id from campaigns where run_id = $1', [runId]);
   const posts = camp ? await many(db, `select id, slot, version, kind, asset_ids, warnings from post_versions where campaign_id = $1 and is_current order by slot`, [camp.id]) : [];
+  // Posts that already have a time, or are already out, are left exactly as they are.
+  const settled = (await many(db, `select distinct p.slot from deliveries d join post_versions p on p.id = d.post_version_id where d.run_id = $1 and d.status in ('scheduled','publishing','unknown','confirmed') and p.is_current`, [runId])).map((r) => r.slot as number);
+  for (let i = posts.length - 1; i >= 0; i--) if (settled.includes(posts[i].slot)) posts.splice(i, 1);
   if (!posts.length) return { done: false };
   if (posts.some((p) => p.kind !== 'reel' && !p.asset_ids.length)) return { done: false, held: 'An image did not finish rendering.' };
   const warned = posts.find((p) => p.warnings.length);

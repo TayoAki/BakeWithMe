@@ -448,7 +448,7 @@ export function SettingsPage() {
           </div>
           {section === 'workspace' && <WorkspaceCard key={`ws-${s.workspace.id}`} s={s} reload={q.reload} />}
           {section === 'instagram' && <ConnectionCard />}
-          {section === 'store' && <StoreCard />}
+          {section === 'store' && <StoreCard owner={s.member.role === 'owner'} />}
           {section === 'publishing' && <><WorkflowCard s={s} reload={q.reload} /><AutoModeCard s={s} reload={q.reload} /></>}
           {section === 'notifications' && <NotificationsCard s={s} reload={q.reload} />}
           {section === 'usage' && <><PlanCard /><UsageCard /></>}

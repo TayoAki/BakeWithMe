@@ -7,13 +7,14 @@ import { sign } from '../lib/crypto.js';
 import { verifyListing } from '../modules/listings.js';
 import { advanceRun, createLaunchRun } from '../modules/runs.js';
 import { browseStore, connectWooKeys, disconnectStore, finishSquare, finishWoo, importFromStore, listStores, startSquare, startWoo } from '../modules/stores.js';
+import { setStoreAutomation, syncStore, useStoreProduct } from '../modules/storeAuto.js';
 import { makeWorkspace, photo, runStatus } from './helpers.js';
 
 // Stand-ins for a WooCommerce site and for Square, answering in the shapes their documentation gives.
 const KEY = 'ck_' + 'a'.repeat(40), SECRET = 'cs_' + 'b'.repeat(40);
 let server: Server, base = '';
 const seen: { path: string; auth: string }[] = [];
-const WOO_PRODUCTS = [
+const WOO_PRODUCTS: any[] = [
   { id: 101, name: 'Marlow Linen Dress', type: 'variable', status: 'publish', permalink: 'https://shop.example/product/marlow-linen-dress', price: '111.00', regular_price: '148.00', sale_price: '111.00', on_sale: true, stock_status: 'instock', manage_stock: false,
     sku: 'NF-101', short_description: '<p>A relaxed midi dress cut from <strong>washed linen</strong>.</p>', description: '<p>Longer text.</p>', categories: [{ id: 3, name: 'Dresses' }],
     attributes: [{ name: 'Size', options: ['XS', 'S', 'M', 'L'] }, { name: 'Color', options: ['Ecru', 'Black'] }, { name: 'Material', options: ['100% linen'] }], images: [{ id: 1, src: '%BASE%/img/1.jpg' }, { id: 2, src: '%BASE%/img/2.jpg' }] },
@@ -152,5 +153,83 @@ describe('a connected Square account', () => {
     await browseStore(w.ws, store.id, {});
     expect(seen.filter((s) => s.path === '/v2/catalog/search-catalog-items').at(-1)!.auth).toBe('Bearer access-2');
     expect((await withWorkspace(w.ws, (db) => listStores(db))).platforms).toEqual([{ id: 'woocommerce', label: 'WooCommerce', ready: true }, { id: 'square', label: 'Square', ready: true }]);
+  });
+});
+
+describe('store automation', () => {
+  const auto = (w: { ws: string; userId: string }, id: string, body: unknown) => withWorkspace(w.ws, (db) => setStoreAutomation(db, w.ws, w.userId, id, body));
+  const posts = (ws: string, listingId: string) => withWorkspace(ws, (db) => many(db, `select p.slot, p.kind, p.doc from post_versions p join campaigns c on c.id = p.campaign_id where c.listing_id = $1 and p.is_current order by p.slot`, [listingId]));
+  const byName = (ws: string, name: string) => withWorkspace(ws, (db) => one(db, 'select l.id, l.status, r.facts from listings l join listing_revisions r on r.id = l.current_revision_id where l.title = $1', [name]));
+
+  it('drafts as soon as a product is picked, once the owner has vouched for the store', async () => {
+    const w = await makeWorkspace();
+    const store = await connectWooKeys(w.ws, w.userId, { storeUrl: base, key: KEY, secret: SECRET });
+    // Without the statement, picking only brings the product in.
+    expect(await useStoreProduct(w.ws, w.userId, store.id, '102')).toMatchObject({ created: true, runId: null });
+    await expect(auto(w, store.id, { onPick: 'draft' })).rejects.toMatchObject({ status: 422 });
+    expect(await auto(w, store.id, { attest: true, onPick: 'draft' })).toEqual({ attested: true, settings: { onPick: 'draft', newProducts: false, backInStock: false, priceDrops: false } });
+    const got = await useStoreProduct(w.ws, w.userId, store.id, '101');
+    expect(got.runId).toBeTruthy();
+    expect((await byName(w.ws, 'Marlow Linen Dress')).status).toBe('verified');
+    await advanceRun(w.ws, got.runId!);
+    expect(await runStatus(w.ws, got.runId!)).toBe('needs_review');
+    expect((await posts(w.ws, got.listingId)).map((p) => p.kind)).toEqual(['photo', 'photo', 'carousel', 'story']);
+    // Withdrawing the statement switches the automatic modes off with it.
+    expect(await auto(w, store.id, { attest: false })).toEqual({ attested: false, settings: { onPick: 'confirm', newProducts: false, backInStock: false, priceDrops: false } });
+    expect((await useStoreProduct(w.ws, w.userId, store.id, '102')).runId).toBeNull();
+  });
+
+  it('notices what changes in the store and drafts from it, without drafting what was already there', async () => {
+    const w = await makeWorkspace();
+    const store = await connectWooKeys(w.ws, w.userId, { storeUrl: base, key: KEY, secret: SECRET });
+    await auto(w, store.id, { attest: true, newProducts: true, backInStock: true, priceDrops: true });
+    const dress = WOO_PRODUCTS[0], coat = WOO_PRODUCTS[1], saved = JSON.parse(JSON.stringify(WOO_PRODUCTS));
+    try {
+      expect(await syncStore(w.ws, store.id)).toEqual({ checked: 2, drafted: [], baseline: true, skipped: 0 });
+      expect(await syncStore(w.ws, store.id)).toMatchObject({ drafted: [], baseline: false });
+      // Three things happen in the store: a new product, a restock and a price drop.
+      WOO_PRODUCTS.push({ ...JSON.parse(JSON.stringify(dress)), id: 103, name: 'Sol Ribbed Tank', price: '38.00', regular_price: '38.00', sale_price: '', on_sale: false, permalink: 'https://shop.example/product/sol-ribbed-tank', sku: 'NF-103', images: [{ id: 9, src: '%BASE%/img/9.jpg' }] });
+      coat.stock_status = 'instock';
+      dress.price = '99.00'; dress.sale_price = '99.00';
+      const r = await syncStore(w.ws, store.id);
+      expect(r.drafted.sort()).toEqual(['back_in_stock:Juno Wool Coat', 'new:Sol Ribbed Tank', 'price_drop:Marlow Linen Dress']);
+      const tank = await byName(w.ws, 'Sol Ribbed Tank');
+      expect(tank).toMatchObject({ status: 'verified', facts: { price: 38 } });
+      expect(await withWorkspace(w.ws, (db) => one(db, `select definition from workflow_runs where listing_id = $1`, [tank.id]))).toMatchObject({ definition: 'listing_launch' });
+      const coatRec = await byName(w.ws, 'Juno Wool Coat'), dressRec = await byName(w.ws, 'Marlow Linen Dress');
+      expect(coatRec.facts.availability).toBe('In stock');
+      expect((await posts(w.ws, coatRec.id))[0].doc.slides[0]).toMatchObject({ eyebrow: 'Back in stock', headline: 'Juno Wool Coat' });
+      expect(dressRec.facts).toMatchObject({ price: 99, compareAtPrice: 148 });
+      expect((await posts(w.ws, dressRec.id))[0].doc.slides[0]).toMatchObject({ eyebrow: 'Now on sale', sub: '$99 · was $148' });
+      expect((await withWorkspace(w.ws, (db) => many(db, `select title from notifications where kind = 'store_auto' order by title`))).map((n) => n.title)).toEqual(['Juno Wool Coat is back in stock', 'Marlow Linen Dress dropped in price', 'New in your store: Sol Ribbed Tank']);
+      // Nothing changed since: nothing more is drafted.
+      expect((await syncStore(w.ws, store.id)).drafted).toEqual([]);
+      // It sells out: the record follows, and it is not offered as a restock or a sale.
+      dress.stock_status = 'outofstock';
+      expect((await syncStore(w.ws, store.id)).drafted).toEqual([]);
+      expect((await byName(w.ws, 'Marlow Linen Dress')).facts.availability).toBe('Sold out');
+      expect((await withWorkspace(w.ws, (db) => many(db, `select 1 from notifications where kind = 'store_auto' and title = 'Marlow Linen Dress sold out'`))).length).toBe(1);
+    } finally { WOO_PRODUCTS.length = 0; WOO_PRODUCTS.push(...saved); }
+  });
+
+  it('schedules what it drafts only when auto mode for posts is on, and drafts nothing for a store nobody vouched for', async () => {
+    const w = await makeWorkspace(), saved = JSON.parse(JSON.stringify(WOO_PRODUCTS));
+    const store = await connectWooKeys(w.ws, w.userId, { storeUrl: base, key: KEY, secret: SECRET });
+    try {
+      await syncStore(w.ws, store.id);
+      WOO_PRODUCTS[1].stock_status = 'instock';
+      // Watching is not possible without the statement, and an unvouched store is only recorded.
+      expect((await syncStore(w.ws, store.id)).drafted).toEqual([]);
+      WOO_PRODUCTS[1].stock_status = 'outofstock';
+      await syncStore(w.ws, store.id);
+      await auto(w, store.id, { attest: true, backInStock: true });
+      await withWorkspace(w.ws, (db) => db.query(`update workflow_policies set auto = true, auto_by = $1 where workflow = 'listing_launch'`, [w.userId]));
+      WOO_PRODUCTS[1].stock_status = 'instock';
+      expect((await syncStore(w.ws, store.id)).drafted).toEqual(['back_in_stock:Juno Wool Coat']);
+      const d = await withWorkspace(w.ws, (db) => many(db, `select status, due_at from deliveries`));
+      expect(d.length).toBe(1);
+      expect(d[0].status).toBe('scheduled');
+      expect((await withWorkspace(w.ws, (db) => one(db, `select body from notifications where kind = 'store_auto'`))).body).toMatch(/scheduled it/);
+    } finally { WOO_PRODUCTS.length = 0; WOO_PRODUCTS.push(...saved); }
   });
 });

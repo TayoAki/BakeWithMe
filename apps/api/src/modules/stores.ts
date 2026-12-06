@@ -12,7 +12,10 @@ import { pack } from '../vertical/index.js';
 import { addPhoto, assertPublicUrl, fetchCapped, saveFromStore, type Facts } from './listings.js';
 
 const LABEL: Record<Platform, string> = { woocommerce: 'WooCommerce', square: 'Square' };
-const view = (c: any) => ({ id: c.id as string, platform: c.platform as Platform, label: LABEL[c.platform as Platform], name: (c.store_name || c.store_url || LABEL[c.platform as Platform]) as string, url: c.store_url as string | null, state: c.state as string, currency: c.currency as string | null, lastError: c.last_error as string | null });
+const view = (c: any) => ({ id: c.id as string, platform: c.platform as Platform, label: LABEL[c.platform as Platform], name: (c.store_name || c.store_url || LABEL[c.platform as Platform]) as string, url: c.store_url as string | null, state: c.state as string, currency: c.currency as string | null, lastError: c.last_error as string | null,
+  attested: Boolean(c.attested_at), settings: { onPick: 'confirm', newProducts: false, backInStock: false, priceDrops: false, ...(c.settings ?? {}) }, lastCheckedAt: (c.last_synced_at ?? null) as string | null });
+/** How a store product is known in the workspace: once per store and product. */
+export const storeKey = (c: { platform: string; account_ref: string }, externalId: string) => `store:${c.platform}:${c.account_ref}:${externalId}`;
 
 export async function listStores(db: Db) {
   const rows = await many(db, 'select * from store_connections order by created_at');
@@ -110,14 +113,27 @@ async function guarded<T>(ws: string, storeId: string, fn: () => Promise<T>): Pr
 export async function browseStore(ws: string, storeId: string, opts: { search?: string; cursor?: string | null }) {
   const s = await open(ws, storeId);
   const page = await guarded(ws, storeId, () => s.adapter.list(s.creds, { search: opts.search?.trim().slice(0, 80) || undefined, cursor: opts.cursor || null }));
-  const keys = page.products.map((p) => `store:${s.c.platform}:${s.c.account_ref}:${p.externalId}`);
+  const keys = page.products.map((p) => storeKey(s.c, p.externalId));
   const have = await withWorkspace(ws, (db) => many(db, 'select id, source_key, status from listings where source_key = any($1)', [keys]));
   return { store: view(s.c), next: page.next, products: page.products.map((p, i) => { const l = have.find((h) => h.source_key === keys[i]); return { ...p, image: p.images[0] ?? null, images: undefined, currency: p.currency ?? s.c.currency, listingId: l?.id ?? null, listingStatus: l?.status ?? null }; }) };
 }
 
+/** The store's products, read page by page up to a limit, for comparing with what was there before. */
+export async function browsePages(ws: string, storeId: string, maxPages: number) {
+  const s = await open(ws, storeId), all: StoreProduct[] = [];
+  let cursor: string | null = null;
+  for (let i = 0; i < maxPages; i++) {
+    const page: { products: StoreProduct[]; next: string | null } = await guarded(ws, storeId, () => s.adapter.list(s.creds, { cursor }));
+    all.push(...page.products);
+    if (!page.next) break;
+    cursor = page.next;
+  }
+  return all;
+}
+
 /** Brings one store product in as a product record with its photos. Picking it again returns the same record. */
 export async function importFromStore(ws: string, userId: string, storeId: string, externalId: string) {
-  const s = await open(ws, storeId), key = `store:${s.c.platform}:${s.c.account_ref}:${externalId}`;
+  const s = await open(ws, storeId), key = storeKey(s.c, externalId);
   const known = await withWorkspace(ws, (db) => one(db, 'select id from listings where source_key = $1', [key]));
   if (known) return { listingId: known.id as string, created: false, photos: 0 };
   const p = await guarded(ws, storeId, () => s.adapter.get(s.creds, externalId));
