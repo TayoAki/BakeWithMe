@@ -19,7 +19,7 @@ const schema = {
 const prompt = 'Extract the facts of the single property listing on this page. Use null for anything not stated; never guess. '
   + 'address is the street address only. photos: the listing\'s own photo URLs in page order, no logos, maps or agent headshots.';
 
-export interface Scraped { facts: Record<string, unknown>; images: string[]; credits: number }
+export interface Scraped { facts: Record<string, unknown>; images: string[]; credits: number; html?: string }
 
 /** Every image on the page that sits in the same folder as a known listing photo, in natural order. */
 export function collectPhotoSet(html: string, seeds: string[], baseUrl: string): string[] {
@@ -82,13 +82,13 @@ async function firecrawl(body: Record<string, unknown>): Promise<any> {
 
 /** One product page: its facts and its own photos. */
 export async function scrapeProduct(url: string): Promise<Scraped> {
-  const data = await firecrawl({ url, formats: ['extract'], onlyMainContent: false, extract: { prompt: productPrompt, schema: productSchema } });
+  const data = await firecrawl({ url, formats: ['rawHtml', 'extract'], onlyMainContent: false, extract: { prompt: productPrompt, schema: productSchema } });
   const extracted = (data.extract ?? data.json ?? {}) as Record<string, unknown>;
   const abs = (u: unknown) => { try { return typeof u === 'string' && u ? new URL(u.replace(/&amp;/g, '&'), url).toString() : null; } catch { return null; } };
   const images = [...new Set([...(Array.isArray(extracted.photos) ? extracted.photos : []), data.metadata?.ogImage, data.metadata?.['og:image']].map(abs).filter(Boolean) as string[])];
   const { photos: _photos, ...facts } = extracted;
   for (const k of Object.keys(facts)) if (facts[k] === null || facts[k] === '') delete facts[k];
-  return { facts, images, credits: Number(data.metadata?.creditsUsed) || 5 };
+  return { facts, images, credits: Number(data.metadata?.creditsUsed) || 5, html: String(data.rawHtml ?? '') };
 }
 
 /** Product links found in a page, in page order: the usual shop address shapes on the same site. */

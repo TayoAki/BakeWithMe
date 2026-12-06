@@ -144,6 +144,12 @@ export async function readListingPage(rawUrl: string, opts: { photos?: boolean; 
     facts = cleanFacts(s.facts);
     provenance = Object.fromEntries(Object.keys(facts).map((k) => [k, `read from ${url.hostname.replace(/^www\./, '')}`]));
     images = s.images;
+    if (s.html) {
+      // The page's own markup names its photos more reliably than the extraction does; use both, markup first.
+      const own = parseListingHtml(s.html, url.toString());
+      images = [...new Set([...own.images, ...images])];
+      for (const [k, v] of Object.entries(own.facts)) if ((facts as any)[k] === undefined) { (facts as any)[k] = v; provenance[k] = own.provenance[k] ?? provenance[k]; }
+    }
     cost = { units: s.credits, usd: s.credits * FIRECRAWL_USD_PER_CREDIT };
   } else {
     const page = await fetchCapped(url, 3 * 1024 * 1024, 'text/html');
@@ -160,6 +166,7 @@ export async function readListingPage(rawUrl: string, opts: { photos?: boolean; 
     }
   }));
   for (const b of got) if (b) photos.push(b);
+  if (queue.length === 0 && images.length && !photos.length) console.warn(`import: none of ${images.length} photos could be fetched from ${url.hostname}`);
   return { url, facts, provenance, photos, cost };
 }
 
@@ -183,7 +190,16 @@ export async function saveImported(db: Db, ws: string, userId: string, page: Awa
 export async function importListing(ws: string, userId: string, rawUrl: string) {
   const url = await assertPublicUrl(rawUrl);
   const known = await withWorkspace(ws, (db) => one(db, 'select id from listings where source_key = $1', [sourceKeyFor(url)]));
-  if (known) return { listingId: known.id as string, created: false, photos: 0, missing: [] as string[] };
+  if (known) {
+    // A product that came in without photos gets another try at them; nothing else about it is touched.
+    const has = await withWorkspace(ws, (db) => one(db, `select count(*)::int as n from assets where listing_id = $1 and kind = 'photo'`, [known.id]));
+    let photos = 0;
+    if (!has.n) {
+      const page = await readListingPage(rawUrl);
+      await withWorkspace(ws, async (db) => { for (const body of page.photos) { try { await addPhoto(db, ws, known.id, body); photos++; } catch { /* unusable image */ } } if (photos) await emit(db, ws, 'listing.updated', { listingId: known.id }); });
+    }
+    return { listingId: known.id as string, created: false, photos, missing: [] as string[] };
+  }
   const page = await readListingPage(rawUrl);
   return withWorkspace(ws, (db) => saveImported(db, ws, userId, page));
 }
