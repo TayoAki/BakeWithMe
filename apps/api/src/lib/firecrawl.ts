@@ -56,3 +56,57 @@ export async function scrapeListing(url: string): Promise<Scraped> {
   const { photos: _photos, ...facts } = extracted;
   return { facts, images: collectPhotoSet(String(data.rawHtml ?? ''), seeds, url), credits: Number(data.metadata?.creditsUsed) || 5 };
 }
+
+const productSchema = {
+  type: 'object',
+  properties: {
+    name: { type: 'string' }, price: { type: 'number' }, compareAtPrice: { type: 'number' }, category: { type: 'string' },
+    sizes: { type: 'string' }, colors: { type: 'string' }, materials: { type: 'string' }, availability: { type: 'string' },
+    description: { type: 'string' }, sku: { type: 'string' }, photos: { type: 'array', items: { type: 'string' } },
+  },
+};
+const productPrompt = 'Extract the facts of the single product sold on this page. Use null for anything not stated; never guess. '
+  + 'price is the current price as a number; compareAtPrice is the earlier, crossed-out price if one is shown. sizes and colors are comma-separated lists of the options offered. '
+  + 'availability is "In stock" or "Sold out" only if the page says so. description: at most three plain sentences from the page. '
+  + 'photos: this product\'s own photo URLs in page order, largest version, no logos, icons or other products.';
+
+async function firecrawl(body: Record<string, unknown>): Promise<any> {
+  let res: Response;
+  try {
+    res = await fetch('https://api.firecrawl.dev/v1/scrape', { method: 'POST', headers: { authorization: `Bearer ${config.firecrawlKey}`, 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(90000) });
+  } catch { throw new HttpError(502, 'That page took too long to read. Try again.'); }
+  const json: any = await res.json().catch(() => ({}));
+  if (!res.ok || !json.success) throw new HttpError(res.status === 401 || res.status === 402 ? 502 : 422, 'That page could not be read.');
+  return json.data ?? {};
+}
+
+/** One product page: its facts and its own photos. */
+export async function scrapeProduct(url: string): Promise<Scraped> {
+  const data = await firecrawl({ url, formats: ['extract'], onlyMainContent: false, extract: { prompt: productPrompt, schema: productSchema } });
+  const extracted = (data.extract ?? data.json ?? {}) as Record<string, unknown>;
+  const abs = (u: unknown) => { try { return typeof u === 'string' && u ? new URL(u.replace(/&amp;/g, '&'), url).toString() : null; } catch { return null; } };
+  const images = [...new Set([...(Array.isArray(extracted.photos) ? extracted.photos : []), data.metadata?.ogImage, data.metadata?.['og:image']].map(abs).filter(Boolean) as string[])];
+  const { photos: _photos, ...facts } = extracted;
+  for (const k of Object.keys(facts)) if (facts[k] === null || facts[k] === '') delete facts[k];
+  return { facts, images, credits: Number(data.metadata?.creditsUsed) || 5 };
+}
+
+/** Product links found in a page, in page order: the usual shop address shapes on the same site. */
+export function productLinks(html: string, baseUrl: string): string[] {
+  const base = new URL(baseUrl), out: string[] = [];
+  for (const m of html.matchAll(/href=["']([^"'#]+)["']/gi)) {
+    let u: URL; try { u = new URL(m[1].replace(/&amp;/g, '&'), base); } catch { continue; }
+    if (u.hostname.replace(/^www\./, '') !== base.hostname.replace(/^www\./, '')) continue;
+    if (!/\/(product|products|p|shop\/p)\/[^/?]+/i.test(u.pathname) || /\/(product-category|product-tag|cart|checkout)\b/i.test(u.pathname)) continue;
+    u.search = ''; u.hash = '';
+    const clean = u.toString();
+    if (!out.includes(clean)) out.push(clean);
+  }
+  return out;
+}
+
+/** The product links on a shop page, newest first where the page lists them that way. */
+export async function scrapeProductLinks(url: string): Promise<{ links: string[]; credits: number }> {
+  const data = await firecrawl({ url, formats: ['rawHtml'], onlyMainContent: false });
+  return { links: productLinks(String(data.rawHtml ?? ''), url), credits: Number(data.metadata?.creditsUsed) || 1 };
+}

@@ -7,7 +7,7 @@ import { normalizePhoto } from '../lib/render.js';
 import { storage } from '../lib/storage.js';
 import { recordUsage, PRICES } from '../lib/usage.js';
 import { HttpError } from '../lib/http.js';
-import { FIRECRAWL_USD_PER_CREDIT, firecrawlEnabled, scrapeListing } from '../lib/firecrawl.js';
+import { FIRECRAWL_USD_PER_CREDIT, firecrawlEnabled, productLinks, scrapeListing, scrapeProduct, scrapeProductLinks } from '../lib/firecrawl.js';
 import { notify } from '../lib/notify.js';
 import { invalidateSlot } from './delivery.js';
 import { isFashion, pack } from '../vertical/index.js';
@@ -139,8 +139,8 @@ const MAX_IMPORT_PHOTOS = 20;
 export async function readListingPage(rawUrl: string, opts: { photos?: boolean; maxPhotos?: number } = {}) {
   const url = await assertPublicUrl(rawUrl);
   let facts: Facts, provenance: Record<string, string>, images: string[], cost: { units: number; usd: number };
-  if (firecrawlEnabled() && process.env.ALLOW_PRIVATE_FETCH !== '1' && !isFashion()) {
-    const s = await scrapeListing(url.toString());
+  if (firecrawlEnabled() && process.env.ALLOW_PRIVATE_FETCH !== '1') {
+    const s = isFashion() ? await scrapeProduct(url.toString()) : await scrapeListing(url.toString());
     facts = cleanFacts(s.facts);
     provenance = Object.fromEntries(Object.keys(facts).map((k) => [k, `read from ${url.hostname.replace(/^www\./, '')}`]));
     images = s.images;
@@ -186,6 +186,35 @@ export async function importListing(ws: string, userId: string, rawUrl: string) 
   if (known) return { listingId: known.id as string, created: false, photos: 0, missing: [] as string[] };
   const page = await readListingPage(rawUrl);
   return withWorkspace(ws, (db) => saveImported(db, ws, userId, page));
+}
+
+const MAX_LATEST = 12;
+/**
+ * Brings in the newest products from a shop: reads the shop page for product links, then each product page.
+ * Products already here are skipped without being read again. One that cannot be read is reported, not fatal.
+ */
+export async function importLatest(ws: string, userId: string, rawUrl: string, count = 6) {
+  const site = await assertPublicUrl(rawUrl);
+  // A bare site address: try the shop's newest-first page before the home page.
+  const tries = site.pathname === '/' && !site.search ? [new URL('/shop/?orderby=date', site), new URL('/collections/all?sort_by=created-descending', site), site] : [site];
+  let links: string[] = [], from = site;
+  for (const t of tries) {
+    try {
+      if (firecrawlEnabled() && process.env.ALLOW_PRIVATE_FETCH !== '1') {
+        const r = await scrapeProductLinks(t.toString()); links = r.links;
+        await withWorkspace(ws, (db) => recordUsage(db, ws, { stage: 'listing_import', kind: 'source_fetch', units: r.credits, costUsd: r.credits * FIRECRAWL_USD_PER_CREDIT }));
+      } else links = productLinks((await fetchCapped(t, 3 * 1024 * 1024, 'text/html')).body.toString('utf8'), t.toString());
+    } catch { links = []; }
+    if (links.length) { from = t; break; }
+  }
+  if (!links.length) throw new HttpError(422, 'No products were found on that page. Paste the address of your shop page, or a single product link.');
+  const want = Math.max(1, Math.min(MAX_LATEST, Math.floor(count) || 6));
+  const products: { listingId: string; created: boolean; url: string }[] = [], failed: string[] = [];
+  for (const link of links) {
+    if (products.filter((p) => p.created).length >= want || products.length + failed.length >= want * 2) break;
+    try { const r = await importListing(ws, userId, link); products.push({ listingId: r.listingId, created: r.created, url: link }); } catch { failed.push(link); }
+  }
+  return { from: from.toString(), found: links.length, products, failed };
 }
 
 export async function createManual(db: Db, ws: string, userId: string, input: Record<string, unknown>) {

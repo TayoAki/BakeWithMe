@@ -1,3 +1,4 @@
+import { isFashion } from './vertical/index.js';
 // Routes for the inbox, leads, buyer pages, the daily plan, recurring content, listing monitoring and reports.
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -44,7 +45,8 @@ export function registerGrowthRoutes(app: FastifyInstance, { W, tx, id }: Helper
     const conn = await tx(req, (db) => one(db, `select account_id, provider from connections where state = 'active' order by created_at limit 1`));
     if (config.providerMode !== 'sandbox' || conn?.provider !== 'sandbox') throw new HttpError(404, 'Sample messages are only available with a simulated account.');
     const listing = await tx(req, (db) => one(db, `select title from listings where status = 'verified' order by updated_at desc limit 1`));
-    await simulateInbound(conn.account_id, listing ? `Just listed: ${listing.title}` : null);
+    const n = Math.max(1, Math.min(6, Number((req.body as any)?.count) || 3));
+    await simulateInbound(conn.account_id, listing ? (isFashion() ? `New in: ${listing.title}` : `Just listed: ${listing.title}`) : null, n, isFashion());
     return syncWorkspaceInbox(req.ws);
   });
   app.post('/api/inbox/:id/draft', W, (req) => {

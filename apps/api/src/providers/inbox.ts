@@ -38,11 +38,20 @@ const SAMPLES: { kind: 'dm' | 'comment'; from: string; body: string }[] = [
   { kind: 'dm', from: 'promo_boost_77', body: 'Grow your followers fast!! Click my link for 10k followers today' },
   { kind: 'dm', from: 'rachel.tn', body: 'We are relocating in March and pre-approved up to 900k. Do you have anything similar coming up?' },
 ];
+const STORE_SAMPLES: typeof SAMPLES = [
+  { kind: 'dm', from: 'marcus.d.ellis', body: 'Is this still available in a 42 regular? I have a wedding on the 20th.' },
+  { kind: 'comment', from: 'tobi.styles', body: 'This is clean. How much is it?' },
+  { kind: 'dm', from: 'k.whitfield', body: 'Do you ship to Canada, and how long does delivery take?' },
+  { kind: 'comment', from: 'groomsmen.atl', body: 'Sharp! Do you do group orders for a wedding party of six?' },
+  { kind: 'dm', from: 'promo_boost_77', body: 'Grow your followers fast!! Click my link for 10k followers today' },
+  { kind: 'dm', from: 'andre.lamont', body: 'I ordered last week and the jacket is a little tight in the shoulders. Can I exchange it for the next size up?' },
+];
 /** Adds simulated inbound items to a sandbox account, as if people had written in. */
-export async function simulateInbound(accountId: string, context: string | null, count = 3) {
-  const start = Math.floor(Math.random() * SAMPLES.length);
+export async function simulateInbound(accountId: string, context: string | null, count = 3, store = false) {
+  const SAMPLES_ = store ? STORE_SAMPLES : SAMPLES;
+  const start = store && count >= SAMPLES_.length ? 0 : Math.floor(Math.random() * SAMPLES_.length);
   for (let i = 0; i < count; i++) {
-    const s = SAMPLES[(start + i) % SAMPLES.length];
+    const s = SAMPLES_[(start + i) % SAMPLES_.length];
     await ownerPool.query('insert into sandbox_inbox(id, account_id, kind, from_id, from_handle, body, context) values ($1,$2,$3,$4,$5,$6,$7)',
       [`${s.kind}_${randomBytes(8).toString('hex')}`, accountId, s.kind, `igsid_${s.from}`, s.from, s.body, s.kind === 'comment' ? context : null]);
   }

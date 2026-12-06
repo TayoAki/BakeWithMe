@@ -9,7 +9,8 @@ import { StorePicker } from './Store';
 
 function AddListing({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
-  const [mode, setMode] = useState<'url' | 'manual'>('url');
+  const [mode, setMode] = useState<'url' | 'manual' | 'latest'>('url');
+  const [done, setDone] = useState<string | null>(null);
   const [url, setUrl] = useState('');
   const [f, setF] = useState({ address: '', city: '', state: '', zip: '', price: '', name: '' });
   const act = useAction();
@@ -17,6 +18,12 @@ function AddListing({ onClose }: { onClose: () => void }) {
   const submit = (e: FormEvent) => {
     e.preventDefault();
     void act.run('add', async () => {
+      if (mode === 'latest') {
+        const r = await api<{ products: { created: boolean }[]; failed: string[] }>('/api/listings/import-latest', { body: { url: url.trim(), count: 6 } });
+        const n = r.products.filter((x) => x.created).length;
+        setDone(n ? `Brought in ${n} ${n === 1 ? 'product' : 'products'}. Open one below to confirm its details.` : 'Everything on that page is already here.');
+        return;
+      }
       const r = await api<{ listingId: string }>('/api/listings', { body: mode === 'url' ? { url: url.trim() } : isStore() ? { name: f.name, price: f.price } : { address: f.address, city: f.city, state: f.state, zip: f.zip, price: f.price } });
       navigate(`/listings/${r.listingId}`);
     });
@@ -29,10 +36,15 @@ function AddListing({ onClose }: { onClose: () => void }) {
       </div>
       <div className="segmented" role="group" aria-label={w('How to add the listing')}>
         <button type="button" aria-pressed={mode === 'url'} onClick={() => setMode('url')}>Paste a link</button>
+        {isStore() && <button type="button" aria-pressed={mode === 'latest'} onClick={() => setMode('latest')}>Latest from my site</button>}
         <button type="button" aria-pressed={mode === 'manual'} onClick={() => setMode('manual')}>{isStore() ? 'Enter details' : 'Enter facts'}</button>
       </div>
       <form onSubmit={submit} className="stack">
-        {mode === 'url' ? (
+        {mode === 'latest' ? (
+          <Field label="Your shop's address" hint="Shebly reads your shop page and brings in your six newest products with their photos. You confirm each before anything is drafted.">
+            {(id, hint) => <input id={id} type="text" inputMode="url" required placeholder="https://yourbrand.com" aria-describedby={hint} value={url} onChange={(e) => setUrl(e.target.value)} />}
+          </Field>
+        ) : mode === 'url' ? (
           <Field label="Listing page link" hint={isStore() ? 'Shebly reads your store\'s public product page for details and photos. You confirm everything before anything is drafted.' : 'Shebly reads the public page for facts and photos. You confirm everything before anything is drafted.'}>
             {(id, hint) => <input id={id} type="url" required placeholder="https://" aria-describedby={hint} value={url} onChange={(e) => setUrl(e.target.value)} />}
           </Field>
@@ -53,7 +65,8 @@ function AddListing({ onClose }: { onClose: () => void }) {
           </>
         )}
         <ErrorNote error={act.error} />
-        <div className="row"><button type="submit" className="btn btn-primary" disabled={!!act.busy}>{act.busy ? (mode === 'url' ? 'Reading the page…' : 'Adding…') : w(mode === 'url' ? 'Import listing' : 'Add listing')}</button></div>
+        {done && mode === 'latest' && <p className="note note-green" role="status"><span>{done}</span></p>}
+        <div className="row"><button type="submit" className="btn btn-primary" disabled={!!act.busy}>{act.busy ? (mode === 'manual' ? 'Adding…' : mode === 'latest' ? 'Reading your shop…' : 'Reading the page…') : mode === 'latest' ? 'Bring in my latest products' : w(mode === 'url' ? 'Import listing' : 'Add listing')}</button></div>
       </form>
     </section>
   );

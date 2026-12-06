@@ -29,7 +29,7 @@ import { activePreset, deletePreset, listPresets, presetFromReference, savePrese
 import { checkRenderToken } from './lib/formeRender.js';
 import { handleMessage } from './modules/chat.js';
 import { setAgentTransport } from './modules/agent.js';
-import { addPhoto, createManual, getListing, importListing, updateFacts, verifyListing } from './modules/listings.js';
+import { addPhoto, createManual, getListing, importLatest, importListing, updateFacts, verifyListing } from './modules/listings.js';
 import { cancelRun, createLaunchRun, pauseRun, retryRun, runDetail, runSummaries } from './modules/runs.js';
 import { adapterFor, toProviderConnection } from './providers/index.js';
 import { authorizeUrl, exchangeCode } from './providers/instagram.js';
@@ -393,6 +393,7 @@ export async function buildServer() {
     if (typeof b?.url === 'string' && b.url) return importListing(req.ws, req.userId, b.url as string);
     return tx(req, (db) => createManual(db, req.ws, req.userId, b ?? {}));
   });
+  app.post('/api/listings/import-latest', W, (req) => { const b = z.object({ url: z.string().min(4).max(500), count: z.number().int().min(1).max(12).optional() }).parse(req.body); return importLatest(req.ws, req.userId, b.url, b.count); });
   app.get('/api/listings/:id', W, (req) => tx(req, (db) => getListing(db, id(req))));
   app.patch('/api/listings/:id', W, async (req) => {
     const b = z.object({ expectedVersion: z.number().int(), facts: z.record(z.unknown()) }).parse(req.body);
