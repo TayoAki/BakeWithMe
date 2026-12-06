@@ -35,7 +35,7 @@ const titleOf = (f: Facts) => (isFashion() ? f.name ?? 'Untitled product' : f.ad
 const addressKey = (f: Facts) => (isFashion() ? `product:${[f.name, f.sku].filter(Boolean).join(' ').toLowerCase().replace(/[^a-z0-9]+/g, '-')}` : `addr:${[f.address, f.zip].filter(Boolean).join(' ').toLowerCase().replace(/[^a-z0-9]+/g, '-')}`);
 
 // ---------- permitted fetch ----------
-async function assertPublicUrl(raw: string): Promise<URL> {
+export async function assertPublicUrl(raw: string): Promise<URL> {
   let url: URL;
   try { url = new URL(raw); } catch { throw new HttpError(400, 'That does not look like a link.'); }
   if (!['http:', 'https:'].includes(url.protocol)) throw new HttpError(400, 'Only http and https links can be imported.');
@@ -45,7 +45,7 @@ async function assertPublicUrl(raw: string): Promise<URL> {
   if (!addrs.length || addrs.some((a) => priv(a.address))) throw new HttpError(400, 'That link cannot be reached from here.');
   return url;
 }
-async function fetchCapped(url: URL, maxBytes: number, accept: string): Promise<{ body: Buffer; type: string }> {
+export async function fetchCapped(url: URL, maxBytes: number, accept: string): Promise<{ body: Buffer; type: string }> {
   const res = await fetch(url, { headers: { accept, 'user-agent': 'Mozilla/5.0 (compatible; listing-import)' }, redirect: 'follow', signal: AbortSignal.timeout(15000) });
   if (!res.ok) throw new HttpError(422, `The page answered with ${res.status}. Upload the facts and photos instead.`);
   const buf = Buffer.from(await res.arrayBuffer());
@@ -113,6 +113,9 @@ async function upsertListing(db: Db, ws: string, key: string, facts: Facts, prov
   await db.query('update listings set current_revision_id = $1 where id = $2', [rev.id, l.id]);
   return { id: l.id as string, created: true };
 }
+
+/** Writes a record that came from a connected store, once per store product. */
+export const saveFromStore = (db: Db, ws: string, key: string, facts: Facts, provenance: Record<string, string>, sourceUrl: string | null) => upsertListing(db, ws, key, facts, provenance, sourceUrl);
 
 export async function addPhoto(db: Db, ws: string, listingId: string, input: Buffer, altText?: string) {
   const { body, width, height } = await normalizePhoto(input);

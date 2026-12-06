@@ -19,6 +19,7 @@ import { addOwnMedia, addReel, assetUrl, editPost, removeReel, saveDesign } from
 import { publishedContent, refreshWorkspaceStats } from './modules/stats.js';
 import { createFromTemplate } from './modules/templates.js';
 import { publicPack } from './vertical/index.js';
+import { browseStore, connectWooKeys, disconnectStore, finishSquare, finishWoo, importFromStore, listStores, startSquare, startWoo } from './modules/stores.js';
 import { getShowingRules, openSlots, setShowingRules, showingsBetween } from './modules/scheduling.js';
 import { admitSignup, createInvite, createResetLink, isAdmin, listBugs, listInvites, listUsers, listWorkspaces, overview, recentAdminEvents, returnInvite, setBug, setInviteDisabled, setSignupMode, setUserDisabled, setWorkspaceSuspended, signupMode, usePasswordReset, workspaceDetail } from './admin/admin.js';
 import { deleteDesign, designFile, fullCatalogue, getDesign, listDesigns, makeDesign, saveDesignDoc } from './modules/studio.js';
@@ -487,6 +488,23 @@ export async function buildServer() {
     return addReel(req.ws, req.userId, id(req), file, rights);
   });
   app.delete('/api/posts/:id', W, (req) => removeReel(req.ws, req.userId, id(req)));
+  // ---------- the workspace's online store: connect it, browse its products, bring one in ----------
+  app.get('/api/stores', W, (req) => tx(req, (db) => listStores(db)));
+  app.post('/api/stores/woocommerce/start', W, (req) => startWoo(req.ws, req.userId, z.object({ storeUrl: z.string().min(4).max(300) }).parse(req.body).storeUrl));
+  app.post('/api/stores/woocommerce/keys', W, (req) => connectWooKeys(req.ws, req.userId, req.body));
+  // WooCommerce sends the keys here itself, with no session: the signed state inside says whose connection it is.
+  app.post('/api/stores/woocommerce/callback', async (req) => { await finishWoo(req.body); return { ok: true }; });
+  app.post('/api/stores/square/start', W, (req) => startSquare(req.ws, req.userId));
+  app.get('/api/stores/square/callback', async (req, reply) => {
+    const q = req.query as Record<string, string | undefined>;
+    const back = (note: string) => reply.redirect(`${config.publicBaseUrl}/settings?store=square&${note}#store`);
+    if (!q.code) return back(`error=${encodeURIComponent(q.error === 'access_denied' ? 'You did not approve the connection in Square.' : 'Square did not complete the connection.')}`);
+    try { await finishSquare(q.code, q.state ?? ''); return back('connected=1'); }
+    catch (e) { return back(`error=${encodeURIComponent(e instanceof HttpError ? e.message : 'Square could not be connected.')}`); }
+  });
+  app.delete('/api/stores/:id', W, (req) => tx(req, (db) => disconnectStore(db, req.ws, req.userId, id(req))));
+  app.get('/api/stores/:id/products', W, (req) => { const q = z.object({ search: z.string().max(80).optional(), cursor: z.string().max(400).optional() }).parse(req.query); return browseStore(req.ws, id(req), q); });
+  app.post('/api/stores/:id/import', W, (req) => importFromStore(req.ws, req.userId, id(req), z.object({ externalId: z.string().min(1).max(80) }).parse(req.body).externalId));
   // When a listing can be shown, and the open times that follow from it and from the showings already booked.
   app.get('/api/listings/:id/showing-rules', W, (req) => tx(req, async (db) => ({ rules: await getShowingRules(db, id(req)), slots: await openSlots(db, id(req), 5) })));
   app.put('/api/listings/:id/showing-rules', W, (req) => tx(req, async (db) => { const rules = await setShowingRules(db, req.ws, req.userId, id(req), req.body); return { rules, slots: await openSlots(db, id(req), 5) }; }));

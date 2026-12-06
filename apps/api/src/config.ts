@@ -39,6 +39,9 @@ export const config = {
   s3: { endpoint: env('S3_ENDPOINT'), bucket: env('S3_BUCKET'), key: env('S3_ACCESS_KEY_ID'), secret: env('S3_SECRET_ACCESS_KEY') },
   dataDir: resolve(ROOT, env('DATA_DIR', '.data')),
   alertWebhook: env('ALERT_WEBHOOK_URL'),
+  /** Square: the app's id and secret from the Square developer console, and which Square environment it talks to. */
+  squareAppId: (process.env.SQUARE_APP_ID ?? '').trim(), squareAppSecret: (process.env.SQUARE_APP_SECRET ?? '').trim(),
+  squareEnv: (process.env.SQUARE_ENV ?? 'production').trim().toLowerCase(), squareApiBase: (process.env.SQUARE_API_BASE ?? '').trim().replace(/\/$/, ''),
   /** Which product this deployment is: 'realtor' (the default) or 'fashion'. */
   product: (process.env.PRODUCT ?? 'realtor').trim().toLowerCase(),
   /** Emails of the people who run the product and may open the admin area. Comma-separated. */
