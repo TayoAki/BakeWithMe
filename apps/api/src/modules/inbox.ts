@@ -70,6 +70,15 @@ Never describe who a home or neighbourhood is suited to in terms of race, religi
 "why": one plain sentence telling the agent why this reply fits (what was asked, which facts were used, what was deliberately not promised).
 "postCaption" is the caption of the post a comment was left on, and "postIsAbout" names the listing that post was made for when that is known. When "postIsAbout" is given, the comment is about that listing. When the post is clearly about something that is not in the listing data, or you cannot tell which listing is meant, set "listingId" to null, quote no facts, and ask which listing they mean or say you will follow up.`;
 
+/** Whether a text names a product: its whole title, or two of the title's distinctive words. */
+export function namesProduct(text: string, title: string) {
+  const t = text.toLowerCase(), name = title.toLowerCase().trim();
+  if (!name) return false;
+  if (t.includes(name)) return true;
+  const words = name.split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !['with', 'from', 'this', 'that', 'made', 'your'].includes(w));
+  return words.filter((w) => new RegExp(`\\b${w}`).test(t)).length >= Math.min(2, words.length) && words.length > 0;
+}
+
 async function triage(ws: string, item: { kind: string; body: string; context: string | null; from_handle: string; assume?: boolean; pinned?: string | null }, listings: ListingLite[], agent: string): Promise<Triage> {
   const rules = triageByRules(item, listings, agent);
   const r = await completeJson({
@@ -85,6 +94,10 @@ async function triage(ws: string, item: { kind: string; body: string; context: s
   if (item.pinned) listingId = item.pinned;
   // A comment on a post we know nothing about (not made here, no caption) that names no product: nothing is assumed,
   // and the reply quotes no product. The rule-based reply already asks or promises to follow up.
+  // A comment on a post that was not made here is only about a product when the post or the comment names it.
+  // The model is not trusted on this: with one product in the workspace it tends to answer about that product.
+  else if (item.assume === false && listingId && listingId !== rules.listingId && !namesProduct(`${item.context ?? ''} ${item.body}`, listings.find((l) => l.id === listingId)?.title ?? ''))
+    return { ...rules, intent: d.intent, priority: d.priority, simple: false, listingId: null, reason: 'The post it is on is not about one of your products, so none was assumed and the reply quotes no details.' };
   else if (item.assume === false && !item.context && !rules.listingId) return { ...rules, intent: d.intent, priority: d.priority, simple: false, listingId: null, reason: 'It is on a post that was not made here and names no product, so none was assumed and the reply quotes no details.' };
   // Anything that mentions money must match the listing's confirmed price, or the rule-based reply is used.
   const prices = [...d.reply.matchAll(/\$\s?([\d,]+(?:\.\d+)?)\s*([kKmM])?/g)].map((m) => Number(m[1].replace(/,/g, '')) * (m[2] ? (/[kK]/.test(m[2]) ? 1e3 : 1e6) : 1));
