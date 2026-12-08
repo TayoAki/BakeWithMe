@@ -166,6 +166,44 @@ export const outstandAdapter: PublishingAdapter = {
 
 // ---------- inbox ----------
 // A message's reference is its conversation; a comment's reference is the Outstand post it was left on.
+/**
+ * Comments people left on the account's posts since a moment, skipping the account's own and ones it already answered.
+ * Covers posts made through Outstand and posts brought in from Instagram by an import.
+ */
+export async function commentsSince(conn: ProviderConnection, sinceMs: number, postLimit: number): Promise<{ items: InboundItem[]; posts: number; read: number; statuses: Record<string, number> }> {
+  const items: InboundItem[] = [], statuses: Record<string, number> = {};
+  const posts = (await http('GET', `/v1/posts?social_account_id=${encodeURIComponent(conn.accountId)}&limit=${postLimit}`))?.posts ?? [];
+  let read = 0;
+  for (const p of posts) {
+    const a = mine(p, conn.accountId);
+    const status = String(a?.status ?? p?.status ?? 'unknown');
+    statuses[status] = (statuses[status] ?? 0) + 1;
+    if (!a || String(a.id) !== conn.accountId || /^(draft|scheduled|failed|pending|queued|processing)$/.test(status)) continue;
+    const comments = (await http('GET', `/v1/posts/${encodeURIComponent(p.id)}/replies?network=instagram&include_replies=true`).catch(() => null))?.data ?? [];
+    read++;
+    for (const c of comments) {
+      const who = String(c.author_username ?? c.author?.username ?? c.author ?? '').replace(/^@/, '');
+      const at = c.created_at ?? c.createdAt;
+      if (!c?.id || !c.text || who === conn.handle || !at || new Date(at).getTime() <= sinceMs) continue;
+      if ((c.replies ?? []).some((r: any) => String(r.author_username ?? r.author?.username ?? r.author ?? '').replace(/^@/, '') === conn.handle)) continue;
+      items.push({ kind: 'comment', externalId: String(c.id), externalRef: String(p.id), authorRef: c.author_id ?? c.author?.id ?? null, fromHandle: who, body: String(c.text), context: p.containers?.[0]?.content ? String(p.containers[0].content).slice(0, 300) : null, receivedAt: new Date(at).toISOString() });
+    }
+  }
+  return { items, posts: posts.length, read, statuses };
+}
+
+/** Brings the account's own recent Instagram posts into Outstand, so comments on them can be read and answered. Each post is billed by Outstand. */
+export async function importAccountPosts(accountId: string, days: number, limit: number): Promise<{ status: string; imported: number; skipped: number; failed: number; error: string | null }> {
+  const body = { since: new Date(Date.now() - days * 86400_000).toISOString(), until: new Date().toISOString(), limit };
+  const started = (await http('POST', `/v1/social-accounts/${encodeURIComponent(accountId)}/imports`, body, { write: true }))?.data ?? {};
+  let cur = started;
+  for (let i = 0; i < 20 && cur?.id && /^(queued|running)$/.test(String(cur.status)); i++) {
+    await sleep(3000);
+    cur = (await http('GET', `/v1/social-accounts/${encodeURIComponent(accountId)}/imports/${encodeURIComponent(cur.id)}`))?.data ?? cur;
+  }
+  return { status: String(cur?.status ?? 'unknown'), imported: Number(cur?.imported) || 0, skipped: Number(cur?.skipped) || 0, failed: Number(cur?.failed) || 0, error: cur?.error ? String(cur.error).slice(0, 200) : null };
+}
+
 export const outstandInbox: InboxAdapter = {
   async fetch(conn, since) {
     const out: InboundItem[] = [], sinceMs = since.getTime();
@@ -184,21 +222,8 @@ export const outstandInbox: InboxAdapter = {
         out.push({ kind: 'dm', externalId: String(last.id), externalRef: String(c.id), fromHandle: String(c.participantUsername ?? c.participantDisplayName ?? c.participantId ?? '').replace(/^@/, ''), body, context: null, receivedAt: new Date(at).toISOString() });
       }
     } catch (e) { failures++; lastError = e; }
-    try {
-      const posts = (await http('GET', `/v1/posts?social_account_id=${encodeURIComponent(conn.accountId)}&limit=8`))?.posts ?? [];
-      for (const p of posts) {
-        const a = mine(p, conn.accountId);
-        if (a?.status !== 'published' || String(a.id) !== conn.accountId) continue;
-        const comments = (await http('GET', `/v1/posts/${encodeURIComponent(p.id)}/replies?network=instagram&include_replies=true`).catch(() => null))?.data ?? [];
-        for (const c of comments) {
-          const who = String(c.author_username ?? c.author?.username ?? c.author ?? '').replace(/^@/, '');
-          const at = c.created_at ?? c.createdAt;
-          if (!c?.id || !c.text || who === conn.handle || !at || new Date(at).getTime() <= sinceMs) continue;
-          if ((c.replies ?? []).some((r: any) => String(r.author_username ?? r.author?.username ?? r.author ?? '').replace(/^@/, '') === conn.handle)) continue;
-          out.push({ kind: 'comment', externalId: String(c.id), externalRef: String(p.id), authorRef: c.author_id ?? c.author?.id ?? null, fromHandle: who, body: String(c.text), context: p.containers?.[0]?.content ? String(p.containers[0].content).slice(0, 300) : null, receivedAt: new Date(at).toISOString() });
-        }
-      }
-    } catch (e) { failures++; lastError = e; }
+    try { out.push(...(await commentsSince(conn, sinceMs, 12)).items); }
+    catch (e) { failures++; lastError = e; }
     if (failures === 2) throw lastError;
     return out;
   },
