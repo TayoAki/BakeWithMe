@@ -166,7 +166,7 @@ export async function readListingPage(rawUrl: string, opts: { photos?: boolean; 
     }
   }));
   for (const b of got) if (b) photos.push(b);
-  if (queue.length === 0 && images.length && !photos.length) console.warn(`import: none of ${images.length} photos could be fetched from ${url.hostname}`);
+  if (opts.photos !== false && images.length && !photos.length) console.warn(`import: none of ${images.length} photos could be fetched from ${url.hostname}`);
   return { url, facts, provenance, photos, cost };
 }
 
