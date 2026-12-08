@@ -1,5 +1,5 @@
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
-import { markRemoved } from './modules/postCheck.js';
+import { checkOne, markRemoved } from './modules/postCheck.js';
 import cookie from '@fastify/cookie';
 import multipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
@@ -582,7 +582,8 @@ export async function buildServer() {
   app.get('/api/content/published', W, (req) => tx(req, async (db) => publishedContent(db, (await one(db, 'select timezone from workspaces where id = $1', [req.ws])).timezone)));
   app.post('/api/stats/refresh', W, (req) => refreshWorkspaceStats(req.ws, true));
   app.post('/api/deliveries/:id/:action', W, async (req) => {
-    const action = z.enum(['cancel', 'retry', 'mark-published', 'mark-removed']).parse((req.params as any).action);
+    const action = z.enum(['cancel', 'retry', 'mark-published', 'mark-removed', 'check']).parse((req.params as any).action);
+    if (action === 'check') return checkOne(req.ws, id(req), req.userId);
     if (action === 'mark-removed') return tx(req, (db) => markRemoved(db, req.ws, id(req), { type: 'user', id: req.userId }));
     await tx(req, (db) => action === 'cancel' ? cancelDelivery(db, req.ws, req.userId, id(req)) : action === 'retry' ? retryDelivery(db, req.ws, req.userId, id(req))
       : markPublished(db, req.ws, req.userId, id(req), z.object({ permalink: z.string().url() }).parse(req.body).permalink));

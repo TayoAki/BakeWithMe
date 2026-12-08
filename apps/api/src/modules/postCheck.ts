@@ -21,6 +21,19 @@ export async function markRemoved(db: Db, ws: string, deliveryId: string, by: { 
   return { removed: true, closed };
 }
 
+/** Checks one published post now. Returns what was found; a post that cannot be found is marked removed at once, since a person asked. */
+export async function checkOne(ws: string, deliveryId: string, userId: string) {
+  const r = await withWorkspace(ws, (db) => one(db, `select d.id, d.status, d.removed_at, d.provider_media_id, c.provider, c.account_id from deliveries d left join connections c on c.id = d.connection_id where d.id = $1`, [deliveryId]));
+  if (!r) throw new HttpError(404, 'Post not found.');
+  if (r.status !== 'confirmed' || !r.provider_media_id) throw new HttpError(409, 'Only a published post can be checked.');
+  if (r.removed_at) return { onInstagram: false, removed: true };
+  if (r.provider !== 'outstand') throw new HttpError(422, 'This connection cannot check whether a post is still on Instagram.');
+  const missing = await postMissing({ accountId: String(r.account_id) }, String(r.provider_media_id));
+  if (!missing) return { onInstagram: true, removed: false };
+  await withWorkspace(ws, (db) => markRemoved(db, ws, deliveryId, { type: 'user', id: userId }));
+  return { onInstagram: false, removed: true };
+}
+
 /** Cron: posts published in the last 30 days through Outstand. Two checks in a row must fail to find a post. */
 export async function checkPublishedPosts() {
   const rows = (await ownerPool.query(`select d.id, d.workspace_id, d.provider_media_id, d.missing_checks, c.account_id from deliveries d join connections c on c.id = d.connection_id

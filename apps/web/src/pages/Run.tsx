@@ -37,7 +37,9 @@ const stepLabel = (s: string) => STEP_LABEL[s] ?? s.replace(/_/g, ' ').replace(/
 function RemovedButton({ id }: { id: string }) {
   const act = useAction();
   const go = () => { if (window.confirm('Mark this post as deleted on Instagram? Use this after you have deleted it in the Instagram app. It leaves your published numbers and any comments waiting on it are closed.')) void act.run('rm', async () => { await api(`/api/deliveries/${id}/mark-removed`, { method: 'POST' }); }); };
-  return <p><button type="button" className="btn btn-small btn-quiet" disabled={!!act.busy} onClick={go}>{act.busy ? 'Saving…' : 'I deleted this on Instagram'}</button><ErrorNote error={act.error} /></p>;
+  const [said, setSaid] = useState<string | null>(null);
+  const check = () => void act.run('check', async () => { const r = await api<{ onInstagram: boolean }>(`/api/deliveries/${id}/check`, { method: 'POST' }); setSaid(r.onInstagram ? 'Still on Instagram.' : 'Not on Instagram any more. Marked as removed.'); });
+  return <p className="row"><button type="button" className="btn btn-small btn-quiet" disabled={!!act.busy} onClick={check}>{act.busy === 'check' ? 'Checking…' : 'Check it is still on Instagram'}</button><button type="button" className="btn btn-small btn-quiet" disabled={!!act.busy} onClick={go}>{act.busy === 'rm' ? 'Saving…' : 'I deleted this on Instagram'}</button>{said && <span className="muted small" role="status">{said}</span>}<ErrorNote error={act.error} /></p>;
 }
 
 function PostCard({ post, runId, zone, onChanged, focusRepair, detail }: { post: Post; runId: string; zone: string; onChanged: () => void; focusRepair: boolean; detail: RunDetail }) {
