@@ -204,6 +204,12 @@ const captionOf = (p: any, a: any): string | null => {
   return t ? String(t).trim().slice(0, 300) : null;
 };
 
+/** What a post says. A comment that arrives as a live notification names its post but not the post's words. */
+export async function postCaption(accountId: string, postId: string): Promise<string | null> {
+  const post = postOf(await http('GET', `/v1/posts/${encodeURIComponent(postId)}`).catch(() => null));
+  return post ? captionOf(post, mine(post, accountId)) : null;
+}
+
 /**
  * Whether a published post can no longer be found on Instagram. Outstand reports this on the post's numbers
  * ("post_not_found") or on the post itself; neither proves a deletion, so callers ask twice before acting.

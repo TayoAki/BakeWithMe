@@ -2,6 +2,7 @@
 // (or, when the agent has turned it on, simple factual answers).
 import { z } from 'zod';
 import { isFashion } from '../vertical/index.js';
+import { postCaption } from '../providers/outstand.js';
 import { FASHION_TRIAGE_SYSTEM, FASHION_WHY, fashionTriageByRules } from '../vertical/fashion.js';
 import { bookFromConversation, matchSlot, openSlots, slotLabel, type Slot } from './scheduling.js';
 import { audit, emit, many, one, ownerPool, withWorkspace, type Db } from '../db.js';
@@ -84,7 +85,7 @@ async function triage(ws: string, item: { kind: string; body: string; context: s
   if (item.pinned) listingId = item.pinned;
   // A comment on a post we know nothing about (not made here, no caption) that names no product: nothing is assumed,
   // and the reply quotes no product. The rule-based reply already asks or promises to follow up.
-  else if (item.assume === false && !item.context && !rules.listingId) return { ...rules, intent: d.intent, priority: d.priority, simple: false, listingId: null, reason: `${(isFashion() ? FASHION_WHY : WHY)[d.intent] ?? ''} It is on a post that was not made here, so no product was assumed.`.trim() };
+  else if (item.assume === false && !item.context && !rules.listingId) return { ...rules, intent: d.intent, priority: d.priority, simple: false, listingId: null, reason: 'It is on a post that was not made here and names no product, so none was assumed and the reply quotes no details.' };
   // Anything that mentions money must match the listing's confirmed price, or the rule-based reply is used.
   const prices = [...d.reply.matchAll(/\$\s?([\d,]+(?:\.\d+)?)\s*([kKmM])?/g)].map((m) => Number(m[1].replace(/,/g, '')) * (m[2] ? (/[kK]/.test(m[2]) ? 1e3 : 1e6) : 1));
   const known = new Set(listings.map((l) => Number(l.facts.price)).filter(Boolean));
@@ -139,6 +140,14 @@ export async function draftReply(ws: string, itemId: string, force = false) {
   if (item.kind === 'comment' && item.external_ref) {
     const own = await withWorkspace(ws, (db) => one(db, `select c.listing_id from deliveries d join post_versions p on p.id = d.post_version_id join campaigns c on c.id = p.campaign_id where d.provider_media_id = $1 limit 1`, [item.external_ref]));
     pinned = own?.listing_id && ctx.listings.some((l) => l.id === own.listing_id) ? own.listing_id : null;
+  }
+  // A comment that came in as a live notification has no caption yet: read the post's once and keep it.
+  if (item.kind === 'comment' && item.external_ref && !item.context && !pinned) {
+    const conn = await withWorkspace(ws, (db) => one(db, 'select provider, account_id from connections where id = $1', [item.connection_id]));
+    if (conn?.provider === 'outstand') {
+      const caption = await postCaption(String(conn.account_id), String(item.external_ref)).catch(() => null);
+      if (caption) { item.context = caption; await withWorkspace(ws, (db) => db.query('update inbox_items set context = $2 where id = $1', [itemId, caption])); }
+    }
   }
   const seen = { ...item, pinned, assume: item.kind !== 'comment' };
   if (pinned) seen.context = [ctx.listings.find((l) => l.id === pinned)?.title, item.context].filter(Boolean).join(' · ');
