@@ -46,7 +46,15 @@ export const outstandHttp = http;
 // ---------- connecting ----------
 /** The link the agent opens to sign in to Instagram. They come back to `redirectUri` when it is done. */
 export async function startOutstandLink(workspaceId: string, redirectUri: string): Promise<string> {
-  const r = await http('POST', '/v1/social-networks/instagram/auth-url', { redirect_uri: redirectUri, tenant_id: tenantOf(workspaceId), scopes: OUTSTAND_SCOPES, force_account_selection: true });
+  const ask = (scopes: string) => http('POST', '/v1/social-networks/instagram/auth-url', { redirect_uri: redirectUri, tenant_id: tenantOf(workspaceId), scopes, force_account_selection: true });
+  let r;
+  try { r = await ask(OUTSTAND_SCOPES); }
+  catch (e: any) {
+    // Direct messages are a setting on the Outstand organization. While it is off, connect without them:
+    // posting, comments and insights work, and DMs start once the setting is on and the account is connected again.
+    if (!/messaging/i.test(String(e?.message))) throw e;
+    r = await ask(OUTSTAND_SCOPES.split(',').filter((x) => x !== 'instagram_business_manage_messages').join(','));
+  }
   const url = r?.data?.auth_url;
   if (!url) throw new ProviderError('Outstand did not start the connection.', 'definite');
   return String(url);
