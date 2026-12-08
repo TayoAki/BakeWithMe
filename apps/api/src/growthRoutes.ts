@@ -53,7 +53,7 @@ export function registerGrowthRoutes(app: FastifyInstance, { W, tx, id }: Helper
     const found = await commentsSince(pc, Date.now() - b.days * 86400_000, 50);
     const added = await ingestInbound(req.ws, conn.id, found.items);
     await tx(req, (db) => audit(db, req.ws, { type: 'user', id: req.userId }, 'inbox.history_imported', conn.id, { days: b.days, imported: imported?.imported ?? 0, comments: added }));
-    return { imported, posts: found.posts, postsRead: found.read, statuses: found.statuses, comments: found.items.length, added };
+    return { imported, posts: found.posts, postsRead: found.read, statuses: found.statuses, captions: found.captions, shape: found.shape, comments: found.items.length, added };
   });
   app.post('/api/inbox/simulate', W, async (req) => {
     const conn = await tx(req, (db) => one(db, `select account_id, provider from connections where state = 'active' order by created_at limit 1`));
@@ -88,7 +88,7 @@ export function registerGrowthRoutes(app: FastifyInstance, { W, tx, id }: Helper
     return tx(req, async (db) => { await updateAutomations(db, req.ws, req.userId, b); return getAutomations(db, req.ws); });
   });
   app.patch('/api/automations/templates/:id', W, (req) => {
-    const b = z.object({ enabled: z.boolean().optional(), keywords: z.string().max(300).optional(), reply: z.string().max(400).optional(), pageId: z.string().uuid().nullable().optional() }).parse(req.body);
+    const b = z.object({ enabled: z.boolean().optional(), keywords: z.string().max(300).optional(), reply: z.string().max(400).optional(), pageId: z.string().uuid().nullable().optional(), appliesTo: z.enum(['both', 'dm', 'comment']).optional() }).parse(req.body);
     return tx(req, async (db) => { await updateTemplate(db, req.ws, req.userId, id(req), b); return getAutomations(db, req.ws); });
   });
   app.post('/api/automations/templates/:id/test', W, (req) => tx(req, (db) => testTemplate(db, req.ws, id(req), z.object({ message: z.string().max(500) }).parse(req.body).message)));

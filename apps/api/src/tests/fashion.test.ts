@@ -24,8 +24,8 @@ async function product(w: { ws: string; userId: string }, facts: Record<string, 
   await withWorkspace(w.ws, (db) => verifyListing(db, w.ws, w.userId, listingId, true));
   return listingId;
 }
-const inbound = (accountId: string, kind: 'dm' | 'comment', from: string, body: string) =>
-  ownerPool.query('insert into sandbox_inbox(id, account_id, kind, from_id, from_handle, body) values ($1,$2,$3,$4,$5,$6)', [`${kind}_${from}_${Date.now()}_${Math.random().toString(36).slice(2)}`, accountId, kind, `id_${from}`, from, body]);
+const inbound = (accountId: string, kind: 'dm' | 'comment', from: string, body: string, context: string | null = null) =>
+  ownerPool.query('insert into sandbox_inbox(id, account_id, kind, from_id, from_handle, body, context) values ($1,$2,$3,$4,$5,$6,$7)', [`${kind}_${from}_${Date.now()}_${Math.random().toString(36).slice(2)}`, accountId, kind, `id_${from}`, from, body, context]);
 const item = (ws: string, from: string) => withWorkspace(ws, (db) => one(db, 'select * from inbox_items where from_handle = $1 order by created_at desc limit 1', [from]));
 const person = (ws: string, handle: string) => withWorkspace(ws, (db) => one(db, 'select name, stage, ig_handle from contacts where ig_handle = $1', [handle]));
 
@@ -87,9 +87,9 @@ describe('the fashion product', () => {
   it('answers store questions from the product, and turns everyone who writes in into a person', async () => {
     const w = await makeWorkspace();
     await product(w);
-    await inbound(w.accountId, 'comment', 'ava.wears', 'Obsessed with this!!');
+    await inbound(w.accountId, 'comment', 'ava.wears', 'Obsessed with this!!', 'New in: Marlow Linen Dress');
     await inbound(w.accountId, 'dm', 'tall.tess', 'What sizes does the Marlow Linen Dress come in?');
-    await inbound(w.accountId, 'comment', 'linkplease', 'Link?');
+    await inbound(w.accountId, 'comment', 'linkplease', 'Link?', 'New in: Marlow Linen Dress');
     await inbound(w.accountId, 'dm', 'late.parcel', 'Hi, my order hasn\'t arrived yet');
     await inbound(w.accountId, 'comment', 'spam.bot', 'Click my link for free followers');
     await syncWorkspaceInbox(w.ws);

@@ -9,6 +9,7 @@ import { advanceRun } from './modules/runs.js';
 import { syncAllInboxes } from './modules/inbox.js';
 import { syncAllStats } from './modules/stats.js';
 import { runRecurring, watchListings, weeklyReports } from './modules/routines.js';
+import { checkPublishedPosts } from './modules/postCheck.js';
 
 type P = { workspaceId: string; runId?: string; deliveryId?: string };
 
@@ -73,13 +74,14 @@ export const taskList: TaskList = {
   inbox_sync: async () => { await syncAllInboxes(); },
   recurring: async () => { await runRecurring(); },
   listing_watch: async () => { await watchListings(); },
+  post_check: async () => { await checkPublishedPosts(); },
   weekly_report: async () => { await weeklyReports(); },
   stats_sync: async () => { await syncAllStats(); },
   store_sync: async () => { const { syncAllStores } = await import('./modules/storeAuto.js'); await syncAllStores(); },
 };
 
 export function startWorker(): Promise<Runner> {
-  return run({ connectionString: config.ownerUrl, concurrency: 4, noHandleSignals: false, pollInterval: 1000, taskList, crontab: '* * * * * sweep\n0 * * * * digest\n*/5 * * * * inbox_sync\n*/15 * * * * recurring\n20 * * * * listing_watch\n5 * * * * weekly_report\n35 * * * * stats_sync\n*/30 * * * * store_sync' });
+  return run({ connectionString: config.ownerUrl, concurrency: 4, noHandleSignals: false, pollInterval: 1000, taskList, crontab: '* * * * * sweep\n0 * * * * digest\n*/5 * * * * inbox_sync\n*/15 * * * * recurring\n20 * * * * listing_watch\n5 * * * * weekly_report\n35 * * * * stats_sync\n*/30 * * * * store_sync\n50 */6 * * * post_check' });
 }
 
 if (process.argv[1]?.endsWith('worker.ts')) {

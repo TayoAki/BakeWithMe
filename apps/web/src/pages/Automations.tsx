@@ -4,7 +4,7 @@ import { api } from '../api';
 import { useAction, useAnnounce, useQuery } from '../hooks';
 import { Avatar, Empty, ErrorNote, Handle, Icon, PageHeader, PageState, Tabs, relTime } from '../ui';
 
-interface Template { id: string; kind: 'guide' | 'quiz' | 'hours' | 'thanks'; name: string; keywords: string; reply: string; pageId: string | null; enabled: boolean; preview: string | null; ready: boolean; when: string; link: string | null }
+interface Template { id: string; kind: 'guide' | 'quiz' | 'hours' | 'thanks'; name: string; keywords: string; reply: string; pageId: string | null; enabled: boolean; appliesTo: 'both' | 'dm' | 'comment'; preview: string | null; ready: boolean; when: string; link: string | null }
 interface Auto {
   enabled: boolean; matching: 'exact' | 'contains'; frequency: 'once' | 'always'; draftOthers: boolean;
   connection: { handle: string; canInbox: boolean } | null; guides: { id: string; title: string; slug: string; published: boolean; kind: string }[];
@@ -16,6 +16,7 @@ function Preview({ t, auto, onSaved }: { t: Template; auto: Auto; onSaved: (a: A
   const [keywords, setKeywords] = useState(t.keywords);
   const [reply, setReply] = useState(t.reply);
   const [pageId, setPageId] = useState(t.pageId ?? '');
+  const [appliesTo, setAppliesTo] = useState(t.appliesTo ?? 'both');
   const [editing, setEditing] = useState(false);
   const [testing, setTesting] = useState(false);
   const [sample, setSample] = useState('');
@@ -23,19 +24,25 @@ function Preview({ t, auto, onSaved }: { t: Template; auto: Auto; onSaved: (a: A
   const act = useAction();
   const ids = { trigger: useId(), reply: useId(), page: useId(), sample: useId() };
   const first = keywords.split(',')[0]?.trim() || '…';
-  useEffect(() => { setKeywords(t.keywords); setReply(t.reply); setPageId(t.pageId ?? ''); setEditing(false); setTesting(false); setResult(null); setSample(t.keywords.split(',')[0]?.trim() ?? ''); }, [t.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  const dirty = keywords !== t.keywords || reply !== t.reply || pageId !== (t.pageId ?? '');
-  const save = () => void act.run('save', async () => { onSaved(await api<Auto>(`/api/automations/templates/${t.id}`, { method: 'PATCH', body: { keywords, reply, pageId: pageId || null } })); setEditing(false); setResult(null); });
+  useEffect(() => { setKeywords(t.keywords); setReply(t.reply); setPageId(t.pageId ?? ''); setAppliesTo(t.appliesTo ?? 'both'); setEditing(false); setTesting(false); setResult(null); setSample(t.keywords.split(',')[0]?.trim() ?? ''); }, [t.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const dirty = keywords !== t.keywords || reply !== t.reply || pageId !== (t.pageId ?? '') || appliesTo !== (t.appliesTo ?? 'both');
+  const save = () => void act.run('save', async () => { onSaved(await api<Auto>(`/api/automations/templates/${t.id}`, { method: 'PATCH', body: { keywords, reply, pageId: pageId || null, appliesTo } })); setEditing(false); setResult(null); });
   const test = () => void act.run('test', async () => { setResult(await api(`/api/automations/templates/${t.id}/test`, { body: { message: sample } })); });
   const [before, after] = (t.preview ?? t.reply).split(t.link ?? '\u0000');
   return (
     <section className="card stack" aria-labelledby="tp-title">
-      <div><h2 id="tp-title">Template preview</h2><p className="muted icon-line"><Icon name="instagram" size={18} />Instagram DM or comment</p></div>
+      <div><h2 id="tp-title">Template preview</h2><p className="muted icon-line"><Icon name="instagram" size={18} />{appliesTo === 'dm' ? 'Instagram DMs only' : appliesTo === 'comment' ? 'Instagram comments only' : 'Instagram DM or comment'}</p></div>
       <div className="trigger-row">
         <label htmlFor={ids.trigger}>Trigger</label>
         <input id={ids.trigger} type="text" maxLength={300} value={keywords} onChange={(e) => setKeywords(e.target.value)} aria-describedby={`${ids.trigger}-h`} />
       </div>
       <p className="hint" id={`${ids.trigger}-h`}>Separate several words or phrases with commas.</p>
+      <div className="trigger-row">
+        <span id={`${ids.trigger}-w`}>Listen in</span>
+        <div className="segmented" role="group" aria-labelledby={`${ids.trigger}-w`}>
+          {([['both', 'DMs and comments'], ['dm', 'DMs only'], ['comment', 'Comments only']] as const).map(([k, l]) => <button key={k} type="button" aria-pressed={appliesTo === k} onClick={() => setAppliesTo(k)}>{l}</button>)}
+        </div>
+      </div>
       <div className="thread">
         <p className="bubble">{first}</p>
         <p className="muted small">Incoming message</p>

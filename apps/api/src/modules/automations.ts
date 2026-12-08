@@ -4,7 +4,7 @@ import { config } from '../config.js';
 import { audit, many, one, type Db } from '../db.js';
 import { HttpError } from '../lib/http.js';
 
-export interface Template { id: string; kind: 'guide' | 'quiz' | 'hours' | 'thanks'; name: string; keywords: string; reply: string; page_id: string | null; enabled: boolean }
+export interface Template { id: string; kind: 'guide' | 'quiz' | 'hours' | 'thanks'; name: string; keywords: string; reply: string; page_id: string | null; enabled: boolean; applies_to: 'both' | 'dm' | 'comment' }
 const DEFAULTS: { kind: Template['kind']; name: string; keywords: string; reply: string }[] = [
   { kind: 'guide', name: 'Send requested buyer guide', keywords: 'GUIDE', reply: 'Here is the buyer guide you asked for. You can get it here: {link}' },
   { kind: 'quiz', name: 'Send the quiz link', keywords: 'QUIZ', reply: 'Here is the quick quiz to find homes that fit you: {link}' },
@@ -49,7 +49,7 @@ export async function getAutomations(db: Db, ws: string) {
     connection: conn ? { handle: conn.handle, canInbox: conn.can_inbox || conn.provider === 'sandbox' } : null, guides, log,
     templates: await Promise.all(templates.map(async (t) => {
       const text = await replyText(db, t);
-      return { id: t.id, kind: t.kind, name: t.name, keywords: t.keywords, reply: t.reply, pageId: t.page_id, enabled: t.enabled, preview: text, ready: text !== null,
+      return { id: t.id, kind: t.kind, name: t.name, keywords: t.keywords, reply: t.reply, pageId: t.page_id, enabled: t.enabled, appliesTo: t.applies_to, preview: text, ready: text !== null,
         when: `${DESCRIBE[t.kind]} ${keywordList(t.keywords).slice(0, 2).map((k) => (t.kind === 'guide' || t.kind === 'quiz' ? k.toUpperCase() : `"${k}"`)).join(' or ')}`, link: t.kind === 'guide' || t.kind === 'quiz' ? await guideLink(db, t) : null };
     })),
   };
@@ -65,15 +65,15 @@ export async function updateAutomations(db: Db, ws: string, userId: string, inpu
   if (input.enabled !== undefined) await audit(db, ws, { type: 'user', id: userId }, input.enabled ? 'auto_send.enabled' : 'auto_send.disabled');
 }
 
-export async function updateTemplate(db: Db, ws: string, userId: string, id: string, input: { enabled?: boolean; keywords?: string; reply?: string; pageId?: string | null }) {
+export async function updateTemplate(db: Db, ws: string, userId: string, id: string, input: { enabled?: boolean; keywords?: string; reply?: string; pageId?: string | null; appliesTo?: 'both' | 'dm' | 'comment' }) {
   const t = await one<Template>(db, 'select * from auto_templates where id = $1 for update', [id]);
   if (!t) throw new HttpError(404, 'Template not found.');
-  const next = { ...t, ...(input.keywords !== undefined ? { keywords: input.keywords } : {}), ...(input.reply !== undefined ? { reply: input.reply.trim() } : {}), ...(input.pageId !== undefined ? { page_id: input.pageId } : {}), ...(input.enabled !== undefined ? { enabled: input.enabled } : {}) };
+  const next = { ...t, ...(input.keywords !== undefined ? { keywords: input.keywords } : {}), ...(input.reply !== undefined ? { reply: input.reply.trim() } : {}), ...(input.pageId !== undefined ? { page_id: input.pageId } : {}), ...(input.enabled !== undefined ? { enabled: input.enabled } : {}), ...(input.appliesTo !== undefined ? { applies_to: input.appliesTo } : {}) };
   if (!keywordList(next.keywords).length) throw new HttpError(422, 'Add at least one trigger word or phrase.');
   if (keywordList(next.keywords).some((k) => k.length < 3)) throw new HttpError(422, 'Trigger words need at least three letters, so short everyday words do not set off a reply.');
   if (next.reply.length < 5 || next.reply.length > 280) throw new HttpError(422, 'Keep the reply between 5 and 280 characters, so it also fits as a comment reply.');
   if (next.enabled && (await replyText(db, next)) === null) throw new HttpError(422, `Publish a ${next.kind === 'quiz' ? 'quiz' : 'guide page'} first, so this template has a link to send.`);
-  await db.query('update auto_templates set keywords = $2, reply = $3, page_id = $4, enabled = $5 where id = $1', [id, next.keywords.slice(0, 300), next.reply, next.page_id, next.enabled]);
+  await db.query('update auto_templates set keywords = $2, reply = $3, page_id = $4, enabled = $5, applies_to = $6 where id = $1', [id, next.keywords.slice(0, 300), next.reply, next.page_id, next.enabled, next.applies_to]);
   // Auto-send cannot stay on with nothing selected.
   if (!next.enabled && !(await one(db, 'select 1 from auto_templates where enabled'))) await db.query('update workspaces set auto_send = false where id = $1', [ws]);
   await audit(db, ws, { type: 'user', id: userId }, 'auto_template.updated', id, { enabled: next.enabled });
@@ -92,6 +92,8 @@ export async function autoReplyFor(db: Db, ws: string, item: { id: string; body:
   const w = await one(db, 'select auto_send, auto_matching, auto_frequency from workspaces where id = $1', [ws]);
   if (!w?.auto_send) return null;
   for (const t of await many<Template>(db, `select * from auto_templates where enabled order by array_position(array['guide','quiz','hours','thanks'], kind)`)) {
+    // A template set to listen only in DMs, or only in comments, ignores the other.
+    if (t.applies_to !== 'both' && t.applies_to !== item.kind) continue;
     if (!matches(item.body, t.keywords, w.auto_matching)) continue;
     if (w.auto_frequency === 'once' && item.from_handle && (await one(db, `select 1 from inbox_items where template_id = $1 and from_handle = $2 and auto_replied and id <> $3`, [t.id, item.from_handle, item.id]))) return null;
     const text = await replyText(db, t);

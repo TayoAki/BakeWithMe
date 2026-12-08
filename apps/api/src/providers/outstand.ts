@@ -170,8 +170,9 @@ export const outstandAdapter: PublishingAdapter = {
  * Comments people left on the account's posts since a moment, skipping the account's own and ones it already answered.
  * Covers posts made through Outstand and posts brought in from Instagram by an import.
  */
-export async function commentsSince(conn: ProviderConnection, sinceMs: number, postLimit: number): Promise<{ items: InboundItem[]; posts: number; read: number; statuses: Record<string, number> }> {
+export async function commentsSince(conn: ProviderConnection, sinceMs: number, postLimit: number): Promise<{ items: InboundItem[]; posts: number; read: number; captions: number; statuses: Record<string, number>; shape: string[] }> {
   const items: InboundItem[] = [], statuses: Record<string, number> = {};
+  let captions = 0;
   const posts = (await http('GET', `/v1/posts?social_account_id=${encodeURIComponent(conn.accountId)}&limit=${postLimit}`))?.posts ?? [];
   let read = 0;
   for (const p of posts) {
@@ -181,15 +182,39 @@ export async function commentsSince(conn: ProviderConnection, sinceMs: number, p
     if (!a || String(a.id) !== conn.accountId || /^(draft|scheduled|failed|pending|queued|processing)$/.test(status)) continue;
     const comments = (await http('GET', `/v1/posts/${encodeURIComponent(p.id)}/replies?network=instagram&include_replies=true`).catch(() => null))?.data ?? [];
     read++;
+    // What the post says, so a reply can be about the right thing. A post brought in from Instagram may only carry it on its detail record.
+    let caption = captionOf(p, a);
+    if (!caption && comments.length) caption = captionOf(postOf(await http('GET', `/v1/posts/${encodeURIComponent(p.id)}`).catch(() => null)), a);
+    if (caption) captions++;
     for (const c of comments) {
       const who = String(c.author_username ?? c.author?.username ?? c.author ?? '').replace(/^@/, '');
       const at = c.created_at ?? c.createdAt;
       if (!c?.id || !c.text || who === conn.handle || !at || new Date(at).getTime() <= sinceMs) continue;
       if ((c.replies ?? []).some((r: any) => String(r.author_username ?? r.author?.username ?? r.author ?? '').replace(/^@/, '') === conn.handle)) continue;
-      items.push({ kind: 'comment', externalId: String(c.id), externalRef: String(p.id), authorRef: c.author_id ?? c.author?.id ?? null, fromHandle: who, body: String(c.text), context: p.containers?.[0]?.content ? String(p.containers[0].content).slice(0, 300) : null, receivedAt: new Date(at).toISOString() });
+      items.push({ kind: 'comment', externalId: String(c.id), externalRef: String(p.id), authorRef: c.author_id ?? c.author?.id ?? null, fromHandle: who, body: String(c.text), context: caption, receivedAt: new Date(at).toISOString() });
     }
   }
-  return { items, posts: posts.length, read, statuses };
+  // The field names of one post, never its values: enough to see where a provider keeps things.
+  const shape = posts[0] ? [...Object.keys(posts[0]), ...Object.keys(posts[0].containers?.[0] ?? {}).map((k) => `containers.${k}`), ...Object.keys(mine(posts[0], conn.accountId) ?? {}).map((k) => `account.${k}`)] : [];
+  return { items, posts: posts.length, read, captions, statuses, shape };
+}
+
+const captionOf = (p: any, a: any): string | null => {
+  const t = [p?.containers?.[0]?.content, p?.content, p?.caption, p?.text, p?.description, a?.caption, a?.content].find((x) => typeof x === 'string' && x.trim());
+  return t ? String(t).trim().slice(0, 300) : null;
+};
+
+/**
+ * Whether a published post can no longer be found on Instagram. Outstand reports this on the post's numbers
+ * ("post_not_found") or on the post itself; neither proves a deletion, so callers ask twice before acting.
+ */
+export async function postMissing(conn: { accountId: string }, postId: string): Promise<boolean> {
+  let post: any;
+  try { post = postOf(await http('GET', `/v1/posts/${encodeURIComponent(postId)}`)); }
+  catch (e: any) { if (/not found|404/i.test(String(e?.message))) return true; throw e; }
+  if (String(mine(post, conn.accountId)?.status) === 'deleted') return true;
+  const stats = await http('GET', `/v1/posts/${encodeURIComponent(postId)}/analytics`).catch(() => null);
+  return JSON.stringify(stats ?? {}).includes('post_not_found');
 }
 
 /** Brings the account's own recent Instagram posts into Outstand, so comments on them can be read and answered. Each post is billed by Outstand. */

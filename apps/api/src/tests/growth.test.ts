@@ -20,29 +20,33 @@ beforeAll(async () => {
 });
 afterAll(async () => { server.close(); await closePools(); });
 
-const inbound = (accountId: string, kind: 'dm' | 'comment', from: string, body: string) =>
-  ownerPool.query('insert into sandbox_inbox(id, account_id, kind, from_id, from_handle, body) values ($1,$2,$3,$4,$5,$6)', [`${kind}_${from}_${Date.now()}_${Math.random().toString(36).slice(2)}`, accountId, kind, `igsid_${from}`, from, body]);
+const inbound = (accountId: string, kind: 'dm' | 'comment', from: string, body: string, context: string | null = null) =>
+  ownerPool.query('insert into sandbox_inbox(id, account_id, kind, from_id, from_handle, body, context) values ($1,$2,$3,$4,$5,$6,$7)', [`${kind}_${from}_${Date.now()}_${Math.random().toString(36).slice(2)}`, accountId, kind, `igsid_${from}`, from, body, context]);
 
 describe('inbox', () => {
   it('brings in messages once, sorts them, drafts replies and turns a showing request into a lead', async () => {
     const w = await makeWorkspace();
     await makeListing(w, { address: '7 Elm Court' });
     await inbound(w.accountId, 'dm', 'maya', 'Hi! Could we see 7 Elm Court this Saturday?');
-    await inbound(w.accountId, 'comment', 'jon', 'What is the asking price?');
+    await inbound(w.accountId, 'comment', 'jon', 'What is the asking price?', 'Just listed: 7 Elm Court');
+    // A comment on a post nothing is known about is not assumed to be about the only listing.
+    await inbound(w.accountId, 'comment', 'stranger', 'How much?');
     await inbound(w.accountId, 'dm', 'spammer', 'Grow your followers fast, click my link');
-    expect((await syncWorkspaceInbox(w.ws)).added).toBe(3);
+    expect((await syncWorkspaceInbox(w.ws)).added).toBe(4);
     expect((await syncWorkspaceInbox(w.ws)).added).toBe(0);
     const { items, counts } = await withWorkspace(w.ws, (db) => listInbox(db, 'all'));
     const by = (from: string) => items.find((i) => i.from === from)!;
     expect(by('maya')).toMatchObject({ intent: 'showing', priority: 0, status: 'drafted' });
+    expect(by('stranger').listingId).toBeNull();
+    expect(by('stranger').draftReply).not.toContain('$');
     expect(by('jon').draftReply).toContain('$725,000');
     expect(by('spammer').status).toBe('dismissed');
-    expect(counts.open).toBe(2);
+    expect(counts.open).toBe(3);
     const { leads } = await withWorkspace(w.ws, (db) => listLeads(db));
-    expect(leads.map((l) => l.handle).sort()).toEqual(['jon', 'maya']);
+    expect(leads.map((l) => l.handle).sort()).toEqual(['jon', 'maya', 'stranger']);
     // Drafting again does not add a second lead.
     await draftReply(w.ws, by('maya').id);
-    expect((await withWorkspace(w.ws, (db) => listLeads(db))).leads).toHaveLength(2);
+    expect((await withWorkspace(w.ws, (db) => listLeads(db))).leads).toHaveLength(3);
   });
 
   it('sends a reply exactly once and auto-sends only selected templates', async () => {
@@ -79,6 +83,15 @@ describe('inbox', () => {
     expect(matches('send me the guide please', 'guide', 'contains')).toBe(true);
     expect(matches('guidelines', 'guide', 'contains')).toBe(false);
     expect((await withWorkspace(w.ws, (db) => getAutomations(db, w.ws))).log).toHaveLength(1);
+    // A template set to listen only in comments ignores the same word in a DM, and the other way round.
+    await withWorkspace(w.ws, (db) => updateTemplate(db, w.ws, w.userId, thanks.id, { appliesTo: 'comment' }));
+    await inbound(w.accountId, 'dm', 'dm.fan', 'Thank you!');
+    await inbound(w.accountId, 'comment', 'comment.fan', 'Thank you!');
+    await syncWorkspaceInbox(w.ws);
+    const later = (await withWorkspace(w.ws, (db) => listInbox(db, 'all'))).items;
+    expect(later.find((i) => i.from === 'dm.fan')!.autoReplied).toBe(false);
+    expect(later.find((i) => i.from === 'comment.fan')).toMatchObject({ autoReplied: true, templateKind: 'thanks' });
+    expect((await withWorkspace(w.ws, (db) => getAutomations(db, w.ws))).templates.find((t) => t.kind === 'thanks')!.appliesTo).toBe('comment');
     // Turning the last template off turns auto-send off.
     await withWorkspace(w.ws, (db) => updateTemplate(db, w.ws, w.userId, thanks.id, { enabled: false }));
     expect((await withWorkspace(w.ws, (db) => getAutomations(db, w.ws))).enabled).toBe(false);

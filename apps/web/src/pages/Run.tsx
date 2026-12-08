@@ -33,6 +33,13 @@ const HOLD: Record<string, string> = {
 const STEP_LABEL: Record<string, string> = { draft_posts: 'Draft the posts', render_posts: 'Render the images', ready_for_review: 'Ready for review' };
 const stepLabel = (s: string) => STEP_LABEL[s] ?? s.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
 
+/** Instagram does not let apps delete posts. Once a post is deleted in the Instagram app, this records it here. */
+function RemovedButton({ id }: { id: string }) {
+  const act = useAction();
+  const go = () => { if (window.confirm('Mark this post as deleted on Instagram? Use this after you have deleted it in the Instagram app. It leaves your published numbers and any comments waiting on it are closed.')) void act.run('rm', async () => { await api(`/api/deliveries/${id}/mark-removed`, { method: 'POST' }); }); };
+  return <p><button type="button" className="btn btn-small btn-quiet" disabled={!!act.busy} onClick={go}>{act.busy ? 'Saving…' : 'I deleted this on Instagram'}</button><ErrorNote error={act.error} /></p>;
+}
+
 function PostCard({ post, runId, zone, onChanged, focusRepair, detail }: { post: Post; runId: string; zone: string; onChanged: () => void; focusRepair: boolean; detail: RunDetail }) {
   const [preview, setPreview] = useState(false);
   const d = post.delivery;
@@ -89,10 +96,12 @@ function PostCard({ post, runId, zone, onChanged, focusRepair, detail }: { post:
         {d?.status === 'cancelled' && <p className="muted post-when">{d.error ?? 'This scheduled post was cancelled.'}</p>}
         {d?.status === 'scheduled' && d.hold && HOLD[d.hold] && <p className="note note-amber">{HOLD[d.hold]}</p>}
         {d?.status === 'unknown' && <p className="note note-amber">Instagram did not confirm the result. Shebly is checking before trying anything again, so the post is never doubled.</p>}
-        {d?.status === 'confirmed' && d.permalink && (
+        {d?.status === 'confirmed' && d.removedAt && <p className="note note-amber"><span>This post is no longer on Instagram. It was marked as removed on {fmtInstant(d.removedAt, d.zone)}, and comments waiting on it were closed.</span></p>}
+        {d?.status === 'confirmed' && !d.removedAt && d.permalink && (
           <p><a className="live-link" href={d.permalink} target="_blank" rel="noreferrer">View live post<Icon name="external" size={15} /><span className="sr-only"> (opens in a new tab)</span></a></p>
         )}
-        {d?.status === 'confirmed' && <><StatsRow stats={d.stats} /><StatsNote stats={d.stats} kind={post.kind} /></>}
+        {d?.status === 'confirmed' && !d.removedAt && <><StatsRow stats={d.stats} /><StatsNote stats={d.stats} kind={post.kind} /></>}
+        {d?.status === 'confirmed' && !d.removedAt && <RemovedButton id={d.id} />}
         {d?.status === 'needs_attention' && (
           <div className="repair">
             <p className="error-text">{d.error ?? 'This post could not be published.'}</p>

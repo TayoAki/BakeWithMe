@@ -83,7 +83,8 @@ Never comment on the person's body or tell them what would suit their shape; for
 "priority": 0 urgent (a problem with an order, a complaint), 1 a real question, 2 general, 3 no reply needed (praise, spam).
 "simple": true only when the reply is a thank-you or states facts taken directly from the product data and commits the brand to nothing.
 "listingId": the id of the product the message is about, or null. For spam, "reply" is an empty string.
-"why": one plain sentence telling the owner why this reply fits (what was asked, which facts were used, what was deliberately not promised).`;
+"why": one plain sentence telling the owner why this reply fits (what was asked, which facts were used, what was deliberately not promised).
+"postCaption" is the caption of the post a comment was left on, and "postIsAbout" names the product that post was made for when that is known. When "postIsAbout" is given, the comment is about that product. When the post is clearly about something that is not in the product data, or you cannot tell which product is meant, set "listingId" to null, quote no facts, and ask which product they mean or say you will follow up.`;
 
 export const FASHION_WHY = {
   showing: 'A general message. The reply invites them to say what they need.',
@@ -95,9 +96,9 @@ export const FASHION_WHY = {
 
 interface Lite { id: string; title: string; facts: Record<string, any> }
 /** Sorting and a reply without a model: keyword rules and the product's confirmed details. */
-export function fashionTriageByRules(item: { kind: string; body: string; context: string | null }, products: Lite[]) {
+export function fashionTriageByRules(item: { kind: string; body: string; context: string | null; assume?: boolean }, products: Lite[]) {
   const t = item.body.toLowerCase();
-  const about = products.find((l) => l.title && (t.includes(l.title.toLowerCase()) || (item.context ?? '').toLowerCase().includes(l.title.toLowerCase()))) ?? (products.length === 1 ? products[0] : null);
+  const about = products.find((l) => l.title && (t.includes(l.title.toLowerCase()) || (item.context ?? '').toLowerCase().includes(l.title.toLowerCase()))) ?? (item.assume !== false && products.length === 1 ? products[0] : null);
   const f = (about?.facts ?? {}) as Facts, id = about?.id ?? null, name = about?.title ?? 'it';
   const out = (intent: 'price' | 'details' | 'availability' | 'praise' | 'spam' | 'other', priority: number, simple: boolean, reply: string) => ({ intent, priority, simple, listingId: id, reply });
   if (/(follower|click my link|promo|crypto|giveaway|earn \$|dm me for|collab\?*$)/.test(t)) return out('spam', 3, false, '');

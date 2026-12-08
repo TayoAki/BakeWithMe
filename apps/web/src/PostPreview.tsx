@@ -47,7 +47,7 @@ export function PostPreview({ post, detail, onClose }: { post: Post; detail: Run
   const zoneShort = (iso: string) => new Intl.DateTimeFormat('en-US', { timeZone: detail.run.timezone, timeZoneName: 'short' }).formatToParts(new Date(iso)).find((p) => p.type === 'timeZoneName')?.value ?? '';
   const suggested = detail.proposedSlots[post.slot - 1];
   const status = !d ? 'needs_review' : d.status === 'confirmed' ? 'completed' : d.status === 'needs_attention' ? 'needs_attention' : d.status === 'scheduled' ? 'scheduled' : 'running';
-  const label = !d ? 'Needs review' : d.status === 'confirmed' ? 'Published' : d.status === 'needs_attention' ? 'Needs attention' : d.status === 'scheduled' ? (d.hold ? 'On hold' : 'Scheduled') : 'Publishing now';
+  const label = !d ? 'Needs review' : d.status === 'confirmed' && d.removedAt ? 'Removed on Instagram' : d.status === 'confirmed' ? 'Published' : d.status === 'needs_attention' ? 'Needs attention' : d.status === 'scheduled' ? (d.hold ? 'On hold' : 'Scheduled') : 'Publishing now';
   const when = d?.status === 'confirmed' ? { title: 'Published', text: d.confirmedAt ? new Intl.DateTimeFormat('en-US', { timeZone: detail.run.timezone, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }).format(new Date(d.confirmedAt)) : 'Live on Instagram' }
     : d ? { title: 'Planned publish time', text: `${fmtLocal(d.dueLocal)} ${zoneShort(d.dueAt)}`.trim() }
     : suggested ? { title: 'Suggested publish time', text: fmtLocal(suggested) } : null;

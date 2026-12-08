@@ -206,7 +206,7 @@ export async function runDetail(db: Db, ws: string, runId: string) {
   const w = await one(db, 'select timezone from workspaces where id = $1', [ws]);
   const camp = await one(db, 'select id, listing_revision_id from campaigns where run_id = $1', [runId]);
   const posts = camp ? await campaignView(db, camp.id) : [];
-  const deliveries = await many(db, `select distinct on (p.slot) d.id, p.slot, d.status, d.due_at, d.permalink, d.last_error, d.hold_reason, d.confirmed_at, d.attempt, d.stats, d.stats_at, c.handle, a.scheduled_zone
+  const deliveries = await many(db, `select distinct on (p.slot) d.id, p.slot, d.status, d.due_at, d.permalink, d.last_error, d.hold_reason, d.confirmed_at, d.removed_at, d.attempt, d.stats, d.stats_at, c.handle, a.scheduled_zone
     from deliveries d join post_versions p on p.id = d.post_version_id left join connections c on c.id = d.connection_id left join approvals a on a.id = d.approval_id
     where d.run_id = $1 order by p.slot, d.created_at desc`, [runId]);
   const steps = await many(db, 'select step, status, attempt, error, started_at, finished_at from step_runs where run_id = $1 order by started_at', [runId]);
@@ -218,7 +218,7 @@ export async function runDetail(db: Db, ws: string, runId: string) {
     run: { ...run, timezone: w.timezone, campaignId: camp?.id ?? null, staleFacts: stale },
     posts: posts.map((p) => {
       const d = deliveries.find((x) => x.slot === p.slot);
-      return { ...p, delivery: d ? { id: d.id, status: d.status, dueAt: d.due_at, dueLocal: toLocal(d.due_at, d.scheduled_zone ?? w.timezone), zone: d.scheduled_zone ?? w.timezone, permalink: d.permalink, error: d.last_error, hold: d.hold_reason, confirmedAt: d.confirmed_at, handle: d.handle, stats: d.stats ?? null, statsAt: d.stats_at ?? null } : null };
+      return { ...p, delivery: d ? { id: d.id, status: d.status, dueAt: d.due_at, dueLocal: toLocal(d.due_at, d.scheduled_zone ?? w.timezone), zone: d.scheduled_zone ?? w.timezone, permalink: d.permalink, error: d.last_error, hold: d.hold_reason, confirmedAt: d.confirmed_at, removedAt: d.removed_at ?? null, handle: d.handle, stats: d.stats ?? null, statsAt: d.stats_at ?? null } : null };
     }),
     proposedSlots: proposeSlots(w.timezone),
     listing: place ? { city: place.city ?? null, state: place.state ?? null } : null,

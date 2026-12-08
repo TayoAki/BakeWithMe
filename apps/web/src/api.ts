@@ -57,7 +57,7 @@ export interface RunSummary {
  total?: number }
 export interface Delivery {
   id: string; status: DeliveryStatus; dueAt: string; dueLocal: string; zone: string; permalink: string | null;
-  error: string | null; hold: string | null; confirmedAt: string | null; handle: string | null;
+  error: string | null; hold: string | null; confirmedAt: string | null; removedAt?: string | null; handle: string | null;
   stats?: import('./Stats').PostStats | null; statsAt?: string | null;
 }
 export interface Post {

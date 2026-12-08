@@ -6,7 +6,7 @@ import { toLocal } from '../lib/time.js';
 import { adapterFor, toProviderConnection } from '../providers/index.js';
 import { ProviderError, type MediaStats } from '../providers/types.js';
 
-const RECENT = `d.status = 'confirmed' and d.provider_media_id is not null and d.confirmed_at > now() - interval '30 days'
+const RECENT = `d.status = 'confirmed' and d.removed_at is null and d.provider_media_id is not null and d.confirmed_at > now() - interval '30 days'
   and (p.kind <> 'story' or d.confirmed_at > now() - interval '24 hours')`; // Instagram keeps Story numbers for a day
 // New posts move fast, so they are read hourly for two days and daily after that.
 const DUE = `${RECENT} and (d.stats_at is null or (d.confirmed_at > now() - interval '48 hours' and d.stats_at < now() - interval '50 minutes') or d.stats_at < now() - interval '23 hours')`;

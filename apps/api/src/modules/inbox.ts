@@ -29,10 +29,10 @@ interface ListingLite { id: string; title: string; facts: Record<string, any> }
 const money = (n: unknown) => (typeof n === 'number' ? `$${n.toLocaleString('en-US')}` : null);
 
 /** Sorting and a reply without a model: keyword rules and the listing's confirmed facts. */
-export function triageByRules(item: { kind: string; body: string; context: string | null }, listings: ListingLite[], agent: string): Triage {
+export function triageByRules(item: { kind: string; body: string; context: string | null; assume?: boolean }, listings: ListingLite[], agent: string): Triage {
   if (isFashion()) return fashionTriageByRules(item, listings);
   const t = item.body.toLowerCase();
-  const about = listings.find((l) => l.title && (t.includes(l.title.toLowerCase()) || (item.context ?? '').toLowerCase().includes(l.title.toLowerCase()))) ?? (listings.length === 1 ? listings[0] : null);
+  const about = listings.find((l) => l.title && (t.includes(l.title.toLowerCase()) || (item.context ?? '').toLowerCase().includes(l.title.toLowerCase()))) ?? (item.assume !== false && listings.length === 1 ? listings[0] : null);
   const f = about?.facts ?? {};
   const sign = agent ? ` ${agent}` : '';
   if (/(follower|click my link|promo|crypto|giveaway|earn \$|dm me for)/.test(t)) return { intent: 'spam', priority: 3, simple: false, listingId: null, reply: '' };
@@ -66,19 +66,25 @@ Never describe who a home or neighbourhood is suited to in terms of race, religi
 "priority": 0 urgent (wants a showing, ready buyer), 1 a real question, 2 general, 3 no reply needed (praise, spam).
 "simple": true only when the reply is a thank-you or states facts taken directly from the listing data and commits the agent to nothing.
 "listingId": the id of the listing the message is about, or null. For spam, "reply" is an empty string.
-"why": one plain sentence telling the agent why this reply fits (what was asked, which facts were used, what was deliberately not promised).`;
+"why": one plain sentence telling the agent why this reply fits (what was asked, which facts were used, what was deliberately not promised).
+"postCaption" is the caption of the post a comment was left on, and "postIsAbout" names the listing that post was made for when that is known. When "postIsAbout" is given, the comment is about that listing. When the post is clearly about something that is not in the listing data, or you cannot tell which listing is meant, set "listingId" to null, quote no facts, and ask which listing they mean or say you will follow up.`;
 
-async function triage(ws: string, item: { kind: string; body: string; context: string | null; from_handle: string }, listings: ListingLite[], agent: string): Promise<Triage> {
+async function triage(ws: string, item: { kind: string; body: string; context: string | null; from_handle: string; assume?: boolean; pinned?: string | null }, listings: ListingLite[], agent: string): Promise<Triage> {
   const rules = triageByRules(item, listings, agent);
   const r = await completeJson({
     tier: 'fast', system: isFashion() ? FASHION_TRIAGE_SYSTEM : SYSTEM, task: 'Reply with {"intent":"...","priority":2,"simple":false,"listingId":null,"reply":"...","why":"..."}.',
-    data: { channel: item.kind === 'dm' ? 'direct message' : 'public comment', from: item.from_handle, message: item.body, postCaption: item.context, agentName: agent, listings: listings.slice(0, 12) },
+    data: { channel: item.kind === 'dm' ? 'direct message' : 'public comment', from: item.from_handle, message: item.body, postCaption: item.context, postIsAbout: item.pinned ? listings.find((l) => l.id === item.pinned)?.title ?? null : null, agentName: agent, listings: listings.slice(0, 12) },
     schema: triageSchema, maxTokens: 500,
   });
   if (!r) return { ...rules, reason: WHY[rules.intent] };
   await withWorkspace(ws, (db) => recordUsage(db, ws, { stage: 'inbox_triage', kind: `model_${r.tier}`, units: r.inTokens + r.outTokens, costUsd: r.costUsd }));
   const d = r.data as Triage;
-  const listingId = d.listingId && listings.some((l) => l.id === d.listingId) ? d.listingId : rules.listingId;
+  let listingId = d.listingId && listings.some((l) => l.id === d.listingId) ? d.listingId : rules.listingId;
+  // A comment on a post made here is about the product that post was made for.
+  if (item.pinned) listingId = item.pinned;
+  // A comment on a post we know nothing about (not made here, no caption) that names no product: nothing is assumed,
+  // and the reply quotes no product. The rule-based reply already asks or promises to follow up.
+  else if (item.assume === false && !item.context && !rules.listingId) return { ...rules, intent: d.intent, priority: d.priority, simple: false, listingId: null, reason: `${(isFashion() ? FASHION_WHY : WHY)[d.intent] ?? ''} It is on a post that was not made here, so no product was assumed.`.trim() };
   // Anything that mentions money must match the listing's confirmed price, or the rule-based reply is used.
   const prices = [...d.reply.matchAll(/\$\s?([\d,]+(?:\.\d+)?)\s*([kKmM])?/g)].map((m) => Number(m[1].replace(/,/g, '')) * (m[2] ? (/[kK]/.test(m[2]) ? 1e3 : 1e6) : 1));
   const known = new Set(listings.map((l) => Number(l.facts.price)).filter(Boolean));
@@ -128,7 +134,15 @@ export async function draftReply(ws: string, itemId: string, force = false) {
       if (booked) return (await autoSend(ws, itemId, booked.text, false)) ?? booked.u;
     }
   }
-  const t = ctx.draftOthers || force ? await triage(ws, item, ctx.listings, ctx.agent) : { ...triageByRules(item, ctx.listings, ctx.agent), reply: '', reason: undefined };
+  // Which post a comment sits on decides what it is about: a post made here belongs to one product; any other post is not assumed to be about anything.
+  let pinned: string | null = null;
+  if (item.kind === 'comment' && item.external_ref) {
+    const own = await withWorkspace(ws, (db) => one(db, `select c.listing_id from deliveries d join post_versions p on p.id = d.post_version_id join campaigns c on c.id = p.campaign_id where d.provider_media_id = $1 limit 1`, [item.external_ref]));
+    pinned = own?.listing_id && ctx.listings.some((l) => l.id === own.listing_id) ? own.listing_id : null;
+  }
+  const seen = { ...item, pinned, assume: item.kind !== 'comment' };
+  if (pinned) seen.context = [ctx.listings.find((l) => l.id === pinned)?.title, item.context].filter(Boolean).join(' · ');
+  const t = ctx.draftOthers || force ? await triage(ws, seen, ctx.listings, ctx.agent) : { ...triageByRules(seen, ctx.listings, ctx.agent), reply: '', reason: undefined };
   // A showing request for a listing with availability set is answered with real open times, not a vague promise.
   let offered: Slot[] | null = null;
   if (t.intent === 'showing' && t.listingId && (ctx.draftOthers || force)) {
