@@ -19,7 +19,27 @@ import { ProviderError, toProviderConnection } from '../providers/index.js';
 
 const INTENTS = ['showing', 'price', 'details', 'availability', 'praise', 'spam', 'other'] as const;
 type Intent = (typeof INTENTS)[number];
-interface Triage { intent: Intent; priority: number; simple: boolean; listingId: string | null; reply: string; reason?: string }
+interface Triage { intent: Intent; priority: number; simple: boolean; listingId: string | null; reply: string; reason?: string; tags?: string[]; sentiment?: Sentiment; alternatives?: string[] }
+export const TAGS = ['buying_interest', 'price', 'sizing', 'shipping', 'order_issue', 'complaint', 'feedback', 'praise', 'question', 'contest', 'collab', 'emoji_only', 'spam'] as const;
+type Sentiment = 'positive' | 'neutral' | 'negative';
+/** Tags and mood from plain rules: what is used when no model answers, and the floor under what it says. */
+export function tagsByRules(body: string, intent: string): { tags: string[]; sentiment: Sentiment } {
+  const t = body.toLowerCase(), tags = new Set<string>();
+  if (intent === 'spam') return { tags: ['spam'], sentiment: 'neutral' };
+  if (/(how (can|do) i (buy|order|get)|where (can|do) i (buy|order|get)|i('ll| will) take|want (to buy|one|this|it)|need (this|one|it)|order(ing)? (now|one)|add to cart|link\??$|in stock\?|still available|take my money|book(ing)? (a )?(fitting|showing|appointment)|can i (see|view|come))/.test(t)) tags.add('buying_interest');
+  if (/(how much|price|cost|\$\d)/.test(t)) { tags.add('price'); tags.add('buying_interest'); }
+  if (/(size|sizing|fit\b|measurement|true to size)/.test(t)) tags.add('sizing');
+  if (/(ship|deliver|postage|customs)/.test(t)) tags.add('shipping');
+  if (/(my order|tracking|hasn'?t arrived|refund|return|exchange|wrong (size|item)|damaged|faulty)/.test(t)) tags.add('order_issue');
+  if (/(disappoint|terrible|awful|worst|scam|rip ?off|never again|waste of|poor quality|still waiting|no (reply|response))/.test(t)) tags.add('complaint');
+  if (/(giveaway|contest|win\b|enter(ed)?\b)/.test(t)) tags.add('contest');
+  if (/(collab|partnership|ambassador|sponsor)/.test(t)) tags.add('collab');
+  if (intent === 'praise') tags.add('praise');
+  if (!/[a-z0-9]/i.test(body)) tags.add('emoji_only');
+  if (!tags.size && /\?/.test(t)) tags.add('question');
+  const sentiment: Sentiment = tags.has('complaint') || tags.has('order_issue') ? 'negative' : tags.has('praise') || /(love|beautiful|gorgeous|stunning|obsessed|amazing|perfect|thank)/.test(t) ? 'positive' : 'neutral';
+  return { tags: [...tags], sentiment };
+}
 const WHY: Record<Intent, string> = {
   showing: 'They asked to see a home. The reply asks for a time and a phone number and does not promise a slot.',
   price: 'They asked about price. The reply states only the price on the confirmed listing.',
@@ -60,6 +80,7 @@ export function triageByRules(item: { kind: string; body: string; context: strin
 const triageSchema = z.object({
   intent: z.enum(INTENTS).catch('other'), priority: z.number().int().min(0).max(3).catch(2), simple: z.boolean().catch(false),
   listingId: z.string().nullable().catch(null), reply: z.string().max(900).catch(''), why: z.string().max(240).catch(''),
+  tags: z.array(z.string()).catch([]), sentiment: z.enum(['positive', 'neutral', 'negative']).catch('neutral'), alternatives: z.array(z.string().max(900)).catch([]),
 });
 const SYSTEM = `You help a real estate agent answer Instagram messages and comments. Sort the message and write the reply the agent would send.
 Rules for the reply: friendly, brief (comments under 250 characters, messages under 500), written as the agent in first person, no hashtags, at most one emoji.
@@ -102,7 +123,7 @@ const UNBACKED: [RegExp, string][] = [
   [/\b(\d+\s?%\s*off|discount code|promo code|coupon|use code)\b/i, 'a discount'],
   [/\b(refund|money[- ]back|guarantee[ds]?|warranty)\b/i, 'a refund or guarantee'],
   [/\b(arrives?|delivered|deliver(y|ies)|ships?|dispatch(ed)?|ready)\b[^.!?]{0,40}\b(today|tomorrow|tonight|within|in \d+|by (mon|tues|wednes|thurs|fri|satur|sun)day|\d+\s?(-|to)\s?\d+ (business )?days?|next week|this week|before the)\b/i, 'a delivery or ready-by time'],
-  [/\b(we('ll| will) (hold|reserve|set aside)|reserved for you|i('ll| will) (hold|reserve))\b/i, 'holding an item'],
+  [/\b(we('ll| will) (hold|reserve|set aside)|reserved for you|i('ll| will) (hold|reserve)|(hold|reserve|set aside) (one|it|this|that|yours|a piece)\b)/i, 'holding an item'],
   [/\b(restock(ing|ed)?|back in stock)\b[^.!?]{0,30}\b(on|by|in|next|this|soon)\b/i, 'a restock date'],
 ];
 /** A promise of this kind is allowed once the brand's own policies speak to it. */
@@ -110,7 +131,7 @@ const POLICY_TOPICS: Record<string, RegExp> = {
   'free shipping or returns': /free (shipping|delivery|returns?)/i, 'a discount': /discount|% off|code/i, 'a refund or guarantee': /refund|guarantee|warranty|money[- ]back/i,
   'a delivery or ready-by time': /\b(days?|weeks?|hours?)\b/i, 'holding an item': /\b(hold|reserve)/i, 'a restock date': /restock/i,
 };
-const DENIALS = /\b(we|i) (do not|don't|cannot|can't|no longer) (carry|offer|have|make|sell|ship|stock|do)\b/i;
+const DENIALS = /\b(we|i)('re| are)? (do not|don't|cannot|can't|no longer|not)( \w+){0,2} (carry|offer|have|make|sell|ship|stock|do|set up|able)\b([^.!?]*)/i;
 const PERSONAL = /\b(slimming|flatter(s|ing)? (your|on you)|your (body|figure|shape|weight|size is)|look(s)? (thinner|slimmer|younger))\b/i;
 const OFF_LIMITS = /\b(diagnos\w*|medical advice|lawsuit|legal advice|politic\w*|election|religio\w*|damn|hell\b|shit|fuck\w*|stupid|idiot)\b/i;
 /** Messages a person should always answer themselves: complaints with stakes, health, law, threats. */
@@ -123,11 +144,19 @@ export const SENSITIVE = /\b(lawyer|attorney|sue|suing|legal action|scam(med)?|f
 export function guardReply(reply: string, kind: string, facts: Record<string, unknown> | null, policies = ''): string | null {
   // What the brand has said itself, in its product details or its policies, is what a reply may repeat.
   const known = `${JSON.stringify(facts ?? {})} ${policies}`.toLowerCase();
-  const covered = (what: string) => POLICY_TOPICS[what]?.test(policies) ?? false;
+  const pol = policies.toLowerCase();
+  // A promise is covered only when the policies speak to that topic and every number and day it names is in them.
+  const covered = (what: string, said: string) => (POLICY_TOPICS[what]?.test(policies) ?? false)
+    && (said.match(/\d+/g) ?? []).every((n) => new RegExp(`\\b${n}\\b`).test(pol))
+    && (said.toLowerCase().match(/today|tomorrow|tonight|next week|this week|before the|(mon|tues|wednes|thurs|fri|satur|sun)day/g) ?? []).every((w) => pol.includes(w));
+  // Saying something is not offered is allowed only when a policy that says no names the same thing.
+  const refusals = pol.split(/[.!?\n]+/).filter((x) => /\b(do not|don't|cannot|can't|no longer|not)\b/.test(x)).join(' ');
+  const denied = (m: RegExpMatchArray) => (m[0].toLowerCase().match(/[a-z]{5,}/g) ?? []).filter((w) => !['cannot', 'longer', 'currently', 'offer', 'carry', 'stock'].includes(w)).some((w) => refusals.includes(w.replace(/(s|ed|ing)$/, '')));
   if (kind === 'comment' && reply.length > 300) return 'it was too long for a comment';
   if (isFashion() && facts) { const v = validateFashionCaption(reply, facts as any); if (!v.ok) return v.warnings[0].replace(/^The caption/, 'It').replace(/caption/g, 'reply'); }
-  for (const [re, what] of UNBACKED) { const m = reply.match(re); if (m && !known.includes(m[0].toLowerCase()) && !covered(what)) return `it promised ${what}, which is not in your confirmed details`; }
-  if (DENIALS.test(reply) && !/sold out|unavailable|discontinued/.test(known) && !/\b(do not|don't|cannot|can't|no longer)\b/i.test(policies)) return 'it said something is not offered, which your confirmed details do not state';
+  for (const [re, what] of UNBACKED) { const m = reply.match(re); if (m && !known.includes(m[0].toLowerCase()) && !covered(what, m[0])) return `it promised ${what}, which is not in your confirmed details`; }
+  const no = reply.match(DENIALS);
+  if (no && !/sold out|unavailable|discontinued/.test(known) && !denied(no)) return 'it said something is not offered, which your confirmed details do not state';
   if (PERSONAL.test(reply)) return 'it commented on the person\'s body or looks';
   if (OFF_LIMITS.test(reply)) return 'it went beyond what a brand should say in a reply';
   return null;
@@ -144,14 +173,22 @@ export function namesProduct(text: string, title: string) {
 
 async function triage(ws: string, item: { kind: string; body: string; context: string | null; from_handle: string; assume?: boolean; pinned?: string | null }, listings: ListingLite[], agent: string, voice: string[] = [], profile: BrandProfile | null = null): Promise<Triage> {
   const rules = triageByRules(item, listings, agent);
+  const base = tagsByRules(item.body, rules.intent);
+  Object.assign(rules, base);
   const r = await completeJson({
-    tier: 'fast', system: isFashion() ? FASHION_TRIAGE_SYSTEM : SYSTEM, task: 'Reply with {"intent":"...","priority":2,"simple":false,"listingId":null,"reply":"...","why":"..."}.',
+    tier: 'fast', system: isFashion() ? FASHION_TRIAGE_SYSTEM : SYSTEM, task: `Reply with {"intent":"...","priority":2,"simple":false,"listingId":null,"reply":"...","alternatives":["...","..."],"tags":[],"sentiment":"neutral","why":"..."}. `
+      + `"alternatives": two other ways to answer, under the same rules as "reply" and stating the same facts, each with a different angle (for example shorter, warmer, or ending with a question). `
+      + `"tags": every one that fits from ${TAGS.join(', ')}; "buying_interest" means the person shows they want to buy, order or book. "sentiment": how the person feels.`,
     data: { channel: item.kind === 'dm' ? 'direct message' : 'public comment', from: item.from_handle, message: item.body, postCaption: item.context, postIsAbout: item.pinned ? listings.find((l) => l.id === item.pinned)?.title ?? null : null, agentName: agent, pastReplies: voice, brand: forPrompt(profile), listings: listings.slice(0, 12) },
-    schema: triageSchema, maxTokens: 500,
+    schema: triageSchema, maxTokens: 900,
   });
   if (!r) return { ...rules, reason: WHY[rules.intent] };
   await withWorkspace(ws, (db) => recordUsage(db, ws, { stage: 'inbox_triage', kind: `model_${r.tier}`, units: r.inTokens + r.outTokens, costUsd: r.costUsd }));
   const d = r.data as Triage;
+  const byRule = tagsByRules(item.body, d.intent);
+  const tags = [...new Set([...(d.tags ?? []).filter((t) => (TAGS as readonly string[]).includes(t)), ...byRule.tags])].filter((t) => d.intent === 'spam' ? t === 'spam' : t !== 'spam');
+  const mood = { tags, sentiment: (byRule.sentiment === 'negative' ? 'negative' : d.sentiment ?? byRule.sentiment) as Sentiment };
+  Object.assign(rules, mood);
   let listingId = d.listingId && listings.some((l) => l.id === d.listingId) ? d.listingId : rules.listingId;
   // A comment on a post made here is about the product that post was made for.
   if (item.pinned) listingId = item.pinned;
@@ -172,14 +209,20 @@ async function triage(ws: string, item: { kind: string; body: string; context: s
   // A message with real stakes is never answered automatically, whatever the draft says.
   if (SENSITIVE.test(item.body)) { d.simple = false; d.priority = 0; (d as any).why = `${(d as any).why ?? ''} This one is sensitive, so it always waits for you.`.trim(); }
   d.reply = withLink(d.reply, item.kind, listings.find((l) => l.id === listingId)?.facts?.productUrl as string | undefined, listings.map((l) => l.facts?.productUrl).filter(Boolean) as string[], ['price', 'details', 'availability'].includes(d.intent));
-  return { intent: d.intent, priority: d.priority, simple: d.simple && d.intent !== 'showing', listingId, reply: d.intent === 'spam' ? '' : d.reply.trim() || rules.reply, reason: (d as any).why?.trim() || (isFashion() ? FASHION_WHY : WHY)[d.intent] };
+  // The other two options pass the same checks as the first, or they are not offered.
+  const product = listings.find((l) => l.id === listingId), urls = listings.map((l) => l.facts?.productUrl).filter(Boolean) as string[];
+  const okPrice = (text: string) => [...text.matchAll(/\$\s?([\d,]+(?:\.\d+)?)\s*([kKmM])?/g)].every((m) => known2.has(Number(m[1].replace(/,/g, '')) * (m[2] ? (/[kK]/.test(m[2]) ? 1e3 : 1e6) : 1)));
+  const known2 = new Set(listings.map((l) => Number(l.facts.price)).filter(Boolean));
+  const alternatives = d.intent === 'spam' ? [] : (d.alternatives ?? []).map((x) => withLink(String(x), item.kind, product?.facts?.productUrl as string | undefined, urls, ['price', 'details', 'availability'].includes(d.intent)).trim())
+    .filter((x) => x && x !== d.reply.trim() && okPrice(x) && !guardReply(x, item.kind, (product?.facts as Record<string, unknown>) ?? null, policyText(profile))).slice(0, 2);
+  return { ...mood, alternatives, intent: d.intent, priority: tags.includes('buying_interest') ? Math.min(d.priority, 1) : d.priority, simple: d.simple && d.intent !== 'showing', listingId, reply: d.intent === 'spam' ? '' : d.reply.trim() || rules.reply, reason: (d as any).why?.trim() || (isFashion() ? FASHION_WHY : WHY)[d.intent] };
 }
 
 async function context(db: Db) {
   const w = await one(db, 'select id, brand, reply_mode, draft_others from workspaces limit 1');
   const listings = await many(db, `select l.id, l.title, l.source_url, r.facts from listings l join listing_revisions r on r.id = l.current_revision_id where l.status = 'verified' order by l.updated_at desc limit 12`);
   // How the owner writes: the last replies a person sent by hand, as examples of tone. Never facts to repeat.
-  const voice = (await many(db, `select reply_text from inbox_items where status = 'replied' and not auto_replied and reply_text is not null and length(reply_text) between 12 and 400 order by replied_at desc limit 6`)).map((r) => String(r.reply_text));
+  const voice = (await many(db, `select reply_text from inbox_items where status = 'replied' and not auto_replied and reply_text is not null and length(reply_text) between 12 and 400 and reply_text !~ '[0-9$]' order by replied_at desc limit 6`)).map((r) => String(r.reply_text));
   const profile = await getProfile(db, w?.id ?? '').catch(() => null);
   return { voice, profile, agent: (w?.brand?.displayName as string) ?? '', mode: (w?.reply_mode as string) ?? 'draft', draftOthers: w?.draft_others !== false, listings: listings.map((l) => ({ id: l.id, title: l.title, facts: { ...l.facts, ...(isFashion() && !l.facts.productUrl && /^https:\/\//.test(l.source_url ?? '') ? { productUrl: l.source_url } : {}), description: String(l.facts.description ?? '').slice(0, 400) } })) as ListingLite[] };
 }
@@ -251,8 +294,8 @@ export async function draftReply(ws: string, itemId: string, force = false) {
   }
   const updated = await withWorkspace(ws, async (db) => {
     const status = t.intent === 'spam' ? 'dismissed' : 'drafted';
-    const u = await one(db, `update inbox_items set intent = $2, priority = $3, simple = $4, listing_id = $5, draft_reply = $6, reason = $8, offered_slots = $9, status = case when status in ('new','drafted','failed') then $7 else status end
-      where id = $1 returning *`, [itemId, t.intent, t.priority, t.simple, t.listingId, t.reply || null, status, t.reason ?? null, offered ? JSON.stringify(offered) : null]);
+    const u = await one(db, `update inbox_items set intent = $2, priority = $3, simple = $4, listing_id = $5, draft_reply = $6, reason = $8, offered_slots = $9, tags = $10, sentiment = $11, alt_replies = $12, status = case when status in ('new','drafted','failed') then $7 else status end
+      where id = $1 returning *`, [itemId, t.intent, t.priority, t.simple, t.listingId, t.reply || null, status, t.reason ?? null, offered ? JSON.stringify(offered) : null, t.tags ?? [], t.sentiment ?? null, JSON.stringify(offered ? [] : t.alternatives ?? [])]);
     if (['showing', 'price', 'availability'].includes(t.intent) && !(await one(db, 'select 1 from leads where inbox_item_id = $1', [itemId]))) {
       const lead = await one(db, `insert into leads(workspace_id, source, listing_id, inbox_item_id, handle, name, message, follow_up_at) values ($1,$2,$3,$4,$5,$5,$6, now()) returning id`,
         [ws, item.kind, t.listingId, itemId, item.from_handle, item.body.slice(0, 1000)]);
@@ -270,6 +313,10 @@ export async function draftReply(ws: string, itemId: string, force = false) {
     return u;
   });
   // Auto mode for replies: send what was just drafted, within the level the owner chose and a daily ceiling.
+  if (t.intent === 'spam' && item.kind === 'comment' && item.status === 'new' && !item.hidden_at) {
+    const w = await withWorkspace(ws, (db) => one(db, 'select auto_hide_spam, kill_switch from workspaces limit 1'));
+    if (w?.auto_hide_spam && !w.kill_switch) await hideComment(ws, null, itemId, true).catch(() => {});
+  }
   if (updated?.status === 'drafted' && t.reply && !force) return (await autoSend(ws, itemId, t.reply, t.simple)) ?? updated;
   return updated;
 }
@@ -415,6 +462,24 @@ export async function linkPost(ws: string, userId: string, postRef: string, list
   return { linked: Boolean(listingId), redrafted: open.length };
 }
 
+/** Hides a comment on Instagram, or shows it again. A hidden comment needs no answer, so it is closed here too. */
+export async function hideComment(ws: string, userId: string | null, itemId: string, hidden: boolean) {
+  const r = await withWorkspace(ws, (db) => one(db, 'select i.kind, i.external_id, i.external_ref, i.hidden_at, i.status, c.* from inbox_items i join connections c on c.id = i.connection_id where i.id = $1', [itemId]));
+  if (!r) throw new HttpError(404, 'Message not found.');
+  if (r.kind !== 'comment') throw new HttpError(422, 'Only a comment can be hidden.');
+  const adapter = inboxFor(r.provider);
+  if (!adapter?.hide) throw new HttpError(422, 'This connection cannot hide comments.');
+  try { await adapter.hide(toProviderConnection(r), { externalId: r.external_id, externalRef: r.external_ref }, hidden); }
+  catch (e: any) { throw new HttpError(502, /permission|forbidden|403|interactions/i.test(String(e?.message)) ? 'The Instagram connection is not allowed to hide comments yet. Its access needs the permission to moderate comments.' : String(e?.message ?? e).slice(0, 240)); }
+  return withWorkspace(ws, async (db) => {
+    const u = await one(db, `update inbox_items set hidden_at = case when $2 then now() else null end, hidden_auto = $3, status = case when $2 and status in ('new','drafted','failed') then 'dismissed' else status end,
+      reason = case when $2 then $4 else reason end where id = $1 returning id, status, hidden_at`, [itemId, hidden, hidden && userId === null, userId === null ? 'It looked like spam, so it was hidden on Instagram.' : 'Hidden on Instagram.']);
+    await audit(db, ws, userId ? { type: 'user', id: userId } : { type: 'system' }, hidden ? 'inbox.hidden' : 'inbox.unhidden', itemId, {});
+    await emit(db, ws, 'inbox.updated', { itemId });
+    return { hidden: Boolean(u.hidden_at) };
+  });
+}
+
 /** Stores inbound items once each and returns the ids of the new ones. */
 async function storeInbound(ws: string, conn: any, items: InboundItem[]): Promise<string[]> {
   return withWorkspace(ws, async (db) => {
@@ -461,7 +526,7 @@ export async function syncAllInboxes() {
 export async function listInbox(db: Db, filter: 'open' | 'done' | 'all') {
   const where = filter === 'open' ? `i.status in ('new','drafted','failed','sending')` : filter === 'done' ? `i.status in ('replied','dismissed')` : 'true';
   const rows = await many(db, `select i.id, i.kind, i.from_handle as "from", i.body, i.context, i.received_at as "receivedAt", i.intent, i.priority, i.simple, i.status, i.reason,
-      i.draft_reply as "draftReply", i.reply_text as "replyText", i.replied_at as "repliedAt", i.auto_replied as "autoReplied", i.last_error as "lastError",
+      i.draft_reply as "draftReply", i.alt_replies as "options", i.tags, i.sentiment, i.hidden_at as "hiddenAt", i.hidden_auto as "hiddenAuto", i.reply_text as "replyText", i.replied_at as "repliedAt", i.auto_replied as "autoReplied", i.last_error as "lastError",
       i.listing_id as "listingId", l.title as "listingTitle", l.source_url as "sourceUrl", r.facts, t.kind as "templateKind", i.reply_via as "replyVia", (i.kind = 'comment' and i.author_ref is not null) as "hasAuthor", case when i.kind = 'comment' then i.external_ref end as "postRef",
       (select pl.listing_id from post_links pl where pl.external_ref = i.external_ref) as "postListingId",
       exists(select 1 from deliveries d where d.provider_media_id = i.external_ref) as "postMadeHere",
@@ -469,7 +534,7 @@ export async function listInbox(db: Db, filter: 'open' | 'done' | 'all') {
       (select ld.id from leads ld where ld.inbox_item_id = i.id limit 1) as "leadId",
       (select c.id from contacts c where i.from_handle <> '' and lower(c.ig_handle) = lower(i.from_handle) limit 1) as "contactId"
     from inbox_items i left join listings l on l.id = i.listing_id left join listing_revisions r on r.id = l.current_revision_id left join auto_templates t on t.id = i.template_id
-    where ${where} order by (i.status in ('replied','dismissed')), i.priority, i.received_at desc limit 100`);
+    where ${where} order by (i.status in ('replied','dismissed')), i.priority, ('buying_interest' = any(i.tags)) desc, i.received_at desc limit 100`);
   const signed = new Map<string, string>();
   for (const k of new Set(rows.map((x) => x.cover_key).filter(Boolean))) signed.set(k, await storage.signedUrl(k, 3600));
   const items = rows.map(({ facts, cover_key, sourceUrl, ...x }) => ({ ...x, draftDm: x.kind === 'comment' && x.draftReply && !x.templateKind ? dmVersion(x.body, x.draftReply, x.listingTitle ?? null, (facts?.productUrl as string) ?? (isFashion() && /^https:\/\//.test(sourceUrl ?? '') ? sourceUrl : null)) : null, listing: x.listingId ? { id: x.listingId, title: x.listingTitle, price: facts?.price ?? null, place: [facts?.city, facts?.state].filter(Boolean).join(', '), cover: cover_key ? signed.get(cover_key) : null } : null }));

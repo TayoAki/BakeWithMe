@@ -68,6 +68,8 @@ export const TOOLS: Tool[] = [
   t('contact_task_done', 'PATCH', '/api/contact-tasks/:id', 'Mark a task done or not done.', { body: '{done:true}', doing: 'Updating the task' }),
   t('contact_tasks_open', 'GET', '/api/contact-tasks', 'Open tasks across all people, soonest due first.'),
   t('contact_duplicates', 'GET', '/api/contact-duplicates', 'Records that look like the same person (same Instagram handle, email or phone).'),
+  t('inbox_hide', 'POST', '/api/inbox/:id/hide', 'Hide a comment on Instagram so others no longer see it, or show it again. Only for spam or abuse, and only when the person asks.', { body: '{hidden:true}', doing: 'Hiding the comment' }),
+  t('inbox_insights', 'GET', '/api/community/insights', 'Community numbers for the last N days: messages and comments received, share answered, typical time to reply, buying-interest count, busiest hours, tags and mood.', { query: 'days' }),
   t('inbox_sync', 'POST', '/api/inbox/sync', 'Fetch new Instagram messages and comments now.'),
   t('inbox_draft', 'POST', '/api/inbox/:id/draft', 'Draft or redraft a reply for an inbox item. Optional tone.', { body: '{tone?:"shorter"|"warmer"}', doing: 'Drafting a reply' }),
   t('inbox_save_draft', 'PATCH', '/api/inbox/:id', 'Save your own wording as the draft reply.', { body: '{draftReply}' }),

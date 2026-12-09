@@ -27,6 +27,8 @@ export interface InboxAdapter {
   privateReply?(conn: ProviderConnection, item: { externalId: string; authorRef: string | null }, text: string): Promise<void>;
   /** Sends a direct message to someone who has written before. Instagram only delivers it within 24 hours of their last message. */
   message(conn: ProviderConnection, recipientId: string, text: string): Promise<void>;
+  /** Hides a comment on Instagram so other people no longer see it, or shows it again. The commenter is not told. */
+  hide?(conn: ProviderConnection, item: { externalId: string; externalRef: string | null }, hidden: boolean): Promise<void>;
 }
 
 // ---------- sandbox ----------
@@ -68,6 +70,10 @@ const sandboxInbox: InboxAdapter = {
   async reply(conn, item, text) {
     const r = await ownerPool.query('update sandbox_inbox set reply = $3 where id = $1 and account_id = $2 and reply is null', [item.externalId, conn.accountId, text]);
     if (!r.rowCount) throw new ProviderError('That message was already answered or no longer exists.', 'definite', { permanent: true });
+  },
+  async hide(conn, item, hidden) {
+    const r = await ownerPool.query(`update sandbox_inbox set hidden = $3 where id = $1 and account_id = $2 and kind = 'comment'`, [item.externalId, conn.accountId, hidden]);
+    if (!r.rowCount) throw new ProviderError('That comment no longer exists.', 'definite', { permanent: true });
   },
   async privateReply(conn, item, text) {
     const r = await ownerPool.query(`update sandbox_inbox set reply = $3 where id = $1 and account_id = $2 and kind = 'comment' and reply is null`, [item.externalId, conn.accountId, `[sent as a direct message] ${text}`]);

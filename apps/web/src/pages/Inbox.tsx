@@ -7,7 +7,7 @@ import { Avatar, Chip, Empty, ErrorNote, Handle, Icon, PageHeader, PageState, Ta
 
 export interface InboxItem {
   id: string; kind: 'dm' | 'comment'; from: string; body: string; context: string | null; receivedAt: string; intent: string; priority: number; simple: boolean; reason: string | null;
-  status: 'new' | 'drafted' | 'sending' | 'replied' | 'dismissed' | 'failed'; draftReply: string | null; draftDm?: string | null; postRef?: string | null; postListingId?: string | null; postMadeHere?: boolean; replyText: string | null; repliedAt: string | null; autoReplied: boolean;
+  status: 'new' | 'drafted' | 'sending' | 'replied' | 'dismissed' | 'failed'; draftReply: string | null; options?: string[]; tags?: string[]; sentiment?: string | null; hiddenAt?: string | null; hiddenAuto?: boolean; draftDm?: string | null; postRef?: string | null; postListingId?: string | null; postMadeHere?: boolean; replyText: string | null; repliedAt: string | null; autoReplied: boolean;
   lastError: string | null; leadId: string | null; contactId: string | null; templateKind: string | null; replyVia?: 'public' | 'dm' | null; hasAuthor?: boolean;
   listing: { id: string; title: string; price: number | null; place: string; cover: string | null } | null;
 }
@@ -19,6 +19,8 @@ export const INTENT: Record<string, { label: string; long: string; tone: 'red' |
 };
 const STORE_INTENT: typeof INTENT = { showing: { label: 'Wants to buy', long: 'Wants to buy or book a fitting', tone: 'amber' }, details: { label: 'Question', long: 'Asked about the product', tone: 'amber' } };
 export const intentOf = (i: InboxItem) => (i.templateKind === 'guide' ? { label: 'Guide request', long: 'Asked for your guide', tone: 'amber' as const } : (isStore() ? STORE_INTENT[i.intent] : undefined) ?? INTENT[i.intent] ?? INTENT.other);
+export const TAG_LABEL: Record<string, string> = { buying_interest: 'Wants to buy', price: 'Price', sizing: 'Sizing', shipping: 'Shipping', order_issue: 'Order problem', complaint: 'Complaint', feedback: 'Feedback', praise: 'Kind words', question: 'Question', contest: 'Contest', collab: 'Collaboration', emoji_only: 'Emoji only', spam: 'Spam' };
+const wantsToBuy = (i: InboxItem) => !!i.tags?.includes('buying_interest');
 export const isOpen = (i: InboxItem) => ['new', 'drafted', 'failed', 'sending'].includes(i.status);
 export const INBOX_EVENTS = ['inbox.updated', 'lead.created'] as const;
 const clock = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
@@ -85,6 +87,7 @@ function Conversation({ item, canDm, onBack, onChanged }: { item: InboxItem; can
     setText(r.draft_reply ?? ''); await onChanged();
   });
   const resolve = () => void act.run('resolve', async () => { await api(`/api/inbox/${item.id}/dismiss`, { body: {} }); announce('Marked resolved.'); await onChanged(); });
+  const hide = (hidden: boolean) => { if (hidden && !window.confirm('Hide this comment on Instagram? Other people will no longer see it. The person who wrote it is not told.')) return; void act.run('hide', async () => { await api(`/api/inbox/${item.id}/hide`, { body: { hidden } }); announce(hidden ? 'Comment hidden on Instagram.' : 'Comment is visible on Instagram again.'); await onChanged(); }); };
   const addContact = () => void act.run('crm', async () => { const r = await api<{ id: string }>(`/api/inbox/${item.id}/contact`, { body: {} }); announce(`@${item.from} added to your CRM.`); await onChanged(); void r; });
   const addLead = () => void act.run('lead', async () => { await api(`/api/inbox/${item.id}/lead`, { body: {} }); announce(`${item.from} added to your leads.`); await onChanged(); });
   return (
@@ -99,7 +102,9 @@ function Conversation({ item, canDm, onBack, onChanged }: { item: InboxItem; can
       {item.context && <p className="muted small quote-line">On your post: {item.context}</p>}
       {item.kind === 'comment' && item.postRef && !item.postMadeHere && <PostProduct item={item} onChanged={onChanged} />}
       <div className="thread">
-        <p className="bubble">{item.body}</p>
+        <p className={`bubble${item.hiddenAt ? ' is-hidden' : ''}`}>{item.body}</p>
+        {item.hiddenAt && <p className="muted small">Hidden on Instagram{item.hiddenAuto ? ' automatically, as spam' : ''}. <button type="button" className="link-btn" disabled={!!act.busy} onClick={() => hide(false)}>Show it again</button></p>}
+        {!!item.tags?.length && <p className="tag-line">{item.tags.map((t) => <span key={t} className={`pill${t === 'buying_interest' ? ' pill-green' : t === 'complaint' || t === 'order_issue' ? ' pill-red' : ''}`}>{TAG_LABEL[t] ?? t}</span>)}</p>}
         <p className="muted small">{clock(item.receivedAt)} · {relTime(item.receivedAt)}</p>
         {item.intent !== 'other' && <p className="hint-pill"><Icon name="plan" size={16} /><em>{intent.long}</em></p>}
         {item.status === 'replied' && <><p className="bubble bubble-out">{item.replyText}</p><p className="muted small bubble-meta">{item.autoReplied ? 'Sent automatically' : 'You replied'}{item.repliedAt ? ` · ${relTime(item.repliedAt)}` : ''}</p></>}
@@ -125,6 +130,11 @@ function Conversation({ item, canDm, onBack, onChanged }: { item: InboxItem; can
               <button type="button" className="btn btn-small btn-primary" disabled={!!act.busy || !text.trim()} onClick={send}>{act.busy === 'send' ? 'Sending…' : 'Send reply'}</button>
             </div>
           </div>
+          {!!item.options?.length && via !== 'dm' && (
+            <div className="reply-options" role="group" aria-label="Other ways to answer">
+              <p className="muted small">Other ways to answer</p>
+              {[item.draftReply, ...item.options].filter((o): o is string => !!o && o !== text).slice(0, 3).map((o) => <button key={o} type="button" className="reply-option" onClick={() => setText(o)}>{o}</button>)}
+            </div>)}
           {item.lastError && <p className="note note-red" role="alert">{item.lastError}</p>}
         </div>
       )}
@@ -132,6 +142,7 @@ function Conversation({ item, canDm, onBack, onChanged }: { item: InboxItem; can
       <div className="row wrap">
         {item.contactId ? <Link className="btn btn-small" to={`/clients/nurture?contact=${item.contactId}`}><Icon name="leads" size={16} />Open in CRM</Link> : item.from && <button type="button" className="btn btn-small btn-primary" disabled={!!act.busy} onClick={addContact}><Icon name="leads" size={16} />Add to CRM</button>}
         {item.leadId ? <Link className="btn btn-small" to={`/leads?tab=leads&lead=${item.leadId}`}><Icon name="capture" size={16} />Open in leads</Link> : <button type="button" className="btn btn-small" disabled={!!act.busy} onClick={addLead}><Icon name="capture" size={16} />Add to leads</button>}
+        {item.kind === 'comment' && !item.hiddenAt && <button type="button" className="btn btn-small btn-quiet" disabled={!!act.busy} onClick={() => hide(true)}>{act.busy === 'hide' ? 'Hiding…' : 'Hide on Instagram'}</button>}
         {open && item.draftReply && <Link className="btn btn-small btn-quiet" to={`/drafts?item=${item.id}`}>Open the draft</Link>}
       </div>
     </section>
@@ -142,7 +153,7 @@ export function InboxPage() {
   const [params, setParams] = useSearchParams();
   const selected = params.get('item');
   const [tab, setTab] = useState<'open' | 'done'>('open');
-  const [kind, setKind] = useState<'all' | 'dm' | 'comment'>('all');
+  const [kind, setKind] = useState<'all' | 'dm' | 'comment' | 'buy'>('all');
   const [text, setText] = useState('');
   const q = useQuery<Inbox>('/api/inbox?filter=all', INBOX_EVENTS);
   const act = useAction();
@@ -158,14 +169,14 @@ export function InboxPage() {
   const items = q.data?.items;
   const shown = useMemo(() => {
     const words = text.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    return (items ?? []).filter((i) => (tab === 'open' ? isOpen(i) : !isOpen(i)) && (kind === 'all' || i.kind === kind) && words.every((w) => `${i.from} ${i.body} ${i.listing?.title ?? ''}`.toLowerCase().includes(w)));
+    return (items ?? []).filter((i) => (tab === 'open' ? isOpen(i) : !isOpen(i)) && (kind === 'all' || (kind === 'buy' ? wantsToBuy(i) : i.kind === kind)) && words.every((w) => `${i.from} ${i.body} ${i.listing?.title ?? ''}`.toLowerCase().includes(w)));
   }, [items, tab, kind, text]);
   const current = (items ?? []).find((i) => i.id === selected) ?? null;
   const select = (id: string | null) => setParams(id ? { item: id } : {}, { replace: true });
   return (
     <div className="page page-xl">
       <BrandNudge />
-      <PageHeader title="Instagram inbox" actions={<button type="button" className="btn" disabled={!!act.busy} onClick={() => sync('/api/inbox/sync')}><Icon name="refresh" size={18} />{act.busy === '/api/inbox/sync' ? 'Checking…' : 'Check for new'}</button>}>
+      <PageHeader title="Instagram inbox" actions={<><Link className="btn" to="/insights"><Icon name="reports" size={18} />Insights</Link><button type="button" className="btn" disabled={!!act.busy} onClick={() => sync('/api/inbox/sync')}><Icon name="refresh" size={18} />{act.busy === '/api/inbox/sync' ? 'Checking…' : 'Check for new'}</button></>}>
         <Handle handle={q.data?.connection?.handle} />
       </PageHeader>
       <ErrorNote error={act.error} />
@@ -182,7 +193,7 @@ export function InboxPage() {
                 <input id={searchId} type="text" inputMode="search" autoComplete="off" placeholder="Search conversations" value={text} onChange={(e) => setText(e.target.value)} />
               </div>
               <div className="chips" role="group" aria-label="Filter by channel">
-                {([['all', 'All'], ['dm', 'DMs'], ['comment', 'Comments']] as const).map(([k, l]) => <button key={k} type="button" className="fchip" aria-pressed={kind === k} onClick={() => setKind(k)}>{l}</button>)}
+                {([['all', 'All'], ['buy', 'Wants to buy'], ['dm', 'DMs'], ['comment', 'Comments']] as const).map(([k, l]) => <button key={k} type="button" className="fchip" aria-pressed={kind === k} onClick={() => setKind(k)}>{l}</button>)}
               </div>
               {shown.length === 0 ? (
                 <div className="convo-empty">
@@ -201,7 +212,8 @@ export function InboxPage() {
                             <span className="convo-row-top"><strong>@{i.from || 'unknown'}</strong><span className="muted small">{relTime(i.receivedAt)}</span></span>
                             <span className="muted icon-line small"><Icon name={i.kind === 'dm' ? 'dm' : 'comment'} size={16} />{i.kind === 'dm' ? 'DM' : 'Comment'}</span>
                             <span className="convo-snippet">{i.body}</span>
-                            {i.status === 'replied' ? <span className="pill pill-green">{i.autoReplied ? 'Auto-sent' : 'Replied'}</span> : i.status === 'dismissed' ? <span className="pill">Resolved</span> : <span className="pill pill-warm">{intent.label}</span>}
+                            {i.status === 'replied' ? <span className="pill pill-green">{i.autoReplied ? 'Auto-sent' : 'Replied'}</span> : i.status === 'dismissed' ? <span className="pill">{i.hiddenAt ? 'Hidden' : 'Resolved'}</span> : <span className="pill pill-warm">{intent.label}</span>}
+                            {wantsToBuy(i) && i.status !== 'dismissed' && <span className="pill pill-green">Wants to buy</span>}
                           </span>
                         </button>
                       </li>

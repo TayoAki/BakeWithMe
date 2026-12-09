@@ -9,7 +9,8 @@ import { storage } from './lib/storage.js';
 import { commentsSince, importAccountPosts } from './providers/outstand.js';
 import { adapterFor, toProviderConnection } from './providers/index.js';
 import { analyzeVoice, captionSamples, getProfile, saveProfile } from './modules/brandProfile.js';
-import { ingestInbound, linkPost, contactFromItem, dismissItem, draftReply, leadFromItem, listInbox, rewriteReply, saveDraft, sendReply, syncWorkspaceInbox } from './modules/inbox.js';
+import { communityInsights } from './modules/insights.js';
+import { ingestInbound, hideComment, linkPost, contactFromItem, dismissItem, draftReply, leadFromItem, listInbox, rewriteReply, saveDraft, sendReply, syncWorkspaceInbox } from './modules/inbox.js';
 import { getAutomations, testTemplate, updateAutomations, updateTemplate } from './modules/automations.js';
 import { LEAD_STATUSES, createLead, deleteLead, draftFollowUp, listLeads, updateLead } from './modules/leads.js';
 import { PAGE_KINDS, createPage, deletePage, getPage, listPages, PLAN_LIMITS, loadPreviewPage, loadPublicPage, publicPhotoKey, publicQuizMatches, quizUsage, renderPublicPage, submitPublicLead, updatePage } from './modules/pages.js';
@@ -57,6 +58,8 @@ export function registerGrowthRoutes(app: FastifyInstance, { W, tx, id }: Helper
     await tx(req, (db) => audit(db, req.ws, { type: 'user', id: req.userId }, 'inbox.history_imported', conn.id, { days: b.days, imported: imported?.imported ?? 0, comments: added }));
     return { imported, posts: found.posts, postsRead: found.read, statuses: found.statuses, captions: found.captions, shape: found.shape, comments: found.items.length, added };
   });
+  app.post('/api/inbox/:id/hide', W, (req) => hideComment(req.ws, req.userId, id(req), z.object({ hidden: z.boolean() }).parse(req.body).hidden));
+  app.get('/api/community/insights', W, (req) => tx(req, (db) => communityInsights(db, req.ws, z.coerce.number().int().min(1).max(90).catch(30).parse((req.query as any)?.days))));
   // Tie an Instagram post that was not made here to a product, or untie it.
   app.put('/api/inbox/posts/:ref/product', W, (req) => {
     const ref = z.string().min(1).max(120).parse((req.params as any).ref);

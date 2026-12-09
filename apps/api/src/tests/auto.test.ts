@@ -31,7 +31,7 @@ describe('auto mode', () => {
     await ownerPool.query(`update members set role = 'agent' where workspace_id = $1 and user_id = $2`, [w.ws, w.userId]);
     expect((await w.set({ posts: true })).status).toBe(403);
     await ownerPool.query(`update members set role = 'owner' where workspace_id = $1 and user_id = $2`, [w.ws, w.userId]);
-    expect((await w.set({ posts: true, replies: 'simple' })).body).toEqual({ posts: true, replies: 'simple', replyByDm: false });
+    expect((await w.set({ posts: true, replies: 'simple' })).body).toEqual({ posts: true, replies: 'simple', replyByDm: false, hideSpam: false });
     expect((await w.set({ replies: 'everything' })).status).toBe(400);
   });
 

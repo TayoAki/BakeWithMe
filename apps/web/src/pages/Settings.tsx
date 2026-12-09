@@ -168,8 +168,8 @@ function WorkflowCard({ s, reload }: { s: WorkspaceSettings; reload: () => Promi
 function AutoModeCard({ s, reload }: { s: WorkspaceSettings; reload: () => Promise<void> }) {
   const announce = useAnnounce();
   const act = useAction();
-  const posts = !!s.policy?.auto, replies = s.workspace.auto_reply ?? 'off', owner = s.member.role === 'owner', byDm = !!(s.workspace as { auto_reply_dm?: boolean }).auto_reply_dm;
-  const save = (body: { posts?: boolean; replies?: string; replyByDm?: boolean }, said: string, ask?: string) => { if (!ask || window.confirm(ask)) void act.run('auto', async () => { await api('/api/workspace/auto-mode', { method: 'PUT', body }); announce(said); await reload(); }); };
+  const posts = !!s.policy?.auto, replies = s.workspace.auto_reply ?? 'off', owner = s.member.role === 'owner', byDm = !!(s.workspace as { auto_reply_dm?: boolean }).auto_reply_dm, hideSpam = !!(s.workspace as { auto_hide_spam?: boolean }).auto_hide_spam;
+  const save = (body: { posts?: boolean; replies?: string; replyByDm?: boolean; hideSpam?: boolean }, said: string, ask?: string) => { if (!ask || window.confirm(ask)) void act.run('auto', async () => { await api('/api/workspace/auto-mode', { method: 'PUT', body }); announce(said); await reload(); }); };
   const LEVELS = [['off', 'Off', 'Every reply waits for you in Reply drafts.'], ['simple', 'Routine answers', 'Thank-yous and answers taken straight from a listing\'s facts are sent. Showing requests and anything else still wait for you.'],
     ['all', 'Everything Shebly drafts', 'Every drafted reply is sent, including answers to showing requests. You read them afterwards.']] as const;
   return (
@@ -199,6 +199,14 @@ function AutoModeCard({ s, reload }: { s: WorkspaceSettings; reload: () => Promi
         </div>
         <button type="button" role="switch" aria-checked={byDm} aria-labelledby="auto-dm" aria-describedby="auto-dm-hint" className="switch" disabled={!!act.busy || !owner || replies === 'off'}
           onClick={() => save({ replyByDm: !byDm }, byDm ? 'Product questions on comments are answered under the post again.' : 'Product questions on comments will be answered by private message with the link.')}><span className="switch-knob" /><span className="switch-text">{byDm ? 'On' : 'Off'}</span></button>
+      </div>
+      <div className="switch-row">
+        <div>
+          <p className="switch-label" id="auto-spam">Hide spam comments on Instagram</p>
+          <p className="muted" id="auto-spam-hint">A comment that is clearly spam (follower schemes, link bait) is hidden under your post without asking you. The commenter is not told, and you can show any comment again from the inbox.</p>
+        </div>
+        <button type="button" role="switch" aria-checked={hideSpam} aria-labelledby="auto-spam" aria-describedby="auto-spam-hint" className="switch" disabled={!!act.busy || !owner}
+          onClick={() => save({ hideSpam: !hideSpam }, hideSpam ? 'Spam comments are no longer hidden automatically.' : 'Spam comments will be hidden on Instagram.')}><span className="switch-knob" /><span className="switch-text">{hideSpam ? 'On' : 'Off'}</span></button>
       </div>
       {(posts || replies === 'all') && <p className="note note-amber"><span>You remain responsible for what is posted and sent in your name, including {isStore() ? 'advertising and consumer rules (prices, claims, stock)' : 'fair housing and advertising rules'}. Check the first few results.</span></p>}
       <ErrorNote error={act.error} />

@@ -1,4 +1,5 @@
-import { AUTO_REPLY_LIMIT, SENSITIVE, dmVersion, guardReply, linkPost, listInbox, withLink } from '../modules/inbox.js';
+import { communityInsights } from '../modules/insights.js';
+import { AUTO_REPLY_LIMIT, SENSITIVE, hideComment, tagsByRules, dmVersion, guardReply, linkPost, listInbox, withLink } from '../modules/inbox.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { config } from '../config.js';
 import { closePools, many, one, ownerPool, withWorkspace } from '../db.js';
@@ -232,6 +233,42 @@ describe('a customer record', () => {
   });
 });
 
+describe('tags, hiding and insights', () => {
+  it('tags what people write, puts buyers first, hides spam when asked to, and counts it all', async () => {
+    config.product = 'fashion';
+    const w = await makeWorkspace();
+    await product(w);
+    expect(tagsByRules('How much is it?', 'price').tags).toEqual(expect.arrayContaining(['price', 'buying_interest']));
+    expect(tagsByRules('My order never arrived, I want a refund', 'other')).toMatchObject({ sentiment: 'negative' });
+    expect(tagsByRules('😍😍', 'praise').tags).toEqual(expect.arrayContaining(['praise', 'emoji_only']));
+    await withWorkspace(w.ws, (db) => db.query('update workspaces set auto_hide_spam = true'));
+    await inbound(w.accountId, 'comment', 'kind.fan', 'Obsessed with this!!', 'New in: Marlow Linen Dress');
+    await inbound(w.accountId, 'comment', 'wants.one', 'How can I order the Marlow Linen Dress?', 'New in: Marlow Linen Dress');
+    await inbound(w.accountId, 'comment', 'spam.bot', 'Click my link for free followers');
+    await syncWorkspaceInbox(w.ws);
+    const open = (await withWorkspace(w.ws, (db) => listInbox(db, 'open'))).items;
+    expect(open[0]).toMatchObject({ from: 'wants.one' });
+    expect(open[0].tags).toContain('buying_interest');
+    // The spam comment was hidden on Instagram without anyone being asked, and can be shown again.
+    const spam = await item(w.ws, 'spam.bot');
+    expect(spam).toMatchObject({ status: 'dismissed', hidden_auto: true });
+    expect(spam.hidden_at).toBeTruthy();
+    expect((await ownerPool.query(`select hidden from sandbox_inbox where from_handle = 'spam.bot' and account_id = $1`, [w.accountId])).rows[0].hidden).toBe(true);
+    expect(await hideComment(w.ws, w.userId, spam.id, false)).toEqual({ hidden: false });
+    expect((await ownerPool.query(`select hidden from sandbox_inbox where from_handle = 'spam.bot' and account_id = $1`, [w.accountId])).rows[0].hidden).toBe(false);
+    // A person can hide any comment by hand; a message cannot be hidden.
+    expect(await hideComment(w.ws, w.userId, (await item(w.ws, 'kind.fan')).id, true)).toEqual({ hidden: true });
+    await inbound(w.accountId, 'dm', 'a.dm', 'Hello');
+    await syncWorkspaceInbox(w.ws);
+    await expect(hideComment(w.ws, w.userId, (await item(w.ws, 'a.dm')).id, true)).rejects.toMatchObject({ status: 422 });
+    const ins = await withWorkspace(w.ws, (db) => communityInsights(db, w.ws, 30));
+    expect(ins.totals).toMatchObject({ received: 3, comments: 2, messages: 1, buying: 1, spam: 1, people: 3 });
+    expect(ins.hours).toHaveLength(24);
+    expect(ins.hours.reduce((n, h) => n + h.n, 0)).toBe(3);
+    expect(ins.byTag.find((t) => t.tag === 'buying_interest')!.n).toBe(1);
+  });
+});
+
 describe('what a reply may say', () => {
   const facts = { name: 'Marlow Linen Dress', price: 148, sizes: 'XS, S, M', productUrl: 'https://shop.example/products/marlow-linen-dress' };
   it('stops a draft that promises, denies, or comments on the person', () => {
@@ -250,6 +287,11 @@ describe('what a reply may say', () => {
     expect(guardReply('It ships free in the US and arrives in 3 to 5 business days.', 'dm', facts, policies)).toBeNull();
     expect(guardReply('We do not offer refunds, but exchanges are welcome within 14 days.', 'dm', facts, policies)).toBeNull();
     expect(guardReply('Use code WELCOME for 10% off.', 'dm', facts, policies)).toBeTruthy();
+    // A policy covers only what it actually says: other numbers, other days and other refusals are still stopped.
+    expect(guardReply('It arrives in 7 to 10 business days.', 'dm', facts, policies)).toMatch(/delivery or ready-by time/);
+    expect(guardReply('It will be ready well before the 20th.', 'dm', facts, policies)).toMatch(/delivery or ready-by time/);
+    expect(guardReply('We do not currently offer group orders.', 'dm', facts, policies)).toMatch(/not offered/);
+    expect(guardReply('Would you like us to reserve one for you?', 'dm', facts, policies)).toMatch(/holding an item/);
     const p = forPrompt(profileInput.parse({ about: 'Made-to-measure menswear', voice: { person: 'we', emoji: 'never', avoid: ['cheap'], summary: 'Short, confident sentences.' }, never: ['salesy'], policies: { shipping: 'Free shipping in the US.' } }));
     expect(p!.voice).toContain('Never use emoji.');
     expect(p!.voice).toContain('Never use these words: cheap.');

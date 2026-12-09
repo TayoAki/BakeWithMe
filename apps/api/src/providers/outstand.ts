@@ -20,7 +20,7 @@ export const tenantOf = (workspaceId: string) => `ros_${workspaceId}`;
 /** Publishing, comments, insights and direct messages. Outstand does not ask for messages unless told to. */
 export const OUTSTAND_SCOPES = 'instagram_business_basic,instagram_business_content_publish,instagram_business_manage_comments,instagram_business_manage_insights,instagram_business_manage_messages';
 
-async function http(method: 'GET' | 'POST' | 'DELETE', path: string, body?: unknown, opts: { write?: boolean; headers?: Record<string, string>; timeoutMs?: number } = {}): Promise<any> {
+async function http(method: 'GET' | 'POST' | 'DELETE' | 'PATCH', path: string, body?: unknown, opts: { write?: boolean; headers?: Record<string, string>; timeoutMs?: number } = {}): Promise<any> {
   if (!outstandEnabled()) throw new ProviderError('Instagram is not configured on this server yet.', 'definite', { permanent: true });
   let res: Response;
   try {
@@ -264,6 +264,10 @@ export const outstandInbox: InboxAdapter = {
     await sendMessage(item.externalRef, text);
   },
   async message(_conn, recipientId, text) { await sendMessage(recipientId, text); },
+  async hide(conn, item, hidden) {
+    if (!item.externalRef) throw new ProviderError('Instagram did not say which post this comment is on, so it cannot be hidden from here.', 'definite', { permanent: true });
+    await http('PATCH', `/v1/instagram/posts/${encodeURIComponent(item.externalRef)}/comments/${encodeURIComponent(item.externalId)}`, { hidden, account_username: conn.handle }, { write: true });
+  },
   // Instagram lets a business open a conversation only this way: one private reply to a comment, within seven days.
   async privateReply(conn, item, text) {
     if (!item.authorRef) throw new ProviderError('Instagram did not say who wrote this comment, so it can only be answered in public.', 'definite', { permanent: true });
