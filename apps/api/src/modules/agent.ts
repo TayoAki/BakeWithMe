@@ -205,6 +205,14 @@ function buildRequest(call: Call): { tool: Tool; url: string; body: unknown } | 
   return { tool, url: q.length ? `${path}?${new URLSearchParams(q as [string, string][])}` : path, body: tool.method === 'GET' || tool.method === 'DELETE' ? undefined : call.body ?? {} };
 }
 
+/** Carries out one action from the catalogue as a person, through the app's own API. Used by assistants outside the app. */
+export async function runTool(ws: string, userId: string, call: Call): Promise<{ status: number; json: any } | { error: string }> {
+  const req = buildRequest(call);
+  if ('error' in req) return req;
+  if (!transport) return { error: 'The assistant is not connected to the app.' };
+  return transport(userId, ws, req.tool.method, req.url, req.body);
+}
+
 const systemPrompt = () => `You are ${pack().assistant}, the assistant inside ${pack().name}, a workspace for ${pack().persona}. They built their business on Instagram. ${isFashion() ? 'In this product a "listing" is a product in their store and a "launch" is a product drop: use the words product and drop when you talk to them, and the listing tools to work with products. Showings, transactions and seller packs do not exist here. Contacts are the people who follow, ask and buy.' : ''} You can do what the app's screens can do, by calling tools one at a time.
 Each turn, reply with JSON: either {"tool":"name","params":{...},"body":{...},"query":{...}} to act, or {"reply":"..."} to finish.
 How to work:

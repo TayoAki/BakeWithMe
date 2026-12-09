@@ -8,6 +8,7 @@ import { DEFAULT_COLOR } from './Welcome';
 import { isStore } from '../product';
 import { StoreCard } from './Store';
 import { BrandSetup } from './BrandSetup';
+import { AssistantsCard } from './AssistantsCard';
 import { CaptureCard } from './CaptureCard';
 
 const HOURS = Array.from({ length: 24 }, (_, h) => h);
@@ -447,7 +448,7 @@ function EmailCard() {
 }
 
 const SECTIONS = [
-  { id: 'workspace', label: 'Workspace' }, { id: 'brand', label: 'Brand voice' }, { id: 'capture', label: 'Capture' }, { id: 'instagram', label: 'Instagram' }, ...(isStore() ? [{ id: 'store', label: 'Store' }] : []), { id: 'email', label: 'Email' }, { id: 'publishing', label: 'Publishing' },
+  { id: 'workspace', label: 'Workspace' }, { id: 'brand', label: 'Brand voice' }, { id: 'capture', label: 'Capture' }, { id: 'assistants', label: 'Assistants' }, { id: 'instagram', label: 'Instagram' }, ...(isStore() ? [{ id: 'store', label: 'Store' }] : []), { id: 'email', label: 'Email' }, { id: 'publishing', label: 'Publishing' },
   { id: 'notifications', label: 'Notifications' }, { id: 'usage', label: 'Usage' }, { id: 'privacy', label: 'Privacy' }, { id: 'style', label: 'Content style' }, { id: 'activity', label: 'Activity' }, { id: 'account', label: 'Account' },
 ];
 
@@ -465,6 +466,7 @@ export function SettingsPage() {
             {SECTIONS.map((x) => <button key={x.id} type="button" aria-pressed={section === x.id} onClick={() => navigate({ search, hash: x.id }, { replace: true })}>{x.label}</button>)}
           </div>
           {section === 'workspace' && <WorkspaceCard key={`ws-${s.workspace.id}`} s={s} reload={q.reload} />}
+          {section === 'assistants' && <AssistantsCard owner={s.member.role === 'owner'} />}
           {section === 'brand' && <BrandSetup />}
           {section === 'capture' && <CaptureCard owner={s.member.role === 'owner'} />}
           {section === 'instagram' && <ConnectionCard />}

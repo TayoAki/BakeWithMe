@@ -1,5 +1,6 @@
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
 import { checkOne, markRemoved } from './modules/postCheck.js';
+import { authenticate, createToken, handle as handleMcp, listTokens, revokeToken } from './modules/mcp.js';
 import cookie from '@fastify/cookie';
 import multipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
@@ -803,6 +804,31 @@ export async function buildServer() {
     await app.register(fastifyStatic, { root: dist });
     app.setNotFoundHandler((req, reply) => (req.url.startsWith('/api/') ? reply.code(404).send({ error: 'Not found.' }) : reply.sendFile('index.html')));
   }
+  // ---------- MCP: outside assistants, by personal token ----------
+  app.post('/mcp', async (req, reply) => {
+    let who;
+    try { who = await authenticate(req.headers.authorization); }
+    catch (e: any) { return reply.code(e?.status ?? 401).header('www-authenticate', 'Bearer').send({ jsonrpc: '2.0', id: null, error: { code: -32001, message: String(e?.message ?? 'Unauthorized') } }); }
+    const body = req.body as any;
+    if (Array.isArray(body)) {
+      const out = (await Promise.all(body.slice(0, 20).map((m) => handleMcp(who, m)))).filter((x) => x !== null);
+      return out.length ? reply.send(out) : reply.code(202).send();
+    }
+    const out = await handleMcp(who, body);
+    return out === null ? reply.code(202).send() : reply.send(out);
+  });
+  app.get('/mcp', async (_req, reply) => reply.code(405).header('allow', 'POST').send({ error: 'This server answers POST requests only.' }));
+  app.delete('/mcp', async (_req, reply) => reply.code(405).header('allow', 'POST').send({ error: 'This server keeps no sessions.' }));
+  app.get('/api/mcp-tokens', W, (req) => tx(req, async (db) => ({ url: `${config.publicBaseUrl}/mcp`, tokens: await listTokens(db, req.userId, req.role === 'owner') })));
+  app.post('/api/mcp-tokens', W, (req) => {
+    if (req.headers['x-agent-key']) throw new HttpError(403, 'Tokens are made by you, in Settings.');
+    return tx(req, (db) => createToken(db, req.ws, req.userId, req.role, req.body));
+  });
+  app.delete('/api/mcp-tokens/:id', W, async (req) => {
+    if (req.headers['x-agent-key']) throw new HttpError(403, 'Tokens are removed by you, in Settings.');
+    await tx(req, (db) => revokeToken(db, req.ws, req.userId, req.role, id(req)));
+    return { ok: true };
+  });
   setAgentTransport(async (userId, ws, method, url, body) => {
     const r = await app.inject({ method, url, headers: { 'x-agent-key': agentKey, 'x-agent-user': userId, 'x-workspace-id': ws }, ...(body !== undefined ? { payload: body as object } : {}) });
     let json: any = null; try { json = r.json(); } catch { /* not JSON */ }
