@@ -169,8 +169,8 @@ async function triage(ws: string, item: { kind: string; body: string; context: s
 
 async function context(db: Db) {
   const w = await one(db, 'select brand, reply_mode, draft_others from workspaces limit 1');
-  const listings = await many(db, `select l.id, l.title, r.facts from listings l join listing_revisions r on r.id = l.current_revision_id where l.status = 'verified' order by l.updated_at desc limit 12`);
-  return { agent: (w?.brand?.displayName as string) ?? '', mode: (w?.reply_mode as string) ?? 'draft', draftOthers: w?.draft_others !== false, listings: listings.map((l) => ({ id: l.id, title: l.title, facts: { ...l.facts, description: String(l.facts.description ?? '').slice(0, 400) } })) as ListingLite[] };
+  const listings = await many(db, `select l.id, l.title, l.source_url, r.facts from listings l join listing_revisions r on r.id = l.current_revision_id where l.status = 'verified' order by l.updated_at desc limit 12`);
+  return { agent: (w?.brand?.displayName as string) ?? '', mode: (w?.reply_mode as string) ?? 'draft', draftOthers: w?.draft_others !== false, listings: listings.map((l) => ({ id: l.id, title: l.title, facts: { ...l.facts, ...(isFashion() && !l.facts.productUrl && /^https:\/\//.test(l.source_url ?? '') ? { productUrl: l.source_url } : {}), description: String(l.facts.description ?? '').slice(0, 400) } })) as ListingLite[] };
 }
 
 /** Sorts one item and stores the suggested reply. A showing or price question also becomes a lead. */
@@ -401,7 +401,7 @@ export async function listInbox(db: Db, filter: 'open' | 'done' | 'all') {
   const where = filter === 'open' ? `i.status in ('new','drafted','failed','sending')` : filter === 'done' ? `i.status in ('replied','dismissed')` : 'true';
   const rows = await many(db, `select i.id, i.kind, i.from_handle as "from", i.body, i.context, i.received_at as "receivedAt", i.intent, i.priority, i.simple, i.status, i.reason,
       i.draft_reply as "draftReply", i.reply_text as "replyText", i.replied_at as "repliedAt", i.auto_replied as "autoReplied", i.last_error as "lastError",
-      i.listing_id as "listingId", l.title as "listingTitle", r.facts, t.kind as "templateKind", i.reply_via as "replyVia", (i.kind = 'comment' and i.author_ref is not null) as "hasAuthor",
+      i.listing_id as "listingId", l.title as "listingTitle", l.source_url as "sourceUrl", r.facts, t.kind as "templateKind", i.reply_via as "replyVia", (i.kind = 'comment' and i.author_ref is not null) as "hasAuthor",
       (select a.object_key from assets a where a.listing_id = l.id and a.kind = 'photo' order by a.position limit 1) as cover_key,
       (select ld.id from leads ld where ld.inbox_item_id = i.id limit 1) as "leadId",
       (select c.id from contacts c where i.from_handle <> '' and lower(c.ig_handle) = lower(i.from_handle) limit 1) as "contactId"
@@ -409,7 +409,7 @@ export async function listInbox(db: Db, filter: 'open' | 'done' | 'all') {
     where ${where} order by (i.status in ('replied','dismissed')), i.priority, i.received_at desc limit 100`);
   const signed = new Map<string, string>();
   for (const k of new Set(rows.map((x) => x.cover_key).filter(Boolean))) signed.set(k, await storage.signedUrl(k, 3600));
-  const items = rows.map(({ facts, cover_key, ...x }) => ({ ...x, draftDm: x.kind === 'comment' && x.draftReply && !x.templateKind ? dmVersion(x.body, x.draftReply, x.listingTitle ?? null, (facts?.productUrl as string) ?? null) : null, listing: x.listingId ? { id: x.listingId, title: x.listingTitle, price: facts?.price ?? null, place: [facts?.city, facts?.state].filter(Boolean).join(', '), cover: cover_key ? signed.get(cover_key) : null } : null }));
+  const items = rows.map(({ facts, cover_key, sourceUrl, ...x }) => ({ ...x, draftDm: x.kind === 'comment' && x.draftReply && !x.templateKind ? dmVersion(x.body, x.draftReply, x.listingTitle ?? null, (facts?.productUrl as string) ?? (isFashion() && /^https:\/\//.test(sourceUrl ?? '') ? sourceUrl : null)) : null, listing: x.listingId ? { id: x.listingId, title: x.listingTitle, price: facts?.price ?? null, place: [facts?.city, facts?.state].filter(Boolean).join(', '), cover: cover_key ? signed.get(cover_key) : null } : null }));
   const conn = await one(db, `select handle, provider, can_inbox from connections where state = 'active' order by created_at limit 1`);
   const w = await one(db, 'select reply_mode, auto_send from workspaces limit 1');
   const counts = await one(db, `select count(*) filter (where status in ('new','drafted','failed'))::int as open, count(*) filter (where status in ('new','drafted','failed') and draft_reply is not null)::int as drafts,
