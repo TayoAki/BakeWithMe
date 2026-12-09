@@ -191,7 +191,7 @@ function AutoModeCard({ s, reload }: { s: WorkspaceSettings; reload: () => Promi
             <span><strong>{label}</strong><span className="muted small">{text}</span></span></label>))}
         <p className="hint">At most 80 replies are sent automatically in a day. Auto-send templates in Automations work separately from this.</p>
       </fieldset>
-      {(posts || replies === 'all') && <p className="note note-amber"><span>You remain responsible for what is posted and sent in your name, including fair housing and advertising rules. Check the first few results.</span></p>}
+      {(posts || replies === 'all') && <p className="note note-amber"><span>You remain responsible for what is posted and sent in your name, including {isStore() ? 'advertising and consumer rules (prices, claims, stock)' : 'fair housing and advertising rules'}. Check the first few results.</span></p>}
       <ErrorNote error={act.error} />
     </section>
   );
