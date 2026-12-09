@@ -5,6 +5,7 @@ import type { Db } from './db.js';
 import { many } from './db.js';
 import { HttpError } from './lib/http.js';
 import { storage } from './lib/storage.js';
+import { addNote, addTask, deleteNote, deleteTask as deleteCrmTask, duplicates, listNotes, listTasks, mergeContacts, setTask, timeline } from './modules/crmPlus.js';
 import { addPastClient, contactActivity, createContact, deleteContact, draftTouch, listContacts, listPostClose, resolveTouch, saveTouch, sendTouch, updateContact } from './modules/crm.js';
 import { addComp, addDocument, clientOverview, createPack, createShowing, createTransaction, deleteDocument, deleteTask, getPack, getTransaction, listPacks, listShowings, listTransactions, publicItinerary, readDocument, removeComp, renderPack, saveTask, updatePack, updateShowing, updateTransaction, writePlan } from './modules/deals.js';
 import { MAIL_PROVIDERS, disconnectMailbox, finishMailboxLink, getMailbox, startMailboxLink } from './providers/mailbox.js';
@@ -21,6 +22,9 @@ interface Helpers {
   tx: <T>(req: FastifyRequest, fn: (db: Db) => Promise<T>) => Promise<T>;
   id: (req: FastifyRequest, k?: string) => string;
 }
+
+const STAGE_NAMES: Record<string, string> = { buyer_lead: 'Buyer lead', seller_lead: 'Seller lead', past_client: 'Past client', other: 'Contact', follower: 'Follower', shopper: 'Shopper', customer: 'Customer', vip: 'VIP' };
+const stageName = (k: string) => STAGE_NAMES[k] ?? k;
 
 export function registerClientRoutes(app: FastifyInstance, { W, A, tx, id }: Helpers) {
   const contacts = (req: FastifyRequest) => tx(req, (db) => requirePerm(db, req.userId, 'manage_contacts'));
@@ -44,6 +48,16 @@ export function registerClientRoutes(app: FastifyInstance, { W, A, tx, id }: Hel
   app.patch('/api/contacts/:id', W, async (req) => { await contacts(req); await tx(req, (db) => updateContact(db, req.ws, req.userId, id(req), req.body)); return { ok: true }; });
   app.delete('/api/contacts/:id', W, async (req) => { await contacts(req); await tx(req, (db) => deleteContact(db, req.ws, req.userId, id(req))); return { ok: true }; });
   app.get('/api/contacts/:id/activity', W, (req) => tx(req, (db) => contactActivity(db, id(req))));
+  // The record: one timeline, notes, things to do, and folding duplicates together.
+  app.get('/api/contacts/:id/timeline', W, (req) => tx(req, async (db) => ({ items: await timeline(db, id(req), stageName), notes: await listNotes(db, id(req)), tasks: await listTasks(db, id(req)) })));
+  app.post('/api/contacts/:id/notes', W, async (req) => { await contacts(req); return tx(req, (db) => addNote(db, req.ws, req.userId, id(req), req.body)); });
+  app.delete('/api/contact-notes/:id', W, async (req) => { await contacts(req); await tx(req, (db) => deleteNote(db, req.ws, id(req))); return { ok: true }; });
+  app.get('/api/contact-tasks', W, (req) => tx(req, (db) => listTasks(db, null)));
+  app.post('/api/contacts/:id/tasks', W, async (req) => { await contacts(req); return tx(req, (db) => addTask(db, req.ws, req.userId, id(req), req.body)); });
+  app.patch('/api/contact-tasks/:id', W, async (req) => { await contacts(req); await tx(req, (db) => setTask(db, req.ws, req.userId, id(req), req.body)); return { ok: true }; });
+  app.delete('/api/contact-tasks/:id', W, async (req) => { await contacts(req); await tx(req, (db) => deleteCrmTask(db, req.ws, id(req))); return { ok: true }; });
+  app.get('/api/contact-duplicates', W, (req) => tx(req, (db) => duplicates(db)));
+  app.post('/api/contacts/:id/merge', W, async (req) => { await contacts(req); return tx(req, (db) => mergeContacts(db, req.ws, req.userId, id(req), z.object({ otherId: z.string().uuid() }).parse(req.body).otherId)); });
   app.post('/api/touches/:id/draft', W, async (req) => { await contacts(req); return draftTouch(req.ws, req.userId, id(req), (req.body as any)?.again === true); });
   app.patch('/api/touches/:id', W, async (req) => {
     await contacts(req);

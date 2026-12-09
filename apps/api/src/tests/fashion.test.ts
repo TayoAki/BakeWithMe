@@ -4,6 +4,7 @@ import { config } from '../config.js';
 import { closePools, many, one, ownerPool, withWorkspace } from '../db.js';
 import { validateCaption } from '../modules/campaign.js';
 import { createContact } from '../modules/crm.js';
+import { addNote, addTask, duplicates, listTasks, mergeContacts, setTask, timeline } from '../modules/crmPlus.js';
 import { syncWorkspaceInbox } from '../modules/inbox.js';
 import { addPhoto, createManual, parseListingHtml, verifyListing } from '../modules/listings.js';
 import { advanceRun, createLaunchRun } from '../modules/runs.js';
@@ -189,6 +190,44 @@ describe('posts and products', () => {
     // A thank-you is not a product question: it is answered under the post as before.
     expect(await item(w.ws, 'kind.fan')).toMatchObject({ status: 'replied', auto_replied: true, reply_via: 'public' });
     expect(AUTO_REPLY_LIMIT).toBe(500);
+  });
+});
+
+describe('a customer record', () => {
+  it('keeps one timeline, notes and tasks, and folds two records for the same person together', async () => {
+    config.product = 'fashion';
+    const w = await makeWorkspace();
+    await product(w);
+    await inbound(w.accountId, 'dm', 'dana.fan', 'What sizes does the Marlow Linen Dress come in?');
+    await syncWorkspaceInbox(w.ws);
+    const a = await withWorkspace(w.ws, (db) => one(db, `select id, stage from contacts where ig_handle = 'dana.fan'`));
+    // The same person, added again by hand from an order, with an email address.
+    const b = await withWorkspace(w.ws, (db) => createContact(db, w.ws, w.userId, { name: 'Dana Fan', email: 'dana@example.com', stage: 'customer' }));
+    await withWorkspace(w.ws, (db) => db.query(`update contacts set email = 'Dana@example.com' where id = $1`, [a.id]));
+    await withWorkspace(w.ws, (db) => addNote(db, w.ws, w.userId, b.id, { body: 'Prefers ecru. Ask about the wedding.' }));
+    const task = await withWorkspace(w.ws, (db) => addTask(db, w.ws, w.userId, b.id, { title: 'Send measurements', dueOn: '2026-12-20' }));
+    expect((await withWorkspace(w.ws, (db) => listTasks(db, null))).map((t) => t.title)).toEqual(['Send measurements']);
+    await withWorkspace(w.ws, (db) => setTask(db, w.ws, w.userId, task.id, { done: true }));
+    expect(await withWorkspace(w.ws, (db) => listTasks(db, null))).toEqual([]);
+
+    const dup = await withWorkspace(w.ws, (db) => duplicates(db));
+    expect(dup).toHaveLength(1);
+    expect(dup[0]).toMatchObject({ reason: 'Same email address' });
+    expect(dup[0].contacts.map((c) => c.id).sort()).toEqual([a.id, b.id].sort());
+
+    // Keep the Instagram record: it takes the real name, the higher stage, the note and the task.
+    await withWorkspace(w.ws, (db) => mergeContacts(db, w.ws, w.userId, a.id, b.id));
+    const kept = await withWorkspace(w.ws, (db) => one(db, 'select name, stage, email, ig_handle from contacts where id = $1', [a.id]));
+    expect(kept).toMatchObject({ name: 'Dana Fan', stage: 'customer', ig_handle: 'dana.fan' });
+    expect(await withWorkspace(w.ws, (db) => one(db, 'select 1 from contacts where id = $1', [b.id]))).toBeFalsy();
+    expect(await withWorkspace(w.ws, (db) => duplicates(db))).toEqual([]);
+    const items = await withWorkspace(w.ws, (db) => timeline(db, a.id));
+    const types = items.map((i) => i.type);
+    for (const t of ['created', 'message', 'note', 'task', 'task_done', 'merged', 'stage']) expect(types).toContain(t);
+    expect(items.find((i) => i.type === 'note')!.text).toBe('Prefers ecru. Ask about the wedding.');
+    expect(items.find((i) => i.type === 'merged')!.title).toBe('Merged with Dana Fan');
+    // Newest first.
+    expect(items.map((i) => new Date(i.at).getTime())).toEqual([...items.map((i) => new Date(i.at).getTime())].sort((x, y) => y - x));
   });
 });
 
