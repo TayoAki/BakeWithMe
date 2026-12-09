@@ -439,6 +439,13 @@ export async function syncWorkspaceInbox(ws: string): Promise<{ added: number; a
   }
   const fresh = await storeInbound(ws, conn, items);
   for (const id of fresh) { try { await draftReply(ws, id); } catch { /* stays new; the agent can still answer by hand */ } }
+  // Messages from before tags existed get theirs from the plain rules, once.
+  await withWorkspace(ws, async (db) => {
+    for (const r of await many(db, `select id, body, intent from inbox_items where sentiment is null and intent is not null limit 300`)) {
+      const t = tagsByRules(String(r.body), String(r.intent));
+      await db.query('update inbox_items set tags = $2, sentiment = $3 where id = $1', [r.id, t.tags, t.sentiment]);
+    }
+  });
   return { added: fresh.length, available: true };
 }
 
