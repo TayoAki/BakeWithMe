@@ -1359,6 +1359,15 @@ table.rows tbody tr.is-bar th:first-child { border-left: 4px solid #b9661c; bord
 .seq-steps li { display: flex; align-items: center; gap: 14px; padding: 12px 0; border-top: 1px solid var(--line); }
 .seq-steps li > span:last-child { display: grid; }
 .seq-n { flex: none; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: #fbe3c1; color: var(--warm-text); font-weight: 700; }
+.bs-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.bs-steps button { display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px 6px 6px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); font: inherit; font-weight: 600; color: var(--muted); cursor: pointer; }
+.bs-steps button span { width: 24px; height: 24px; border-radius: 50%; background: var(--surface-2); display: grid; place-items: center; font-size: 13px; }
+.bs-steps button.is-on { color: var(--text); border-color: var(--amber-line); background: var(--amber-soft); } .bs-steps button.is-on span { background: var(--warm); color: #1a1a1a; }
+.bs-samples { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; } .bs-samples li { display: flex; gap: 12px; justify-content: space-between; align-items: flex-start; padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; font-size: 14.5px; } .bs-samples li span { overflow-wrap: anywhere; white-space: pre-line; }
+.bs-checks { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; } .bs-checks label { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; cursor: pointer; } .bs-checks input { width: 18px; height: 18px; flex: none; }
+.bs-review { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 10px 16px; margin: 0; } .bs-review dt { font-weight: 600; } .bs-review dd { margin: 0; display: grid; gap: 2px; overflow-wrap: anywhere; }
+.field-label { font-weight: 600; display: block; margin-bottom: 6px; }
+.bs-row { display: flex; flex-wrap: wrap; gap: 16px 28px; } .bs-row .field { flex: 0 0 auto; }
 .tl { list-style: none; margin: 0; padding: 0; display: grid; }
 .tl-item { display: grid; grid-template-columns: 14px minmax(0, 1fr); gap: 12px; padding: 0 0 16px; position: relative; }
 .tl-item::before { content: ""; position: absolute; left: 6px; top: 14px; bottom: 0; width: 2px; background: var(--line); } .tl-item:last-child::before { display: none; }

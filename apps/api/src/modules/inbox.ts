@@ -3,6 +3,7 @@
 import { z } from 'zod';
 import { isFashion } from '../vertical/index.js';
 import { postCaption } from '../providers/outstand.js';
+import { forPrompt, getProfile, policyText, type BrandProfile } from './brandProfile.js';
 import { validateFashionCaption } from '../vertical/fashion.js';
 import { FASHION_TRIAGE_SYSTEM, FASHION_WHY, fashionTriageByRules } from '../vertical/fashion.js';
 import { bookFromConversation, matchSlot, openSlots, slotLabel, type Slot } from './scheduling.js';
@@ -69,7 +70,7 @@ Never describe who a home or neighbourhood is suited to in terms of race, religi
 "simple": true only when the reply is a thank-you or states facts taken directly from the listing data and commits the agent to nothing.
 "listingId": the id of the listing the message is about, or null. For spam, "reply" is an empty string.
 "why": one plain sentence telling the agent why this reply fits (what was asked, which facts were used, what was deliberately not promised).
-"postCaption" is the caption of the post a comment was left on, and "postIsAbout" names the listing that post was made for when that is known. When "postIsAbout" is given, the comment is about that listing. When the post is clearly about something that is not in the listing data, or you cannot tell which listing is meant, set "listingId" to null, quote no facts, and ask which listing they mean or say you will follow up.\n"pastReplies" are replies this owner wrote by hand. Match their tone, length, greeting and emoji habits. They are examples of voice only: never reuse a fact, price or promise from them.\nWrite the reply in the language the person wrote in. Product names stay as they are.`;
+"postCaption" is the caption of the post a comment was left on, and "postIsAbout" names the listing that post was made for when that is known. When "postIsAbout" is given, the comment is about that listing. When the post is clearly about something that is not in the listing data, or you cannot tell which listing is meant, set "listingId" to null, quote no facts, and ask which listing they mean or say you will follow up.\n"pastReplies" are replies this owner wrote by hand. Match their tone, length, greeting and emoji habits. They are examples of voice only: never reuse a fact, price or promise from them.\nWrite the reply in the language the person wrote in. Product names stay as they are.\n"brand" describes the brand: follow "brand.voice" for how to write. "brand.policies" are the brand's own policies (shipping, returns, sizing, payment, discounts, locations, contact): state them only as written there, and when a question is about something they do not cover, say you will check.`;
 
 const URL_RE = /https?:\/\/[^\s)]+/g;
 /**
@@ -104,6 +105,11 @@ const UNBACKED: [RegExp, string][] = [
   [/\b(we('ll| will) (hold|reserve|set aside)|reserved for you|i('ll| will) (hold|reserve))\b/i, 'holding an item'],
   [/\b(restock(ing|ed)?|back in stock)\b[^.!?]{0,30}\b(on|by|in|next|this|soon)\b/i, 'a restock date'],
 ];
+/** A promise of this kind is allowed once the brand's own policies speak to it. */
+const POLICY_TOPICS: Record<string, RegExp> = {
+  'free shipping or returns': /free (shipping|delivery|returns?)/i, 'a discount': /discount|% off|code/i, 'a refund or guarantee': /refund|guarantee|warranty|money[- ]back/i,
+  'a delivery or ready-by time': /\b(days?|weeks?|hours?)\b/i, 'holding an item': /\b(hold|reserve)/i, 'a restock date': /restock/i,
+};
 const DENIALS = /\b(we|i) (do not|don't|cannot|can't|no longer) (carry|offer|have|make|sell|ship|stock|do)\b/i;
 const PERSONAL = /\b(slimming|flatter(s|ing)? (your|on you)|your (body|figure|shape|weight|size is)|look(s)? (thinner|slimmer|younger))\b/i;
 const OFF_LIMITS = /\b(diagnos\w*|medical advice|lawsuit|legal advice|politic\w*|election|religio\w*|damn|hell\b|shit|fuck\w*|stupid|idiot)\b/i;
@@ -114,12 +120,14 @@ export const SENSITIVE = /\b(lawyer|attorney|sue|suing|legal action|scam(med)?|f
  * What stops a drafted reply from going out as written. Returns the reason, or null when it is fine.
  * A reply may only state what the product's confirmed details state; it may not promise, deny, or comment on the person.
  */
-export function guardReply(reply: string, kind: string, facts: Record<string, unknown> | null): string | null {
-  const known = JSON.stringify(facts ?? {}).toLowerCase();
+export function guardReply(reply: string, kind: string, facts: Record<string, unknown> | null, policies = ''): string | null {
+  // What the brand has said itself, in its product details or its policies, is what a reply may repeat.
+  const known = `${JSON.stringify(facts ?? {})} ${policies}`.toLowerCase();
+  const covered = (what: string) => POLICY_TOPICS[what]?.test(policies) ?? false;
   if (kind === 'comment' && reply.length > 300) return 'it was too long for a comment';
   if (isFashion() && facts) { const v = validateFashionCaption(reply, facts as any); if (!v.ok) return v.warnings[0].replace(/^The caption/, 'It').replace(/caption/g, 'reply'); }
-  for (const [re, what] of UNBACKED) { const m = reply.match(re); if (m && !known.includes(m[0].toLowerCase())) return `it promised ${what}, which is not in your confirmed details`; }
-  if (DENIALS.test(reply) && !/sold out|unavailable|discontinued/.test(known)) return 'it said something is not offered, which your confirmed details do not state';
+  for (const [re, what] of UNBACKED) { const m = reply.match(re); if (m && !known.includes(m[0].toLowerCase()) && !covered(what)) return `it promised ${what}, which is not in your confirmed details`; }
+  if (DENIALS.test(reply) && !/sold out|unavailable|discontinued/.test(known) && !/\b(do not|don't|cannot|can't|no longer)\b/i.test(policies)) return 'it said something is not offered, which your confirmed details do not state';
   if (PERSONAL.test(reply)) return 'it commented on the person\'s body or looks';
   if (OFF_LIMITS.test(reply)) return 'it went beyond what a brand should say in a reply';
   return null;
@@ -134,11 +142,11 @@ export function namesProduct(text: string, title: string) {
   return words.filter((w) => new RegExp(`\\b${w}`).test(t)).length >= Math.min(2, words.length) && words.length > 0;
 }
 
-async function triage(ws: string, item: { kind: string; body: string; context: string | null; from_handle: string; assume?: boolean; pinned?: string | null }, listings: ListingLite[], agent: string, voice: string[] = []): Promise<Triage> {
+async function triage(ws: string, item: { kind: string; body: string; context: string | null; from_handle: string; assume?: boolean; pinned?: string | null }, listings: ListingLite[], agent: string, voice: string[] = [], profile: BrandProfile | null = null): Promise<Triage> {
   const rules = triageByRules(item, listings, agent);
   const r = await completeJson({
     tier: 'fast', system: isFashion() ? FASHION_TRIAGE_SYSTEM : SYSTEM, task: 'Reply with {"intent":"...","priority":2,"simple":false,"listingId":null,"reply":"...","why":"..."}.',
-    data: { channel: item.kind === 'dm' ? 'direct message' : 'public comment', from: item.from_handle, message: item.body, postCaption: item.context, postIsAbout: item.pinned ? listings.find((l) => l.id === item.pinned)?.title ?? null : null, agentName: agent, pastReplies: voice, listings: listings.slice(0, 12) },
+    data: { channel: item.kind === 'dm' ? 'direct message' : 'public comment', from: item.from_handle, message: item.body, postCaption: item.context, postIsAbout: item.pinned ? listings.find((l) => l.id === item.pinned)?.title ?? null : null, agentName: agent, pastReplies: voice, brand: forPrompt(profile), listings: listings.slice(0, 12) },
     schema: triageSchema, maxTokens: 500,
   });
   if (!r) return { ...rules, reason: WHY[rules.intent] };
@@ -159,7 +167,7 @@ async function triage(ws: string, item: { kind: string; body: string; context: s
   const known = new Set(listings.map((l) => Number(l.facts.price)).filter(Boolean));
   if (prices.some((p) => !known.has(p))) return { ...rules, intent: d.intent, priority: d.priority, listingId, reason: `${WHY[d.intent]} A first draft mentioned a price that is not on the listing, so it was replaced.` };
   // Guardrails: a draft that promises, denies or strays is not kept. The plain rule-based reply takes its place and a person decides.
-  const problem = d.intent === 'spam' ? null : guardReply(d.reply, item.kind, (listings.find((l) => l.id === listingId)?.facts as Record<string, unknown>) ?? null);
+  const problem = d.intent === 'spam' ? null : guardReply(d.reply, item.kind, (listings.find((l) => l.id === listingId)?.facts as Record<string, unknown>) ?? null, policyText(profile));
   if (problem) return { ...rules, intent: d.intent, priority: d.priority, simple: false, listingId, reason: `A first draft was replaced because ${problem}.` };
   // A message with real stakes is never answered automatically, whatever the draft says.
   if (SENSITIVE.test(item.body)) { d.simple = false; d.priority = 0; (d as any).why = `${(d as any).why ?? ''} This one is sensitive, so it always waits for you.`.trim(); }
@@ -168,11 +176,12 @@ async function triage(ws: string, item: { kind: string; body: string; context: s
 }
 
 async function context(db: Db) {
-  const w = await one(db, 'select brand, reply_mode, draft_others from workspaces limit 1');
+  const w = await one(db, 'select id, brand, reply_mode, draft_others from workspaces limit 1');
   const listings = await many(db, `select l.id, l.title, l.source_url, r.facts from listings l join listing_revisions r on r.id = l.current_revision_id where l.status = 'verified' order by l.updated_at desc limit 12`);
   // How the owner writes: the last replies a person sent by hand, as examples of tone. Never facts to repeat.
   const voice = (await many(db, `select reply_text from inbox_items where status = 'replied' and not auto_replied and reply_text is not null and length(reply_text) between 12 and 400 order by replied_at desc limit 6`)).map((r) => String(r.reply_text));
-  return { voice, agent: (w?.brand?.displayName as string) ?? '', mode: (w?.reply_mode as string) ?? 'draft', draftOthers: w?.draft_others !== false, listings: listings.map((l) => ({ id: l.id, title: l.title, facts: { ...l.facts, ...(isFashion() && !l.facts.productUrl && /^https:\/\//.test(l.source_url ?? '') ? { productUrl: l.source_url } : {}), description: String(l.facts.description ?? '').slice(0, 400) } })) as ListingLite[] };
+  const profile = await getProfile(db, w?.id ?? '').catch(() => null);
+  return { voice, profile, agent: (w?.brand?.displayName as string) ?? '', mode: (w?.reply_mode as string) ?? 'draft', draftOthers: w?.draft_others !== false, listings: listings.map((l) => ({ id: l.id, title: l.title, facts: { ...l.facts, ...(isFashion() && !l.facts.productUrl && /^https:\/\//.test(l.source_url ?? '') ? { productUrl: l.source_url } : {}), description: String(l.facts.description ?? '').slice(0, 400) } })) as ListingLite[] };
 }
 
 /** Sorts one item and stores the suggested reply. A showing or price question also becomes a lead. */
@@ -228,7 +237,7 @@ export async function draftReply(ws: string, itemId: string, force = false) {
   }
   const seen = { ...item, pinned, assume: item.kind !== 'comment' };
   if (pinned) seen.context = [ctx.listings.find((l) => l.id === pinned)?.title, item.context].filter(Boolean).join(' · ');
-  const t = ctx.draftOthers || force ? await triage(ws, seen, ctx.listings, ctx.agent, ctx.voice) : { ...triageByRules(seen, ctx.listings, ctx.agent), reply: '', reason: undefined };
+  const t = ctx.draftOthers || force ? await triage(ws, seen, ctx.listings, ctx.agent, ctx.voice, ctx.profile) : { ...triageByRules(seen, ctx.listings, ctx.agent), reply: '', reason: undefined };
   // A showing request for a listing with availability set is answered with real open times, not a vague promise.
   let offered: Slot[] | null = null;
   if (t.intent === 'showing' && t.listingId && (ctx.draftOthers || force)) {

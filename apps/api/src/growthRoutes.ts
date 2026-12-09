@@ -8,6 +8,7 @@ import { HttpError } from './lib/http.js';
 import { storage } from './lib/storage.js';
 import { commentsSince, importAccountPosts } from './providers/outstand.js';
 import { adapterFor, toProviderConnection } from './providers/index.js';
+import { analyzeVoice, captionSamples, getProfile, saveProfile } from './modules/brandProfile.js';
 import { ingestInbound, linkPost, contactFromItem, dismissItem, draftReply, leadFromItem, listInbox, rewriteReply, saveDraft, sendReply, syncWorkspaceInbox } from './modules/inbox.js';
 import { getAutomations, testTemplate, updateAutomations, updateTemplate } from './modules/automations.js';
 import { LEAD_STATUSES, createLead, deleteLead, draftFollowUp, listLeads, updateLead } from './modules/leads.js';
@@ -72,6 +73,14 @@ export function registerGrowthRoutes(app: FastifyInstance, { W, tx, id }: Helper
       return media.map((m) => { const o = own.get(m.id), t = tied.get(m.id); return { ref: m.id, caption: (m.caption ?? '').slice(0, 200), permalink: m.permalink, image: m.imageUrl ?? null, at: m.timestamp, madeHere: Boolean(o), listingId: o?.listing_id ?? t?.listing_id ?? null, product: o?.title ?? t?.title ?? null }; });
     });
   });
+  // Brand setup: voice, what the brand never sounds like, and the policies a reply may state.
+  app.get('/api/brand-profile', W, (req) => tx(req, (db) => getProfile(db, req.ws)));
+  app.put('/api/brand-profile', W, (req) => {
+    if (req.role === 'viewer') throw new HttpError(403, 'Your role cannot change the brand setup.');
+    return tx(req, (db) => saveProfile(db, req.ws, req.userId, req.body));
+  });
+  app.post('/api/brand-profile/voice', W, (req) => analyzeVoice(req.ws, req.body));
+  app.get('/api/brand-profile/samples', W, (req) => tx(req, async (db) => ({ samples: await captionSamples(db) })));
   app.post('/api/inbox/simulate', W, async (req) => {
     const conn = await tx(req, (db) => one(db, `select account_id, provider from connections where state = 'active' order by created_at limit 1`));
     if (config.providerMode !== 'sandbox' || conn?.provider !== 'sandbox') throw new HttpError(404, 'Sample messages are only available with a simulated account.');

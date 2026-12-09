@@ -57,6 +57,13 @@ function PostProduct({ item, onChanged }: { item: InboxItem; onChanged: () => Pr
   );
 }
 
+/** Until the brand setup is done, replies are written in a generic voice and can promise nothing. */
+function BrandNudge() {
+  const q = useQuery<{ completedAt?: string | null }>('/api/brand-profile');
+  if (!q.data || q.data.completedAt) return null;
+  return <p className="note"><span>Replies are written in a general voice until you describe yours. Add your voice and your shipping, returns and sizing policies, and replies can answer those questions too.</span><Link className="btn btn-small" to="/settings#brand">Set up brand voice</Link></p>;
+}
+
 function Conversation({ item, canDm, onBack, onChanged }: { item: InboxItem; canDm?: boolean; onBack: () => void; onChanged: () => Promise<void> }) {
   const [text, setText] = useState('');
   const act = useAction();
@@ -157,6 +164,7 @@ export function InboxPage() {
   const select = (id: string | null) => setParams(id ? { item: id } : {}, { replace: true });
   return (
     <div className="page page-xl">
+      <BrandNudge />
       <PageHeader title="Instagram inbox" actions={<button type="button" className="btn" disabled={!!act.busy} onClick={() => sync('/api/inbox/sync')}><Icon name="refresh" size={18} />{act.busy === '/api/inbox/sync' ? 'Checking…' : 'Check for new'}</button>}>
         <Handle handle={q.data?.connection?.handle} />
       </PageHeader>

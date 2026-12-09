@@ -4,6 +4,7 @@ import { config } from '../config.js';
 import { closePools, many, one, ownerPool, withWorkspace } from '../db.js';
 import { validateCaption } from '../modules/campaign.js';
 import { createContact } from '../modules/crm.js';
+import { forPrompt, profileInput } from '../modules/brandProfile.js';
 import { addNote, addTask, duplicates, listTasks, mergeContacts, setTask, timeline } from '../modules/crmPlus.js';
 import { syncWorkspaceInbox } from '../modules/inbox.js';
 import { addPhoto, createManual, parseListingHtml, verifyListing } from '../modules/listings.js';
@@ -244,6 +245,16 @@ describe('what a reply may say', () => {
     expect(guardReply('It would be so slimming on you!', 'dm', facts)).toMatch(/body or looks/);
     expect(guardReply('We will hold one for you.', 'dm', facts)).toMatch(/holding an item/);
     expect(SENSITIVE.test('I had an allergic rash from this, I want a refund')).toBe(true);
+    // What the brand's own policies say, a reply may say.
+    const policies = 'Free shipping in the US. Orders arrive in 3 to 5 business days. Exchanges within 14 days; we do not offer refunds.';
+    expect(guardReply('It ships free in the US and arrives in 3 to 5 business days.', 'dm', facts, policies)).toBeNull();
+    expect(guardReply('We do not offer refunds, but exchanges are welcome within 14 days.', 'dm', facts, policies)).toBeNull();
+    expect(guardReply('Use code WELCOME for 10% off.', 'dm', facts, policies)).toBeTruthy();
+    const p = forPrompt(profileInput.parse({ about: 'Made-to-measure menswear', voice: { person: 'we', emoji: 'never', avoid: ['cheap'], summary: 'Short, confident sentences.' }, never: ['salesy'], policies: { shipping: 'Free shipping in the US.' } }));
+    expect(p!.voice).toContain('Never use emoji.');
+    expect(p!.voice).toContain('Never use these words: cheap.');
+    expect(p!.voice).toContain('hype or hard-sell language');
+    expect(p!.policies).toEqual({ shipping: 'Free shipping in the US.' });
   });
   it('links only the product page, only in a message, and gives a private reply its context', () => {
     const url = facts.productUrl;
