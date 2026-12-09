@@ -1,3 +1,5 @@
+import { isFashion } from '../vertical/index.js';
+import { couponMessage, getCapture, markCoupon, saveShared } from './capture.js';
 import { randomBytes } from 'node:crypto';
 // Buyer pages: a link-in-bio page, a page per listing, a buyer quiz and a guide. Each is public at /p/<slug> and
 // collects a lead. Only confirmed listings and their rights-confirmed photos are ever shown publicly.
@@ -66,7 +68,7 @@ const GUIDE: Content['sections'] = [
 function defaults(kind: Kind, agent: string, listingTitle?: string): { title: string; content: Content } {
   const base = contentSchema.parse({});
   if (kind === 'bio') return { title: agent || 'My links', content: { ...base, headline: agent || 'Welcome', intro: 'Homes for sale, buyer resources and the fastest way to reach me.', cta: 'Get in touch' } };
-  if (kind === 'listing') return { title: listingTitle ?? 'Listing', content: { ...base, headline: listingTitle ?? '', intro: '', cta: 'Request a showing' } };
+  if (kind === 'listing') return { title: listingTitle ?? 'Listing', content: { ...base, headline: listingTitle ?? '', intro: '', cta: isFashion() ? 'Ask about this piece' : 'Request a showing' } };
   if (kind === 'quiz') return { title: 'Find your next home', content: { ...base, headline: 'Find your next home', intro: 'Answer four quick questions and I will send you homes that fit.', cta: 'Start', questions: QUIZ } };
   return { title: 'The home buyer\'s guide', content: { ...base, headline: 'The home buyer\'s guide', intro: 'Five steps from first search to closing day, without the jargon.', cta: 'Send me the guide', sections: GUIDE } };
 }
@@ -283,9 +285,17 @@ export async function submitPublicLead(slug: string, body: any) {
   if (handle && !/^[a-z0-9._]{1,30}$/.test(handle)) throw new HttpError(422, 'That does not look like an Instagram handle.');
   await withWorkspace(data.ws, (db) => createLead(db, data.ws, { name: body?.name ?? '', email: body?.email ?? '', phone: body?.phone ?? '', message: body?.message ?? '' },
     { source, pageId: data.page.id, listingId: data.page.listingId, answers, consent: true, handle: handle || undefined }));
+  // The details also land on the person's own record when they gave their Instagram handle, and the owner's coupon is shown once.
+  const coupon = await withWorkspace(data.ws, async (db) => {
+    const cap = await getCapture(db, data.ws);
+    const saved = handle ? await saveShared(db, data.ws, handle, { email: body?.email || undefined, phone: body?.phone || undefined }) : null;
+    const text = data.page.kind === 'listing' && !saved?.hadCoupon ? couponMessage(cap) : null;
+    if (text && handle && saved) await markCoupon(db, handle);
+    return text;
+  }).catch(() => null);
   if (data.page.kind === 'guide') return { ok: true, token: guideToken(data.page.id) };
   if (data.page.kind === 'quiz') return { ok: true, matches: (landed ?? data.content.result).showListings ? await quizMatches(data.ws, slug, picked) : [] };
-  return { ok: true };
+  return { ok: true, ...(coupon ? { coupon } : {}) };
 }
 /** Whether routing means the visitor never saw this question, so it cannot be required of them. */
 function skipped(content: Content, id: string, raw: any) {
@@ -340,10 +350,11 @@ export function renderPublicPage(d: NonNullable<Awaited<ReturnType<typeof loadPu
       <label>Name<input name="name" autocomplete="name" maxlength="100" required></label>
       <label>Email<input name="email" type="email" autocomplete="email" maxlength="200"></label>
       <label>Phone <span class="opt">optional</span><input name="phone" type="tel" autocomplete="tel" maxlength="40"></label>
+      ${isFashion() ? '<label>Instagram handle <span class="opt">optional</span><input name="instagram" autocomplete="off" maxlength="31" placeholder="@you"></label>' : ''}
       ${withMessage ? '<label>Message <span class="opt">optional</span><textarea name="message" rows="3" maxlength="1500"></textarea></label>' : ''}
       <label class="hp" aria-hidden="true">Website<input name="website" tabindex="-1" autocomplete="off"></label>
-      <label class="consent"><input type="checkbox" name="consent" required> <span>${esc(agent || 'The agent')} may contact me about my request.</span></label>
-      ${c.optIn ? '<label class="consent"><input type="checkbox" name="optIn"> <span>Send me homebuying tips, too.</span></label>' : ''}
+      <label class="consent"><input type="checkbox" name="consent" required> <span>${esc(agent || (isFashion() ? 'The brand' : 'The agent'))} may contact me about my request.</span></label>
+      ${c.optIn ? `<label class="consent"><input type="checkbox" name="optIn"> <span>${isFashion() ? 'Send me news and offers, too.' : 'Send me homebuying tips, too.'}</span></label>` : ''}
       <p id="err" role="alert"></p>
       <button type="submit">${esc(c.cta || 'Send')}</button>
     </form>`;
@@ -354,6 +365,16 @@ export function renderPublicPage(d: NonNullable<Awaited<ReturnType<typeof loadPu
       <nav class="links">${d.others.map((o) => `<a class="btn" href="/p/${esc(o.slug)}">${esc(o.title)}</a>`).join('')}${c.links.map((l) => `<a class="btn ghost" href="${esc(l.url)}" rel="noopener nofollow" target="_blank">${esc(l.label)}</a>`).join('')}</nav>
       ${d.listings.length ? `<section><h2>Homes for sale</h2><div class="cards">${d.listings.map(card).join('')}</div></section>` : ''}
       ${form(c.cta || 'Get in touch', true)}`;
+  } else if (page.kind === 'listing' && listing && isFashion()) {
+    // A product: what it is and what it costs, then the form. Only what the product's confirmed details say.
+    const f = listing.facts;
+    const was = f.compareAtPrice && Number(f.compareAtPrice) > Number(f.price) ? ` <s>${esc(price(f.compareAtPrice))}</s>` : '';
+    main = `${listing.photos.length ? `<div class="gallery">${listing.photos.map((id, i) => `<img src="${photo(id)}" alt="${esc(`${listing.title}, photo ${i + 1}`)}" ${i ? 'loading="lazy"' : ''}>`).join('')}</div>` : ''}
+      <header>${f.category ? `<p class="tag">${esc(f.category)}</p>` : ''}<h1>${esc(c.headline || listing.title)}</h1>${f.price ? `<p class="facts">${esc(price(f.price))}${was}</p>` : ''}</header>
+      ${c.intro || f.description ? `<p class="body">${esc(c.intro || f.description)}</p>` : ''}
+      <dl>${[['Sizes', f.sizes], ['Colours', f.colors], ['Made of', f.materials], ['Availability', f.availability]].filter(([, v]) => v).map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
+      ${f.productUrl && /^https:\/\//.test(String(f.productUrl)) ? `<p><a class="btn ghost" href="${esc(f.productUrl)}" rel="noopener" target="_blank">See it in the shop</a></p>` : ''}
+      ${form(c.cta || 'Ask about this piece', true)}`;
   } else if (page.kind === 'listing' && listing) {
     const f = listing.facts;
     main = `${listing.photos.length ? `<div class="gallery">${listing.photos.map((id, i) => `<img src="${photo(id)}" alt="${esc(`${listing.title}, photo ${i + 1}`)}" ${i ? 'loading="lazy"' : ''}>`).join('')}</div>` : ''}
@@ -398,7 +419,7 @@ input:focus-visible,textarea:focus-visible,button:focus-visible,a:focus-visible{
 .consent{display:flex;gap:10px;align-items:flex-start;font-weight:400}.consent input,.choice input{width:20px;height:20px;margin-top:2px;accent-color:var(--c)}
 .hp{position:absolute;left:-9999px;height:0;overflow:hidden}#err{color:#a3261b;font-weight:600;font-size:14px}#err:empty{display:none}
 .more{color:var(--muted);font-size:14px}.done{text-align:center}footer{text-align:center;color:var(--muted);font-size:13px}
-</style></head><body><main>${main}<footer>${esc(agent)}${agent ? ' · ' : ''}Equal Housing Opportunity</footer></main>
+</style></head><body><main>${main}<footer>${isFashion() ? esc(agent) : `${esc(agent)}${agent ? ' · ' : ''}Equal Housing Opportunity`}</footer></main>
 <script>
 (function(){var f=document.getElementById('lead');if(!f)return;var err=document.getElementById('err');
 if(${opts.preview ? 'true' : 'false'}){f.addEventListener('submit',function(ev){ev.preventDefault();err.textContent='This is a preview. Publish the page to collect leads.'});return}
@@ -409,9 +430,9 @@ if(!String(d.get('name')||'').trim()){err.textContent='Please add your name.';f.
 if(!String(d.get('email')||'').trim()&&!String(d.get('phone')||'').trim()){err.textContent='Add an email address or a phone number.';f.email.focus();return}
 if(!f.consent.checked){err.textContent='Please tick the box so we may contact you.';f.consent.focus();return}
 var b=f.querySelector('button'),label=b.textContent;b.disabled=true;b.textContent='Sending…';
-fetch(location.pathname.replace(/\\/$/,'')+'/lead',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name:d.get('name'),email:d.get('email'),phone:d.get('phone'),message:d.get('message')||'',website:d.get('website'),consent:true,optIn:!!(f.optIn&&f.optIn.checked),answers:answers})})
+fetch(location.pathname.replace(/\\/$/,'')+'/lead',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name:d.get('name'),email:d.get('email'),phone:d.get('phone'),instagram:d.get('instagram')||undefined,message:d.get('message')||'',website:d.get('website'),consent:true,optIn:!!(f.optIn&&f.optIn.checked),answers:answers})})
 .then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error(j.error||'Something went wrong. Please try again.');return j})})
-.then(function(j){var done=el('div','done');done.setAttribute('role','status');done.appendChild(el('h2','','Thank you!'));done.appendChild(el('p','','Your request was sent. You will hear back soon.'));f.replaceWith(done);
+.then(function(j){var done=el('div','done');done.setAttribute('role','status');done.appendChild(el('h2','','Thank you!'));done.appendChild(el('p','','Your request was sent. You will hear back soon.'));if(j.coupon){var cp=el('p','coupon',j.coupon);cp.style.cssText='margin-top:12px;padding:12px 14px;border:1px dashed currentColor;border-radius:12px;font-weight:600';done.appendChild(cp)}f.replaceWith(done);
 var after=document.getElementById('after');if(!after)return;
 (j.sections||[]).slice(1).forEach(function(s){var a=el('article');a.appendChild(el('h2','',s.heading));a.appendChild(el('p','',s.body));after.appendChild(a)});
 if(j.matches&&j.matches.length){after.appendChild(el('h2','','Homes that may fit'));var cs=el('div','cards');j.matches.forEach(function(m){var c=el(m.url?'a':'div','card');if(m.url)c.href=m.url;if(m.photo){var i=el('img');i.src=m.photo;i.alt='';c.appendChild(i)}var s=el('span');s.appendChild(el('strong','',m.title));s.appendChild(el('small','',m.summary));c.appendChild(s);cs.appendChild(c)});after.appendChild(cs)}
@@ -454,7 +475,7 @@ label.f{display:block;font-weight:600;font-size:15px}label.f input{display:block
 <div class="who"><span class="av">${esc((agent || page.title).split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase())}</span><span><strong>${esc(agent || page.title)}</strong>${brand.tagline ? `<small>${esc(brand.tagline)}</small>` : ''}</span></div>
 ${cover ? `<img class="cover" src="${photo(cover)}" alt="">` : ''}
 <div id="step" aria-live="polite"></div>
-<footer>${esc(agent)}${agent ? ' · ' : ''}Equal Housing Opportunity</footer></main>
+<footer>${isFashion() ? esc(agent) : `${esc(agent)}${agent ? ' · ' : ''}Equal Housing Opportunity`}</footer></main>
 <script type="application/json" id="cfg">${json}</script>
 <script>
 (function(){var C=JSON.parse(document.getElementById('cfg').textContent),root=document.getElementById('step'),A={},path=[],at=-1,lead=null,matches=null;

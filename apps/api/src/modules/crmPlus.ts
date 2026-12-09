@@ -16,6 +16,7 @@ export async function timeline(db: Db, contactId: string, stageLabel: (k: string
   for (const e of await many(db, 'select kind, detail, at from contact_events where contact_id = $1 order by at desc limit 60', [contactId])) {
     if (e.kind === 'created') out.push({ at: e.at, type: 'created', title: 'Record created', text: null, by: null });
     else if (e.kind === 'stage') out.push({ at: e.at, type: 'stage', title: `Moved from ${stageLabel(e.detail.from)} to ${stageLabel(e.detail.to)}`, text: null, by: null });
+    else if (e.kind === 'shared') out.push({ at: e.at, type: 'stage', title: `Shared their ${(e.detail.what ?? ['details']).join(' and ')}`, text: null, by: null });
     else out.push({ at: e.at, type: 'merged', title: `Merged with ${e.detail.name ?? 'another record'}`, text: null, by: e.detail.by ?? null });
   }
   if (c.ig_handle) {

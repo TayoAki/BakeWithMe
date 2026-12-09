@@ -1,10 +1,12 @@
 import { communityInsights } from '../modules/insights.js';
-import { AUTO_REPLY_LIMIT, SENSITIVE, hideComment, tagsByRules, dmVersion, guardReply, linkPost, listInbox, withLink } from '../modules/inbox.js';
+import { AUTO_REPLY_LIMIT, sendReply, SENSITIVE, hideComment, tagsByRules, dmVersion, guardReply, linkPost, listInbox, withLink } from '../modules/inbox.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { config } from '../config.js';
 import { closePools, many, one, ownerPool, withWorkspace } from '../db.js';
 import { validateCaption } from '../modules/campaign.js';
 import { createContact } from '../modules/crm.js';
+import { findContact, saveCapture } from '../modules/capture.js';
+import { loadPublicPage, renderPublicPage, submitPublicLead } from '../modules/pages.js';
 import { forPrompt, profileInput } from '../modules/brandProfile.js';
 import { addNote, addTask, duplicates, listTasks, mergeContacts, setTask, timeline } from '../modules/crmPlus.js';
 import { syncWorkspaceInbox } from '../modules/inbox.js';
@@ -266,6 +268,64 @@ describe('tags, hiding and insights', () => {
     expect(ins.hours).toHaveLength(24);
     expect(ins.hours.reduce((n, h) => n + h.n, 0)).toBe(3);
     expect(ins.byTag.find((t) => t.tag === 'buying_interest')!.n).toBe(1);
+  });
+});
+
+describe('capturing details from Instagram', () => {
+  it('finds an email or a phone number in what someone typed, and nothing in an order number', () => {
+    expect(findContact('sure, its Dana.Fan@Example.com thanks')).toEqual({ email: 'dana.fan@example.com' });
+    expect(findContact('call me on +1 (404) 555-0142')).toEqual({ phone: '+1 (404) 555-0142' });
+    expect(findContact('my order number is 1002003004')).toEqual({});
+    expect(findContact('How much is it?')).toEqual({});
+  });
+
+  it('asks for an email in private, saves the answer, and sends the coupon once', async () => {
+    config.product = 'fashion';
+    const w = await makeWorkspace();
+    const p = await product(w);
+    await expect(saveCapture(w.ws, w.userId, { coupon: { enabled: true } })).rejects.toMatchObject({ status: 422 });
+    await saveCapture(w.ws, w.userId, { askEmail: true, coupon: { enabled: true, code: 'WELCOME10', text: 'Thank you! Use {code} for 10% off your first order.' } });
+    await inbound(w.accountId, 'dm', 'dana.fan', 'How much is the Marlow Linen Dress?');
+    await inbound(w.accountId, 'comment', 'c.asker', 'How much is it?', 'New in: Marlow Linen Dress');
+    await syncWorkspaceInbox(w.ws);
+    expect((await item(w.ws, 'dana.fan')).draft_reply).toBe('Marlow Linen Dress is $148. Here it is: https://shop.example/products/marlow-linen-dress What is the best email to send the details to?');
+    // Under a post nothing is asked; the private version of the same answer asks.
+    const c = (await withWorkspace(w.ws, (db) => listInbox(db, 'open'))).items.find((i) => i.from === 'c.asker')!;
+    expect(c.draftReply).toBe('Marlow Linen Dress is $148. The link is in our bio.');
+    expect(c.draftDm).toMatch(/What is the best email to send the details to\?$/);
+
+    await sendReply(w.ws, w.userId, (await item(w.ws, 'dana.fan')).id, 'Marlow Linen Dress is $148. What is the best email to send the details to?');
+    await inbound(w.accountId, 'dm', 'dana.fan', 'sure, dana@example.com');
+    await syncWorkspaceInbox(w.ws);
+    const got = await item(w.ws, 'dana.fan');
+    expect(got).toMatchObject({ draft_reply: 'Thank you! Use WELCOME10 for 10% off your first order.', coupon: true, simple: true, status: 'drafted' });
+    expect((await withWorkspace(w.ws, (db) => one(db, `select email from contacts where ig_handle = 'dana.fan'`))).email).toBe('dana@example.com');
+    await sendReply(w.ws, w.userId, got.id, got.draft_reply);
+    const rec = await withWorkspace(w.ws, (db) => one(db, `select id, profile from contacts where ig_handle = 'dana.fan'`));
+    expect(rec.profile.couponSentAt).toBeTruthy();
+    expect((await withWorkspace(w.ws, (db) => timeline(db, rec.id))).some((i) => i.title === 'Shared their email')).toBe(true);
+    // Now that the email is known they are not asked again, and a phone number later earns no second coupon.
+    await inbound(w.accountId, 'dm', 'dana.fan', 'How much is the Marlow Linen Dress again?');
+    await syncWorkspaceInbox(w.ws);
+    expect((await item(w.ws, 'dana.fan')).draft_reply).not.toMatch(/best email/);
+    await sendReply(w.ws, w.userId, (await item(w.ws, 'dana.fan')).id, 'It is $148.');
+    await inbound(w.accountId, 'dm', 'dana.fan', 'you can also text me on +1 404 555 0142');
+    await syncWorkspaceInbox(w.ws);
+    expect(await item(w.ws, 'dana.fan')).toMatchObject({ draft_reply: 'Thank you! We have your details and will be in touch.', coupon: false });
+
+    // A product page with a form can be the link instead of the shop.
+    expect((await saveCapture(w.ws, w.userId, { askEmail: true, link: 'page', coupon: { enabled: true, code: 'WELCOME10' } })).pagesMade).toBe(1);
+    const page = await withWorkspace(w.ws, (db) => one(db, `select slug, published from pages where listing_id = $1 and kind = 'listing'`, [p]));
+    expect(page.published).toBe(true);
+    const c2 = (await withWorkspace(w.ws, (db) => listInbox(db, 'open'))).items.find((i) => i.from === 'c.asker')!;
+    expect(c2.draftDm).toContain(`/p/${page.slug}`);
+    const html = renderPublicPage((await loadPublicPage(page.slug, false))!, 'http://localhost');
+    expect(html).toContain('Ask about this piece');
+    expect(html).toContain('$148');
+    // Filling in the page saves the person and shows the coupon.
+    const done = await submitPublicLead(page.slug, { name: 'Cara', email: 'cara@example.com', consent: true, instagram: 'c.asker' });
+    expect(done).toMatchObject({ ok: true, coupon: 'Thank you! Here is your code for your first order: WELCOME10' });
+    expect((await withWorkspace(w.ws, (db) => one(db, `select email from contacts where ig_handle = 'c.asker'`))).email).toBe('cara@example.com');
   });
 });
 

@@ -3,6 +3,7 @@
 import { z } from 'zod';
 import { isFashion } from '../vertical/index.js';
 import { postCaption } from '../providers/outstand.js';
+import { DEFAULT_THANKS, askLine, couponMessage, enquiryLinks, findContact, getCapture, markCoupon, productLink, saveShared, type Capture } from './capture.js';
 import { forPrompt, getProfile, policyText, type BrandProfile } from './brandProfile.js';
 import { validateFashionCaption } from '../vertical/fashion.js';
 import { FASHION_TRIAGE_SYSTEM, FASHION_WHY, fashionTriageByRules } from '../vertical/fashion.js';
@@ -111,11 +112,11 @@ export function withLink(reply: string, kind: string, productUrl: string | undef
  * The same answer, written to arrive as a private message after a public comment: it says which comment it
  * answers, because the person receives it with nothing around it, and it carries the product's link.
  */
-export function dmVersion(comment: string, draft: string, title: string | null, productUrl: string | null) {
+export function dmVersion(comment: string, draft: string, title: string | null, productUrl: string | null, extra: string | null = null) {
   const said = comment.replace(/\s+/g, ' ').trim(), quoted = said.length > 80 ? `${said.slice(0, 77)}…` : said;
   const body = draft.replace(/\s*(The link is in our bio\.|Link in (our )?bio( to shop)?\.?|Want us to message you the link\?)/gi, '').trim();
   const link = productUrl && !body.includes(productUrl) ? ` You can see it here: ${productUrl}` : '';
-  return `Hi! You commented "${quoted}"${title ? ` on our post about ${title}` : ' on our post'}. ${body}${link}`.trim();
+  return `Hi! You commented "${quoted}"${title ? ` on our post about ${title}` : ' on our post'}. ${body}${link}${extra ? ` ${extra}` : ''}`.trim();
 }
 
 const UNBACKED: [RegExp, string][] = [
@@ -224,7 +225,9 @@ async function context(db: Db) {
   // How the owner writes: the last replies a person sent by hand, as examples of tone. Never facts to repeat.
   const voice = (await many(db, `select reply_text from inbox_items where status = 'replied' and not auto_replied and reply_text is not null and length(reply_text) between 12 and 400 and reply_text !~ '[0-9$]' order by replied_at desc limit 6`)).map((r) => String(r.reply_text));
   const profile = await getProfile(db, w?.id ?? '').catch(() => null);
-  return { voice, profile, agent: (w?.brand?.displayName as string) ?? '', mode: (w?.reply_mode as string) ?? 'draft', draftOthers: w?.draft_others !== false, listings: listings.map((l) => ({ id: l.id, title: l.title, facts: { ...l.facts, ...(isFashion() && !l.facts.productUrl && /^https:\/\//.test(l.source_url ?? '') ? { productUrl: l.source_url } : {}), description: String(l.facts.description ?? '').slice(0, 400) } })) as ListingLite[] };
+  const capture = await getCapture(db, w?.id ?? ''), pages = capture.link === 'page' ? await enquiryLinks(db) : new Map<string, string>();
+  for (const l of listings) { const link = productLink(capture, pages, l.id, l.facts, l.source_url); if (link) l.facts = { ...l.facts, productUrl: link }; }
+  return { voice, profile, capture, agent: (w?.brand?.displayName as string) ?? '', mode: (w?.reply_mode as string) ?? 'draft', draftOthers: w?.draft_others !== false, listings: listings.map((l) => ({ id: l.id, title: l.title, facts: { ...l.facts, ...(isFashion() && !l.facts.productUrl && /^https:\/\//.test(l.source_url ?? '') ? { productUrl: l.source_url } : {}), description: String(l.facts.description ?? '').slice(0, 400) } })) as ListingLite[] };
 }
 
 /** Sorts one item and stores the suggested reply. A showing or price question also becomes a lead. */
@@ -292,10 +295,17 @@ export async function draftReply(ws: string, itemId: string, force = false) {
       t.reason = 'They asked for a showing. These are the next open times from the availability you set on the listing.';
     } else t.reason = `${t.reason ? `${t.reason} ` : ''}Set showing availability on the listing and Shebly will offer real times.`.trim();
   }
+  // Someone who wants to buy, and whose email we do not have, is asked for it: in the message itself, or in the
+  // private version of a comment reply. Never under a post, where an address would be public.
+  let dmExtra: string | null = null;
+  if (ctx.capture.askEmail && t.intent !== 'spam' && !SENSITIVE.test(item.body) && ((t.tags ?? []).includes('buying_interest') || t.intent === 'price') && !findContact(item.body).email && t.reply && (ctx.draftOthers || force)) {
+    const has = item.from_handle ? await withWorkspace(ws, (db) => one(db, 'select email from contacts where lower(ig_handle) = lower($1)', [item.from_handle])) : null;
+    if (!has?.email) { if (item.kind === 'dm') t.reply = `${t.reply} ${askLine(ctx.capture)}`.slice(0, 990); else dmExtra = askLine(ctx.capture); }
+  }
   const updated = await withWorkspace(ws, async (db) => {
     const status = t.intent === 'spam' ? 'dismissed' : 'drafted';
-    const u = await one(db, `update inbox_items set intent = $2, priority = $3, simple = $4, listing_id = $5, draft_reply = $6, reason = $8, offered_slots = $9, tags = $10, sentiment = $11, alt_replies = $12, status = case when status in ('new','drafted','failed') then $7 else status end
-      where id = $1 returning *`, [itemId, t.intent, t.priority, t.simple, t.listingId, t.reply || null, status, t.reason ?? null, offered ? JSON.stringify(offered) : null, t.tags ?? [], t.sentiment ?? null, JSON.stringify(offered ? [] : t.alternatives ?? [])]);
+    const u = await one(db, `update inbox_items set intent = $2, priority = $3, simple = $4, listing_id = $5, draft_reply = $6, reason = $8, offered_slots = $9, tags = $10, sentiment = $11, alt_replies = $12, dm_extra = $13, coupon = false, status = case when status in ('new','drafted','failed') then $7 else status end
+      where id = $1 returning *`, [itemId, t.intent, t.priority, t.simple, t.listingId, t.reply || null, status, t.reason ?? null, offered ? JSON.stringify(offered) : null, t.tags ?? [], t.sentiment ?? null, JSON.stringify(offered ? [] : t.alternatives ?? []), dmExtra]);
     if (['showing', 'price', 'availability'].includes(t.intent) && !(await one(db, 'select 1 from leads where inbox_item_id = $1', [itemId]))) {
       const lead = await one(db, `insert into leads(workspace_id, source, listing_id, inbox_item_id, handle, name, message, follow_up_at) values ($1,$2,$3,$4,$5,$5,$6, now()) returning id`,
         [ws, item.kind, t.listingId, itemId, item.from_handle, item.body.slice(0, 1000)]);
@@ -313,6 +323,21 @@ export async function draftReply(ws: string, itemId: string, force = false) {
     return u;
   });
   // Auto mode for replies: send what was just drafted, within the level the owner chose and a daily ceiling.
+  const shared = t.intent === 'spam' ? {} : findContact(item.body);
+  if (item.kind === 'dm' && item.from_handle && (shared.email || shared.phone) && updated && ['new', 'drafted'].includes(updated.status)) {
+    const thanks = await withWorkspace(ws, async (db) => {
+      const saved = await saveShared(db, ws, item.from_handle, shared);
+      if (!saved || !saved.took.length) return null;
+      const coupon = saved.hadCoupon ? null : couponMessage(ctx.capture);
+      const text = coupon ?? DEFAULT_THANKS;
+      await db.query(`update inbox_items set draft_reply = $2, alt_replies = '[]', simple = true, coupon = $3, reason = $4 where id = $1`,
+        [itemId, text, Boolean(coupon), `They shared their ${saved.took.join(' and ')}, now saved on their record. ${coupon ? 'This is your coupon message.' : 'This is a plain thank-you.'}`]);
+      await emit(db, ws, 'contact.updated', { contactId: saved.contactId });
+      await emit(db, ws, 'inbox.updated', { itemId });
+      return text;
+    });
+    if (thanks) return force ? withWorkspace(ws, (db) => one(db, 'select * from inbox_items where id = $1', [itemId])) : (await autoSend(ws, itemId, thanks, true)) ?? withWorkspace(ws, (db) => one(db, 'select * from inbox_items where id = $1', [itemId]));
+  }
   if (t.intent === 'spam' && item.kind === 'comment' && item.status === 'new' && !item.hidden_at) {
     const w = await withWorkspace(ws, (db) => one(db, 'select auto_hide_spam, kill_switch from workspaces limit 1'));
     if (w?.auto_hide_spam && !w.kill_switch) await hideComment(ws, null, itemId, true).catch(() => {});
@@ -326,7 +351,7 @@ async function autoSend(ws: string, itemId: string, text: string, simple: boolea
   const auto = await withWorkspace(ws, async (db) => {
     const w = await one(db, 'select auto_reply, auto_reply_dm, kill_switch from workspaces limit 1');
     if (!w || w.auto_reply === 'off' || w.kill_switch || (w.auto_reply === 'simple' && !simple)) return null;
-    const item = await one(db, `select i.kind, i.body, i.intent, i.external_ref, i.author_ref, i.listing_id, l.title, l.source_url, r.facts, c.provider
+    const item = await one(db, `select i.kind, i.body, i.intent, i.external_ref, i.author_ref, i.listing_id, i.dm_extra, l.title, l.source_url, r.facts, c.provider
       from inbox_items i join connections c on c.id = i.connection_id left join listings l on l.id = i.listing_id left join listing_revisions r on r.id = l.current_revision_id where i.id = $1`, [itemId]);
     if (!item) return null;
     // The cap is per post for comments (one busy post cannot use up another's), and per day for messages.
@@ -339,10 +364,11 @@ async function autoSend(ws: string, itemId: string, text: string, simple: boolea
   if (!auto) return null;
   const { w, item } = auto;
   // A product question left as a comment can be answered where a link can be tapped: one private message, and a short note under the post.
-  const url = (item.facts?.productUrl as string) ?? (isFashion() && /^https:\/\//.test(item.source_url ?? '') ? item.source_url : null);
+  const cap = await withWorkspace(ws, async (db) => ({ c: await getCapture(db, ws), pages: await enquiryLinks(db) }));
+  const url = productLink(cap.c, cap.pages, item.listing_id, item.facts, item.source_url);
   if (w.auto_reply_dm && item.kind === 'comment' && item.author_ref && item.listing_id && url && ['price', 'details', 'availability'].includes(item.intent) && inboxFor(item.provider)?.privateReply) {
     try {
-      const done = await sendReply(ws, null, itemId, dmVersion(item.body, text, item.title, url), 'dm');
+      const done = await sendReply(ws, null, itemId, dmVersion(item.body, text, item.title, url, item.dm_extra), 'dm');
       await acknowledge(ws, itemId).catch(() => {});
       return done;
     } catch { /* the private message was refused (for example, one was already sent): answer under the post as usual */
@@ -394,6 +420,7 @@ export async function sendReply(ws: string, userId: string | null, itemId: strin
   return withWorkspace(ws, async (db) => {
     const u = await one(db, `update inbox_items set status = 'replied', reply_text = $2, replied_at = now(), replied_by = $3, auto_replied = $4, reply_via = $5 where id = $1 returning *`, [itemId, text, userId, userId === null, via]);
     await clearNotifications(db, itemId, ['inbox_reply']);
+    if (u.coupon && u.from_handle) await markCoupon(db, u.from_handle);
     if (u.showing_id) {
       // The buyer has now been told, so the held time becomes a confirmed showing.
       const s = await one(db, `update showings set status = 'confirmed' where id = $1 and status = 'requested' returning id, address, start_at`, [u.showing_id]);
@@ -533,7 +560,7 @@ export async function syncAllInboxes() {
 export async function listInbox(db: Db, filter: 'open' | 'done' | 'all') {
   const where = filter === 'open' ? `i.status in ('new','drafted','failed','sending')` : filter === 'done' ? `i.status in ('replied','dismissed')` : 'true';
   const rows = await many(db, `select i.id, i.kind, i.from_handle as "from", i.body, i.context, i.received_at as "receivedAt", i.intent, i.priority, i.simple, i.status, i.reason,
-      i.draft_reply as "draftReply", i.alt_replies as "options", i.tags, i.sentiment, i.hidden_at as "hiddenAt", i.hidden_auto as "hiddenAuto", i.reply_text as "replyText", i.replied_at as "repliedAt", i.auto_replied as "autoReplied", i.last_error as "lastError",
+      i.draft_reply as "draftReply", i.dm_extra as "dmExtra", i.coupon, i.alt_replies as "options", i.tags, i.sentiment, i.hidden_at as "hiddenAt", i.hidden_auto as "hiddenAuto", i.reply_text as "replyText", i.replied_at as "repliedAt", i.auto_replied as "autoReplied", i.last_error as "lastError",
       i.listing_id as "listingId", l.title as "listingTitle", l.source_url as "sourceUrl", r.facts, t.kind as "templateKind", i.reply_via as "replyVia", (i.kind = 'comment' and i.author_ref is not null) as "hasAuthor", case when i.kind = 'comment' then i.external_ref end as "postRef",
       (select pl.listing_id from post_links pl where pl.external_ref = i.external_ref) as "postListingId",
       exists(select 1 from deliveries d where d.provider_media_id = i.external_ref) as "postMadeHere",
@@ -544,7 +571,8 @@ export async function listInbox(db: Db, filter: 'open' | 'done' | 'all') {
     where ${where} order by (i.status in ('replied','dismissed')), i.priority, ('buying_interest' = any(i.tags)) desc, i.received_at desc limit 100`);
   const signed = new Map<string, string>();
   for (const k of new Set(rows.map((x) => x.cover_key).filter(Boolean))) signed.set(k, await storage.signedUrl(k, 3600));
-  const items = rows.map(({ facts, cover_key, sourceUrl, ...x }) => ({ ...x, draftDm: x.kind === 'comment' && x.draftReply && !x.templateKind ? dmVersion(x.body, x.draftReply, x.listingTitle ?? null, (facts?.productUrl as string) ?? (isFashion() && /^https:\/\//.test(sourceUrl ?? '') ? sourceUrl : null)) : null, listing: x.listingId ? { id: x.listingId, title: x.listingTitle, price: facts?.price ?? null, place: [facts?.city, facts?.state].filter(Boolean).join(', '), cover: cover_key ? signed.get(cover_key) : null } : null }));
+  const cap: Capture = await getCapture(db, (await one(db, 'select id from workspaces limit 1'))?.id ?? ''), pages = cap.link === 'page' ? await enquiryLinks(db) : new Map<string, string>();
+  const items = rows.map(({ facts, cover_key, sourceUrl, dmExtra, ...x }) => ({ ...x, draftDm: x.kind === 'comment' && x.draftReply && !x.templateKind ? dmVersion(x.body, x.draftReply, x.listingTitle ?? null, productLink(cap, pages, x.listingId, facts, sourceUrl), dmExtra) : null, listing: x.listingId ? { id: x.listingId, title: x.listingTitle, price: facts?.price ?? null, place: [facts?.city, facts?.state].filter(Boolean).join(', '), cover: cover_key ? signed.get(cover_key) : null } : null }));
   const conn = await one(db, `select handle, provider, can_inbox from connections where state = 'active' order by created_at limit 1`);
   const w = await one(db, 'select reply_mode, auto_send from workspaces limit 1');
   const counts = await one(db, `select count(*) filter (where status in ('new','drafted','failed'))::int as open, count(*) filter (where status in ('new','drafted','failed') and draft_reply is not null)::int as drafts,
