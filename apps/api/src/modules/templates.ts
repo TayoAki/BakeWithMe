@@ -16,6 +16,7 @@ import type { Facts } from './listings.js';
 import { activePreset } from './presets.js';
 import { isFashion } from '../vertical/index.js';
 import { FASHION_TEMPLATES, writeFashionCopy } from '../vertical/fashionTemplates.js';
+import { inVoice } from './brandProfile.js';
 
 type Layout = 'photo' | 'card' | 'list' | 'stats' | 'collage' | 'choice' | 'number' | 'quote';
 export interface Field { key: string; label: string; kind: 'text' | 'long' | 'date' | 'time' | 'choice' | 'stats'; required?: boolean; options?: string[]; hint?: string; max?: number;
@@ -318,6 +319,8 @@ export async function buildSocial(ws: string, listingId: string, templateId: str
   if (!f || !SOCIAL_FORMATS.includes(formatId)) throw new HttpError(422, 'Choose Instagram post, Instagram story or Facebook post.');
   const ctx = { ...(await loadListing(ws, listingId, t.plain ? 0 : t.minPhotos ?? 1)), ...(await loadStyle(ws)) };
   const { content, usage } = await (isFashion() ? writeFashionCopy : writeCopy)(t, inputSchema.parse(rawInputs), ctx.facts, ctx.brand.displayName ?? '');
+  // Fixed wording is said again in the brand's voice, when the brand has described one and the facts stay the same.
+  if (content.caption && formatId !== 'story') content.caption = await inVoice(ws, content.caption, (c) => validateCaption(c, ctx.facts).ok);
   const check = validateCaption(content.caption, ctx.facts);
   if (!check.ok) throw new HttpError(422, check.warnings[0]);
   const title = `${ctx.l.title} · ${t.name}`;

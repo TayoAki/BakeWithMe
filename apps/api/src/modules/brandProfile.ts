@@ -82,3 +82,25 @@ export async function captionSamples(db: Db) {
   if (!conn) return [];
   try { return (await adapterFor(conn.provider).recentMedia(toProviderConnection(conn), 12)).map((m) => (m.caption ?? '').trim()).filter((c) => c.length >= 20).slice(0, 8); } catch { return []; }
 }
+
+const amounts = (t: string) => [...t.matchAll(/\$\s?[\d,]+(?:\.\d+)?|\b\d+(?:\.\d+)?\s?%/g)].map((m) => m[0].replace(/\s/g, '')).sort().join('|');
+/** The voice a caption should be written in, or null when the brand has not described one. */
+export async function captionVoice(ws: string): Promise<string | null> {
+  const p = await withWorkspace(ws, (db) => getProfile(db, ws)).catch(() => null);
+  return p && (p.voice.summary || p.completedAt) ? forPrompt(p)?.voice ?? null : null;
+}
+const REWRITE = `You rewrite an Instagram caption so it sounds like the brand described in "voice". Change how it is said, never what is said:
+keep every name, price, size and claim exactly as given, add no new facts, promises or hashtags, and keep it about the same length. Reply with {"caption":"..."}.`;
+/**
+ * A caption written from fixed wording, said again in the brand's voice. The rewrite is kept only when it states
+ * the same amounts and passes the caller's own check; otherwise the original stands.
+ */
+export async function inVoice(ws: string, caption: string, ok: (c: string) => boolean): Promise<string> {
+  const voice = await captionVoice(ws);
+  if (!voice || caption.trim().length < 12) return caption;
+  const r = await completeJson({ tier: 'fast', system: REWRITE, task: 'Rewrite the caption.', data: { voice, caption }, schema: z.object({ caption: z.string().min(8).max(2200) }), maxTokens: 500 }).catch(() => null);
+  if (!r) return caption;
+  await withWorkspace(ws, (db) => recordUsage(db, ws, { stage: 'caption_voice', kind: `model_${r.tier}`, units: r.inTokens + r.outTokens, costUsd: r.costUsd })).catch(() => {});
+  const next = r.data.caption.trim();
+  return amounts(next) === amounts(caption) && next.length <= Math.max(220, caption.length * 2) && !/#\w/.test(next.replace(caption, '')) && ok(next) ? next : caption;
+}

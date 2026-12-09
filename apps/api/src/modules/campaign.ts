@@ -15,6 +15,7 @@ import { buildDesign, checkDesign, plainDesign, setRoleText } from './design.js'
 import { addPhoto } from './listings.js';
 import { activePreset } from './presets.js';
 import { isFashion } from '../vertical/index.js';
+import { captionVoice } from './brandProfile.js';
 import { dropPlan, FASHION_CAPTION_SYSTEM, FASHION_CAPTION_TASK, fashionCaptions, productName, validateFashionCaption, money as shopMoney } from '../vertical/fashion.js';
 
 /** Where the editor and the renderer fetch a listing photo from. Same origin, so the canvas can be exported. */
@@ -74,14 +75,15 @@ export function validateCaption(caption: string, f: Facts): { ok: boolean; warni
 
 const captionSchema = z.object({ posts: z.array(z.object({ slot: z.number().int().min(1).max(3), caption: z.string().min(20).max(2200) })).length(3) });
 
-async function draftCopy(facts: Facts, brand: Brand) {
+async function draftCopy(facts: Facts, brand: Brand, voice: string | null = null) {
   const fallback = templateCaptions(facts, brand);
   const r = await completeJson({
     tier: 'fast',
     ...(isFashion() ? { system: FASHION_CAPTION_SYSTEM, task: FASHION_CAPTION_TASK } : {
     system: 'You write Instagram captions for a US real estate agent. Use only facts given in the data. Do not invent features, prices, schools or neighborhood claims. Never describe the kind of person who should live there. Plain, warm, specific. No emoji. No more than 3 hashtags.',
     task: 'Write three captions as {"posts":[{"slot":1,"caption":"..."},{"slot":2,...},{"slot":3,...}]}. Slot 1 announces the new listing. Slot 2 highlights one or two features from the description. Slot 3 introduces a photo carousel tour. End each with an invitation to message the agent.' }),
-    data: { facts, [isFashion() ? 'brand' : 'agent']: brand.displayName ?? null },
+    // The brand's own voice changes how a caption is said, never the facts it may state.
+    data: { facts, [isFashion() ? 'brand' : 'agent']: brand.displayName ?? null, ...(voice ? { writeInThisVoice: voice } : {}) },
     schema: captionSchema,
   });
   const captions = fallback.map((fb, i) => {
@@ -104,7 +106,7 @@ export async function draftPosts(ws: string, runId: string) {
   });
   if ('existing' in ctx) return ctx.existing;
   const { facts, photos, brand } = ctx;
-  const { captions, usage } = await draftCopy(facts, brand);
+  const { captions, usage } = await draftCopy(facts, brand, await captionVoice(ws));
   const ph = (i: number) => photos[i]?.id ?? photos[0]?.id ?? null;
   const footer = place(facts) || 'For sale';
   const alt = (what: string) => `${what} of ${facts.address}${place(facts) ? `, ${place(facts)}` : ''}.`;
