@@ -83,6 +83,8 @@ Never comment on the person's body or tell them what would suit their shape; for
 "priority": 0 urgent (a problem with an order, a complaint), 1 a real question, 2 general, 3 no reply needed (praise, spam).
 "simple": true only when the reply is a thank-you or states facts taken directly from the product data and commits the brand to nothing.
 "listingId": the id of the product the message is about, or null. For spam, "reply" is an empty string.
+The reply must make sense on its own: name the product and what was asked ("The Marlow Linen Dress is $148", not "It is $148"; "Thanks for asking about sizing", not "Thanks for asking").
+In a direct message, when the product has a "productUrl", end with that exact link. In a public comment never write a link (it cannot be tapped); say the link is in the bio instead.
 "why": one plain sentence telling the owner why this reply fits (what was asked, which facts were used, what was deliberately not promised).
 "postCaption" is the caption of the post a comment was left on, and "postIsAbout" names the product that post was made for when that is known. When "postIsAbout" is given, the comment is about that product. When the post is clearly about something that is not in the product data, or you cannot tell which product is meant, set "listingId" to null, quote no facts, and ask which product they mean or say you will follow up.`;
 
@@ -100,14 +102,17 @@ export function fashionTriageByRules(item: { kind: string; body: string; context
   const t = item.body.toLowerCase();
   const about = products.find((l) => l.title && (t.includes(l.title.toLowerCase()) || (item.context ?? '').toLowerCase().includes(l.title.toLowerCase()))) ?? (item.assume !== false && products.length === 1 ? products[0] : null);
   const f = (about?.facts ?? {}) as Facts, id = about?.id ?? null, name = about?.title ?? 'it';
+  // A link can be tapped in a message but not in a public comment, so a comment points to the bio instead.
+  const dm = item.kind === 'dm', link = f.productUrl ? (dm ? ` Here it is: ${f.productUrl}` : ' The link is in our bio.') : '';
+  const which = about ? '' : ' Which piece do you mean?';
   const out = (intent: 'price' | 'details' | 'availability' | 'praise' | 'spam' | 'other', priority: number, simple: boolean, reply: string) => ({ intent, priority, simple, listingId: id, reply });
   if (/(follower|click my link|promo|crypto|giveaway|earn \$|dm me for|collab\?*$)/.test(t)) return out('spam', 3, false, '');
   if (/(my order|where is my|hasn'?t arrived|tracking|refund|return|exchange|wrong (size|item)|damaged|faulty)/.test(t)) return out('other', 0, false, 'So sorry about that. Can you send us your order number so we can look into it right away?');
-  if (/(how much|price|cost|\$)/.test(t)) return f.price ? out('price', 1, true, `${name} is ${money(f.price)}.${f.productUrl ? ' The link is in our bio.' : ' Message us to order.'}`) : out('price', 1, false, 'Thanks for asking! Let us check and get right back to you.');
-  if (/(size|sizing|fit|true to size|measurement|length|petite|tall)/.test(t)) return f.sizes ? out('details', 1, true, `${name} comes in ${list(f.sizes).join(', ')}. Happy to send measurements if that helps!`) : out('details', 1, false, 'Good question! Let us check the sizing and get back to you.');
+  if (/(how much|price|cost|\$)/.test(t)) return f.price ? out('price', 1, true, `${name} is ${money(f.price)}.${link || ' Message us to order.'}`) : out('price', 1, false, about ? `Thanks for asking about the price of ${name}! Let us check and get right back to you.` : `Thanks for asking about the price!${which} We will send you the details.`);
+  if (/(size|sizing|fit|true to size|measurement|length|petite|tall)/.test(t)) return f.sizes ? out('details', 1, true, `${name} comes in ${list(f.sizes).join(', ')}. Happy to send measurements if that helps!`) : out('details', 1, false, about ? `Good question about sizing for ${name}! Let us check and get back to you.` : `Good question about sizing!${which} We will check for you.`);
   if (/(in stock|restock|available|sold out|back in|still have)/.test(t)) return f.availability ? out('availability', 1, true, `${name} is currently ${f.availability.toLowerCase()}.${soldOut(f) ? ' We will let you know if it comes back.' : ''}`) : out('availability', 1, false, `Thanks for checking${about ? ` on ${name}` : ''}! Let us confirm stock and get right back to you.`);
-  if (/(link|where (can|do) i (buy|get|order)|how (can|do) i (buy|get|order)|shop|website|purchase)/.test(t)) return f.productUrl ? out('details', 1, true, `You can shop ${name} here: ${f.productUrl}`) : out('details', 1, false, 'Thanks for asking! Message us and we will help you order.');
-  if (/(fabric|material|made of|cotton|linen|wool|silk|lined)/.test(t)) return f.materials ? out('details', 1, true, `${name} is ${f.materials}.`) : out('details', 1, false, 'Good question! Let us check and get back to you.');
+  if (/(link|where (can|do) i (buy|get|order)|how (can|do) i (buy|get|order)|shop|website|purchase)/.test(t)) return f.productUrl ? out('details', 1, true, dm ? `You can shop ${name} here: ${f.productUrl}` : `${name} is linked in our bio. Want us to message you the link?`) : out('details', 1, false, about ? `Thanks for asking how to order ${name}! Message us and we will help you.` : `Thanks for asking how to order!${which} We will help you from there.`);
+  if (/(fabric|material|made of|cotton|linen|wool|silk|lined)/.test(t)) return f.materials ? out('details', 1, true, `${name} is ${f.materials}.`) : out('details', 1, false, about ? `Good question about the fabric of ${name}! Let us check and get back to you.` : `Good question about the fabric!${which} We will check for you.`);
   if (/(love|beautiful|gorgeous|stunning|obsessed|need this|amazing|wow|cute|so good)/.test(t)) return out('praise', 3, true, 'Thank you so much! 🤍');
   return out('other', 2, false, 'Thanks for reaching out! How can we help?');
 }

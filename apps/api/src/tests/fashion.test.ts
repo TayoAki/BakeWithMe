@@ -1,3 +1,4 @@
+import { SENSITIVE, dmVersion, guardReply, withLink } from '../modules/inbox.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { config } from '../config.js';
 import { closePools, many, one, ownerPool, withWorkspace } from '../db.js';
@@ -94,7 +95,8 @@ describe('the fashion product', () => {
     await inbound(w.accountId, 'comment', 'spam.bot', 'Click my link for free followers');
     await syncWorkspaceInbox(w.ws);
     expect(await item(w.ws, 'tall.tess')).toMatchObject({ intent: 'details', simple: true, draft_reply: 'Marlow Linen Dress comes in XS, S, M, L, XL. Happy to send measurements if that helps!' });
-    expect((await item(w.ws, 'linkplease')).draft_reply).toBe('You can shop Marlow Linen Dress here: https://shop.example/products/marlow-linen-dress');
+    // A link cannot be tapped in a public comment, so the comment points to the bio and offers to message it.
+    expect((await item(w.ws, 'linkplease')).draft_reply).toBe('Marlow Linen Dress is linked in our bio. Want us to message you the link?');
     expect(await item(w.ws, 'late.parcel')).toMatchObject({ intent: 'other', priority: 0, simple: false });
     expect((await item(w.ws, 'late.parcel')).draft_reply).toMatch(/order number/);
     expect((await item(w.ws, 'spam.bot')).status).toBe('dismissed');
@@ -104,7 +106,8 @@ describe('the fashion product', () => {
     expect(await person(w.ws, 'spam.bot')).toBeFalsy();
     await inbound(w.accountId, 'dm', 'ava.wears', 'How much is it?');
     await syncWorkspaceInbox(w.ws);
-    expect((await item(w.ws, 'ava.wears')).draft_reply).toBe('Marlow Linen Dress is $148. The link is in our bio.');
+    // In a message the product's link is included, since it can be tapped there.
+    expect((await item(w.ws, 'ava.wears')).draft_reply).toBe('Marlow Linen Dress is $148. Here it is: https://shop.example/products/marlow-linen-dress');
     expect((await person(w.ws, 'ava.wears')).stage).toBe('shopper');
     expect((await withWorkspace(w.ws, (db) => many(db, 'select 1 from contacts'))).length).toBe(4);
     // Stages belong to the product: a store has customers, not buyer leads.
@@ -149,4 +152,27 @@ describe('the fashion product', () => {
     }
     await expect(makeDesign(w.ws, w.userId, { template: 'seller_guide', inputs: {} })).rejects.toMatchObject({ status: 404 });
   }, 120_000);
+});
+
+describe('what a reply may say', () => {
+  const facts = { name: 'Marlow Linen Dress', price: 148, sizes: 'XS, S, M', productUrl: 'https://shop.example/products/marlow-linen-dress' };
+  it('stops a draft that promises, denies, or comments on the person', () => {
+    config.product = 'fashion';
+    expect(guardReply('The Marlow Linen Dress is $148.', 'comment', facts)).toBeNull();
+    expect(guardReply('The Marlow Linen Dress is $120.', 'comment', facts)).toMatch(/does not match/);
+    expect(guardReply('It ships free and arrives within 3 days.', 'dm', facts)).toMatch(/free shipping/);
+    expect(guardReply('Your order will be delivered by Friday.', 'dm', facts)).toMatch(/delivery or ready-by time/);
+    expect(guardReply('Use code WELCOME for 10% off.', 'dm', facts)).toBeTruthy();
+    expect(guardReply('We do not carry that size.', 'dm', facts)).toMatch(/not offered/);
+    expect(guardReply('It would be so slimming on you!', 'dm', facts)).toMatch(/body or looks/);
+    expect(guardReply('We will hold one for you.', 'dm', facts)).toMatch(/holding an item/);
+    expect(SENSITIVE.test('I had an allergic rash from this, I want a refund')).toBe(true);
+  });
+  it('links only the product page, only in a message, and gives a private reply its context', () => {
+    const url = facts.productUrl;
+    expect(withLink('The dress is $148. See https://evil.example/x', 'dm', url, [url], true)).toBe(`The dress is $148. Here is the link: ${url}`);
+    expect(withLink(`The dress is $148. ${url}`, 'comment', url, [url], true)).toBe('The dress is $148.');
+    expect(withLink('Thank you so much!', 'dm', url, [url], false)).toBe('Thank you so much!');
+    expect(dmVersion('How much', 'Marlow Linen Dress is $148. The link is in our bio.', 'Marlow Linen Dress', url)).toBe(`Hi! You commented "How much" on our post about Marlow Linen Dress. Marlow Linen Dress is $148. You can see it here: ${url}`);
+  });
 });

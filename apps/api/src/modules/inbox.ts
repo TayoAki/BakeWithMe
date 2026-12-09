@@ -3,6 +3,7 @@
 import { z } from 'zod';
 import { isFashion } from '../vertical/index.js';
 import { postCaption } from '../providers/outstand.js';
+import { validateFashionCaption } from '../vertical/fashion.js';
 import { FASHION_TRIAGE_SYSTEM, FASHION_WHY, fashionTriageByRules } from '../vertical/fashion.js';
 import { bookFromConversation, matchSlot, openSlots, slotLabel, type Slot } from './scheduling.js';
 import { audit, emit, many, one, ownerPool, withWorkspace, type Db } from '../db.js';
@@ -70,6 +71,60 @@ Never describe who a home or neighbourhood is suited to in terms of race, religi
 "why": one plain sentence telling the agent why this reply fits (what was asked, which facts were used, what was deliberately not promised).
 "postCaption" is the caption of the post a comment was left on, and "postIsAbout" names the listing that post was made for when that is known. When "postIsAbout" is given, the comment is about that listing. When the post is clearly about something that is not in the listing data, or you cannot tell which listing is meant, set "listingId" to null, quote no facts, and ask which listing they mean or say you will follow up.`;
 
+const URL_RE = /https?:\/\/[^\s)]+/g;
+/**
+ * A reply's links, made safe and useful: only a product's own page is ever linked; a public comment carries no link
+ * (it cannot be tapped there); a message about a product ends with that product's page.
+ */
+export function withLink(reply: string, kind: string, productUrl: string | undefined, known: string[], wantLink: boolean) {
+  const clean = (u: string) => u.replace(/[.,!?]+$/, '');
+  // A link that is not kept goes together with the words that led up to it ("See", "here:", "at").
+  let text = reply.replace(/((?:\b(?:see|visit|here|at|via|link|shop it here|check it out)\b[:\s]*)?)(https?:\/\/[^\s)]+)/gi, (_all, lead: string, u: string) => (kind === 'dm' && known.includes(clean(u)) ? `${lead}${u}` : ''))
+    .replace(/\s+([.,!?])/g, '$1').replace(/[ \t]{2,}/g, ' ').trim();
+  if (kind === 'dm' && productUrl && wantLink && !text.includes(productUrl)) text = `${text} Here is the link: ${productUrl}`.trim();
+  return text;
+}
+
+/**
+ * The same answer, written to arrive as a private message after a public comment: it says which comment it
+ * answers, because the person receives it with nothing around it, and it carries the product's link.
+ */
+export function dmVersion(comment: string, draft: string, title: string | null, productUrl: string | null) {
+  const said = comment.replace(/\s+/g, ' ').trim(), quoted = said.length > 80 ? `${said.slice(0, 77)}…` : said;
+  const body = draft.replace(/\s*(The link is in our bio\.|Link in (our )?bio( to shop)?\.?|Want us to message you the link\?)/gi, '').trim();
+  const link = productUrl && !body.includes(productUrl) ? ` You can see it here: ${productUrl}` : '';
+  return `Hi! You commented "${quoted}"${title ? ` on our post about ${title}` : ' on our post'}. ${body}${link}`.trim();
+}
+
+const UNBACKED: [RegExp, string][] = [
+  [/\b(free (shipping|delivery|returns?)|ships? free)\b/i, 'free shipping or returns'],
+  [/\b(\d+\s?%\s*off|discount code|promo code|coupon|use code)\b/i, 'a discount'],
+  [/\b(refund|money[- ]back|guarantee[ds]?|warranty)\b/i, 'a refund or guarantee'],
+  [/\b(arrives?|delivered|deliver(y|ies)|ships?|dispatch(ed)?|ready)\b[^.!?]{0,40}\b(today|tomorrow|tonight|within|in \d+|by (mon|tues|wednes|thurs|fri|satur|sun)day|\d+\s?(-|to)\s?\d+ (business )?days?|next week|this week|before the)\b/i, 'a delivery or ready-by time'],
+  [/\b(we('ll| will) (hold|reserve|set aside)|reserved for you|i('ll| will) (hold|reserve))\b/i, 'holding an item'],
+  [/\b(restock(ing|ed)?|back in stock)\b[^.!?]{0,30}\b(on|by|in|next|this|soon)\b/i, 'a restock date'],
+];
+const DENIALS = /\b(we|i) (do not|don't|cannot|can't|no longer) (carry|offer|have|make|sell|ship|stock|do)\b/i;
+const PERSONAL = /\b(slimming|flatter(s|ing)? (your|on you)|your (body|figure|shape|weight|size is)|look(s)? (thinner|slimmer|younger))\b/i;
+const OFF_LIMITS = /\b(diagnos\w*|medical advice|lawsuit|legal advice|politic\w*|election|religio\w*|damn|hell\b|shit|fuck\w*|stupid|idiot)\b/i;
+/** Messages a person should always answer themselves: complaints with stakes, health, law, threats. */
+export const SENSITIVE = /\b(lawyer|attorney|sue|suing|legal action|scam(med)?|fraud|chargeback|dispute|allerg\w*|rash|injur\w*|hospital|police|report you|trading standards|bbb|harass\w*|threat\w*|refund|discriminat\w*)\b/i;
+
+/**
+ * What stops a drafted reply from going out as written. Returns the reason, or null when it is fine.
+ * A reply may only state what the product's confirmed details state; it may not promise, deny, or comment on the person.
+ */
+export function guardReply(reply: string, kind: string, facts: Record<string, unknown> | null): string | null {
+  const known = JSON.stringify(facts ?? {}).toLowerCase();
+  if (kind === 'comment' && reply.length > 300) return 'it was too long for a comment';
+  if (isFashion() && facts) { const v = validateFashionCaption(reply, facts as any); if (!v.ok) return v.warnings[0].replace(/^The caption/, 'It').replace(/caption/g, 'reply'); }
+  for (const [re, what] of UNBACKED) { const m = reply.match(re); if (m && !known.includes(m[0].toLowerCase())) return `it promised ${what}, which is not in your confirmed details`; }
+  if (DENIALS.test(reply) && !/sold out|unavailable|discontinued/.test(known)) return 'it said something is not offered, which your confirmed details do not state';
+  if (PERSONAL.test(reply)) return 'it commented on the person\'s body or looks';
+  if (OFF_LIMITS.test(reply)) return 'it went beyond what a brand should say in a reply';
+  return null;
+}
+
 /** Whether a text names a product: its whole title, or two of the title's distinctive words. */
 export function namesProduct(text: string, title: string) {
   const t = text.toLowerCase(), name = title.toLowerCase().trim();
@@ -103,6 +158,12 @@ async function triage(ws: string, item: { kind: string; body: string; context: s
   const prices = [...d.reply.matchAll(/\$\s?([\d,]+(?:\.\d+)?)\s*([kKmM])?/g)].map((m) => Number(m[1].replace(/,/g, '')) * (m[2] ? (/[kK]/.test(m[2]) ? 1e3 : 1e6) : 1));
   const known = new Set(listings.map((l) => Number(l.facts.price)).filter(Boolean));
   if (prices.some((p) => !known.has(p))) return { ...rules, intent: d.intent, priority: d.priority, listingId, reason: `${WHY[d.intent]} A first draft mentioned a price that is not on the listing, so it was replaced.` };
+  // Guardrails: a draft that promises, denies or strays is not kept. The plain rule-based reply takes its place and a person decides.
+  const problem = d.intent === 'spam' ? null : guardReply(d.reply, item.kind, (listings.find((l) => l.id === listingId)?.facts as Record<string, unknown>) ?? null);
+  if (problem) return { ...rules, intent: d.intent, priority: d.priority, simple: false, listingId, reason: `A first draft was replaced because ${problem}.` };
+  // A message with real stakes is never answered automatically, whatever the draft says.
+  if (SENSITIVE.test(item.body)) { d.simple = false; d.priority = 0; (d as any).why = `${(d as any).why ?? ''} This one is sensitive, so it always waits for you.`.trim(); }
+  d.reply = withLink(d.reply, item.kind, listings.find((l) => l.id === listingId)?.facts?.productUrl as string | undefined, listings.map((l) => l.facts?.productUrl).filter(Boolean) as string[], ['price', 'details', 'availability'].includes(d.intent));
   return { intent: d.intent, priority: d.priority, simple: d.simple && d.intent !== 'showing', listingId, reply: d.intent === 'spam' ? '' : d.reply.trim() || rules.reply, reason: (d as any).why?.trim() || (isFashion() ? FASHION_WHY : WHY)[d.intent] };
 }
 
@@ -348,7 +409,7 @@ export async function listInbox(db: Db, filter: 'open' | 'done' | 'all') {
     where ${where} order by (i.status in ('replied','dismissed')), i.priority, i.received_at desc limit 100`);
   const signed = new Map<string, string>();
   for (const k of new Set(rows.map((x) => x.cover_key).filter(Boolean))) signed.set(k, await storage.signedUrl(k, 3600));
-  const items = rows.map(({ facts, cover_key, ...x }) => ({ ...x, listing: x.listingId ? { id: x.listingId, title: x.listingTitle, price: facts?.price ?? null, place: [facts?.city, facts?.state].filter(Boolean).join(', '), cover: cover_key ? signed.get(cover_key) : null } : null }));
+  const items = rows.map(({ facts, cover_key, ...x }) => ({ ...x, draftDm: x.kind === 'comment' && x.draftReply && !x.templateKind ? dmVersion(x.body, x.draftReply, x.listingTitle ?? null, (facts?.productUrl as string) ?? null) : null, listing: x.listingId ? { id: x.listingId, title: x.listingTitle, price: facts?.price ?? null, place: [facts?.city, facts?.state].filter(Boolean).join(', '), cover: cover_key ? signed.get(cover_key) : null } : null }));
   const conn = await one(db, `select handle, provider, can_inbox from connections where state = 'active' order by created_at limit 1`);
   const w = await one(db, 'select reply_mode, auto_send from workspaces limit 1');
   const counts = await one(db, `select count(*) filter (where status in ('new','drafted','failed'))::int as open, count(*) filter (where status in ('new','drafted','failed') and draft_reply is not null)::int as drafts,

@@ -7,7 +7,7 @@ import { Avatar, Chip, Empty, ErrorNote, Handle, Icon, PageHeader, PageState, Ta
 
 export interface InboxItem {
   id: string; kind: 'dm' | 'comment'; from: string; body: string; context: string | null; receivedAt: string; intent: string; priority: number; simple: boolean; reason: string | null;
-  status: 'new' | 'drafted' | 'sending' | 'replied' | 'dismissed' | 'failed'; draftReply: string | null; replyText: string | null; repliedAt: string | null; autoReplied: boolean;
+  status: 'new' | 'drafted' | 'sending' | 'replied' | 'dismissed' | 'failed'; draftReply: string | null; draftDm?: string | null; replyText: string | null; repliedAt: string | null; autoReplied: boolean;
   lastError: string | null; leadId: string | null; contactId: string | null; templateKind: string | null; replyVia?: 'public' | 'dm' | null; hasAuthor?: boolean;
   listing: { id: string; title: string; price: number | null; place: string; cover: string | null } | null;
 }
@@ -41,12 +41,15 @@ function Conversation({ item, canDm, onBack, onChanged }: { item: InboxItem; can
   useEffect(() => { setText(''); act.setError(null); /* a new conversation starts with an empty box */ }, [item.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const [via, setVia] = useState<'public' | 'dm'>('public');
   const dmOk = item.kind === 'comment' && !!canDm && !!item.hasAuthor;
+  // A private message arrives with nothing around it, so its wording names the comment and carries the link.
+  // Switching only swaps the text while it is still the untouched draft.
+  const swap = (to: 'public' | 'dm') => { setVia(to); setText((cur) => (to === 'dm' && item.draftDm && cur === item.draftReply ? item.draftDm : to === 'public' && item.draftReply && cur === item.draftDm ? item.draftReply : cur)); };
   const limit = item.kind === 'comment' && via === 'public' ? 300 : 1000;
   const open = ['new', 'drafted', 'failed'].includes(item.status);
   const intent = intentOf(item);
   const send = () => void act.run('send', async () => { await api(`/api/inbox/${item.id}/reply`, { body: { text, via: dmOk ? via : 'public' } }); announce(`Reply sent to ${item.from}.`); setText(''); await onChanged(); });
   const draft = () => void act.run('draft', async () => {
-    if (item.draftReply) { setText(item.draftReply); return; }
+    if (item.draftReply) { setText(via === 'dm' && dmOk && item.draftDm ? item.draftDm : item.draftReply); return; }
     const r = await api<{ draft_reply: string | null }>(`/api/inbox/${item.id}/draft`, { body: {} });
     setText(r.draft_reply ?? ''); await onChanged();
   });
@@ -76,8 +79,8 @@ function Conversation({ item, canDm, onBack, onChanged }: { item: InboxItem; can
           {dmOk && (
         <div className="via">
           <div className="segmented" role="group" aria-label="Where to reply">
-            <button type="button" aria-pressed={via === 'public'} onClick={() => setVia('public')}>Reply under the post</button>
-            <button type="button" aria-pressed={via === 'dm'} onClick={() => setVia('dm')}>Send as a DM</button>
+            <button type="button" aria-pressed={via === 'public'} onClick={() => swap('public')}>Reply under the post</button>
+            <button type="button" aria-pressed={via === 'dm'} onClick={() => swap('dm')}>Send as a DM</button>
           </div>
           {via === 'dm' && <p className="muted small">Instagram allows one private message per comment, within 7 days of it. If they answer, the conversation continues in your inbox.</p>}
         </div>
