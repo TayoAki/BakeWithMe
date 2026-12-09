@@ -1733,6 +1733,8 @@ table.rows tbody tr.is-bar th:first-child { border-left: 4px solid #b9661c; bord
 .st-list li > div { flex: 1 1 220px; min-width: 0; } .st-list p { margin: 2px 0 0; overflow-wrap: anywhere; }
 .st-connect { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 24px; padding-top: 16px; border-top: 1px solid var(--line); }
 .st-connect h3 { margin: 0; font-size: 17px; }
+.post-product { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; }
+.post-product label { font-weight: 600; font-size: 14px; } .post-product select { flex: 0 1 280px; min-width: 0; }
 .st-list li > .sa { flex: 1 1 100%; padding-top: 12px; border-top: 1px solid var(--line); }
 .sa-attest { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; } .sa-attest input { margin-top: 4px; flex: none; width: 18px; height: 18px; }
 .sa-sub { display: block; font-weight: 400; } .sa .switch-row p { margin: 0; }

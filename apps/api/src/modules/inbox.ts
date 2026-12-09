@@ -213,7 +213,8 @@ export async function draftReply(ws: string, itemId: string, force = false) {
   let pinned: string | null = null;
   if (item.kind === 'comment' && item.external_ref) {
     const own = await withWorkspace(ws, (db) => one(db, `select c.listing_id from deliveries d join post_versions p on p.id = d.post_version_id join campaigns c on c.id = p.campaign_id where d.provider_media_id = $1 limit 1`, [item.external_ref]));
-    pinned = own?.listing_id && ctx.listings.some((l) => l.id === own.listing_id) ? own.listing_id : null;
+    const tied = own?.listing_id ? own : await withWorkspace(ws, (db) => one(db, 'select listing_id from post_links where external_ref = $1', [item.external_ref]));
+    pinned = tied?.listing_id && ctx.listings.some((l) => l.id === tied.listing_id) ? tied.listing_id : null;
   }
   // A comment that came in as a live notification has no caption yet: read the post's once and keep it.
   if (item.kind === 'comment' && item.external_ref && !item.context && !pinned) {
@@ -265,12 +266,40 @@ export async function draftReply(ws: string, itemId: string, force = false) {
 /** Auto mode for replies: sends what was just drafted, within the level the owner chose and a daily ceiling. Null when it did not send. */
 async function autoSend(ws: string, itemId: string, text: string, simple: boolean) {
   const auto = await withWorkspace(ws, async (db) => {
-    const w = await one(db, 'select auto_reply, kill_switch from workspaces limit 1');
-    if (!w || w.auto_reply === 'off' || w.kill_switch || (w.auto_reply === 'simple' && !simple)) return false;
-    return (await one(db, `select count(*)::int as n from inbox_items where auto_replied and replied_at > now() - interval '24 hours'`)).n < AUTO_REPLY_DAILY_LIMIT;
+    const w = await one(db, 'select auto_reply, auto_reply_dm, kill_switch from workspaces limit 1');
+    if (!w || w.auto_reply === 'off' || w.kill_switch || (w.auto_reply === 'simple' && !simple)) return null;
+    const item = await one(db, `select i.kind, i.body, i.intent, i.external_ref, i.author_ref, i.listing_id, l.title, l.source_url, r.facts, c.provider
+      from inbox_items i join connections c on c.id = i.connection_id left join listings l on l.id = i.listing_id left join listing_revisions r on r.id = l.current_revision_id where i.id = $1`, [itemId]);
+    if (!item) return null;
+    // The cap is per post for comments (one busy post cannot use up another's), and per day for messages.
+    const sent = item.kind === 'comment' && item.external_ref
+      ? await one(db, `select count(*)::int as n from inbox_items where auto_replied and kind = 'comment' and external_ref = $1 and replied_at > now() - interval '24 hours'`, [item.external_ref])
+      : await one(db, `select count(*)::int as n from inbox_items where auto_replied and kind = 'dm' and replied_at > now() - interval '24 hours'`);
+    if (sent.n >= AUTO_REPLY_LIMIT) return null;
+    return { w, item };
   });
   if (!auto) return null;
+  const { w, item } = auto;
+  // A product question left as a comment can be answered where a link can be tapped: one private message, and a short note under the post.
+  const url = (item.facts?.productUrl as string) ?? (isFashion() && /^https:\/\//.test(item.source_url ?? '') ? item.source_url : null);
+  if (w.auto_reply_dm && item.kind === 'comment' && item.author_ref && item.listing_id && url && ['price', 'details', 'availability'].includes(item.intent) && inboxFor(item.provider)?.privateReply) {
+    try {
+      const done = await sendReply(ws, null, itemId, dmVersion(item.body, text, item.title, url), 'dm');
+      await acknowledge(ws, itemId).catch(() => {});
+      return done;
+    } catch { /* the private message was refused (for example, one was already sent): answer under the post as usual */
+      await withWorkspace(ws, (db) => db.query(`update inbox_items set status = 'drafted', last_error = null where id = $1 and status = 'failed'`, [itemId]));
+    }
+  }
   try { return await sendReply(ws, null, itemId, text, 'public'); } catch { return null; /* stays drafted for a person */ }
+}
+
+/** After a comment was answered by private message: a short public note, so the commenter and others know to look. */
+async function acknowledge(ws: string, itemId: string) {
+  const r = await withWorkspace(ws, (db) => one(db, 'select i.kind, i.external_id, i.external_ref, c.* from inbox_items i join connections c on c.id = i.connection_id where i.id = $1', [itemId]));
+  const adapter = r ? inboxFor(r.provider) : null;
+  if (!adapter || !r.external_ref) return;
+  await adapter.reply(toProviderConnection(r), { kind: 'comment', externalId: r.external_id, externalRef: r.external_ref }, 'Thanks for asking! We just sent you a message with the details.');
 }
 
 /** Sends a reply to Instagram. The row is claimed first, so two clicks or two workers cannot send twice. */
@@ -330,7 +359,8 @@ export async function dismissItem(db: Db, ws: string, itemId: string) {
 }
 
 /** The most replies auto mode will send for one workspace in a day, so a flood of comments cannot become a flood of replies. */
-export const AUTO_REPLY_DAILY_LIMIT = 80;
+/** Automatic replies in 24 hours: on any one post's comments, and separately across direct messages. */
+export const AUTO_REPLY_LIMIT = 500;
 
 /** Brings in new items for one workspace and drafts replies for them. */
 export async function syncWorkspaceInbox(ws: string): Promise<{ added: number; available: boolean; reason?: string }> {
@@ -352,6 +382,26 @@ export async function syncWorkspaceInbox(ws: string): Promise<{ added: number; a
   const fresh = await storeInbound(ws, conn, items);
   for (const id of fresh) { try { await draftReply(ws, id); } catch { /* stays new; the agent can still answer by hand */ } }
   return { added: fresh.length, available: true };
+}
+
+/**
+ * Ties an Instagram post to a product (or unties it), then redrafts the comments still waiting on that post,
+ * so they are answered about that product.
+ */
+export async function linkPost(ws: string, userId: string, postRef: string, listingId: string | null) {
+  const open = await withWorkspace(ws, async (db) => {
+    if (await one(db, 'select 1 from deliveries where provider_media_id = $1', [postRef])) throw new HttpError(409, 'This post was made here, so it already belongs to its product.');
+    if (listingId) {
+      if (!(await one(db, `select 1 from listings where id = $1 and status = 'verified'`, [listingId]))) throw new HttpError(422, 'Choose a confirmed product.');
+      await db.query(`insert into post_links(workspace_id, external_ref, listing_id, created_by) values ($1,$2,$3,$4) on conflict (workspace_id, external_ref) do update set listing_id = excluded.listing_id, created_by = excluded.created_by, created_at = now()`, [ws, postRef, listingId, userId]);
+    } else await db.query('delete from post_links where external_ref = $1', [postRef]);
+    await audit(db, ws, { type: 'user', id: userId }, 'post.linked', postRef, { listingId });
+    return many(db, `select id from inbox_items where kind = 'comment' and external_ref = $1 and status in ('new','drafted','failed') and template_id is null`, [postRef]);
+  });
+  // Redrafted for a person to read: tying a post never sends anything by itself.
+  for (const r of open) { try { await draftReply(ws, r.id, true); } catch { /* keeps its earlier draft */ } }
+  await withWorkspace(ws, (db) => emit(db, ws, 'inbox.updated', {}));
+  return { linked: Boolean(listingId), redrafted: open.length };
 }
 
 /** Stores inbound items once each and returns the ids of the new ones. */
@@ -401,7 +451,9 @@ export async function listInbox(db: Db, filter: 'open' | 'done' | 'all') {
   const where = filter === 'open' ? `i.status in ('new','drafted','failed','sending')` : filter === 'done' ? `i.status in ('replied','dismissed')` : 'true';
   const rows = await many(db, `select i.id, i.kind, i.from_handle as "from", i.body, i.context, i.received_at as "receivedAt", i.intent, i.priority, i.simple, i.status, i.reason,
       i.draft_reply as "draftReply", i.reply_text as "replyText", i.replied_at as "repliedAt", i.auto_replied as "autoReplied", i.last_error as "lastError",
-      i.listing_id as "listingId", l.title as "listingTitle", l.source_url as "sourceUrl", r.facts, t.kind as "templateKind", i.reply_via as "replyVia", (i.kind = 'comment' and i.author_ref is not null) as "hasAuthor",
+      i.listing_id as "listingId", l.title as "listingTitle", l.source_url as "sourceUrl", r.facts, t.kind as "templateKind", i.reply_via as "replyVia", (i.kind = 'comment' and i.author_ref is not null) as "hasAuthor", case when i.kind = 'comment' then i.external_ref end as "postRef",
+      (select pl.listing_id from post_links pl where pl.external_ref = i.external_ref) as "postListingId",
+      exists(select 1 from deliveries d where d.provider_media_id = i.external_ref) as "postMadeHere",
       (select a.object_key from assets a where a.listing_id = l.id and a.kind = 'photo' order by a.position limit 1) as cover_key,
       (select ld.id from leads ld where ld.inbox_item_id = i.id limit 1) as "leadId",
       (select c.id from contacts c where i.from_handle <> '' and lower(c.ig_handle) = lower(i.from_handle) limit 1) as "contactId"

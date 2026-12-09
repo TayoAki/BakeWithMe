@@ -1,4 +1,4 @@
-import { SENSITIVE, dmVersion, guardReply, withLink } from '../modules/inbox.js';
+import { AUTO_REPLY_LIMIT, SENSITIVE, dmVersion, guardReply, linkPost, listInbox, withLink } from '../modules/inbox.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { config } from '../config.js';
 import { closePools, many, one, ownerPool, withWorkspace } from '../db.js';
@@ -152,6 +152,44 @@ describe('the fashion product', () => {
     }
     await expect(makeDesign(w.ws, w.userId, { template: 'seller_guide', inputs: {} })).rejects.toMatchObject({ status: 404 });
   }, 120_000);
+});
+
+describe('posts and products', () => {
+  it('ties a post that was not made here to a product, and redrafts what is waiting on it', async () => {
+    config.product = 'fashion';
+    const w = await makeWorkspace();
+    const p = await product(w);
+    await ownerPool.query('insert into sandbox_inbox(id, account_id, kind, from_id, from_handle, body, context) values ($1,$2,$3,$4,$5,$6,$7)', ['comment_reel_1', w.accountId, 'comment', 'id_reel.fan', 'reel.fan', 'How much?', 'Sunday morning light']);
+    await syncWorkspaceInbox(w.ws);
+    const before = await item(w.ws, 'reel.fan');
+    expect(before.listing_id).toBeNull();
+    expect(before.draft_reply).not.toContain('$');
+    // Sandbox comments carry no post id; give this one the post it sits on.
+    await withWorkspace(w.ws, (db) => db.query(`update inbox_items set external_ref = 'reel_77' where id = $1`, [before.id]));
+    expect(await linkPost(w.ws, w.userId, 'reel_77', p)).toEqual({ linked: true, redrafted: 1 });
+    const after = await item(w.ws, 'reel.fan');
+    expect(after).toMatchObject({ listing_id: p, status: 'drafted', draft_reply: 'Marlow Linen Dress is $148. The link is in our bio.' });
+    const listed = (await withWorkspace(w.ws, (db) => listInbox(db, 'open'))).items.find((i) => i.from === 'reel.fan')!;
+    expect(listed).toMatchObject({ postRef: 'reel_77', postListingId: p, postMadeHere: false });
+    expect(listed.draftDm).toBe('Hi! You commented "How much?" on our post about Marlow Linen Dress. Marlow Linen Dress is $148. You can see it here: https://shop.example/products/marlow-linen-dress');
+    expect(await linkPost(w.ws, w.userId, 'reel_77', null)).toMatchObject({ linked: false });
+  });
+
+  it('answers a product question on a comment by private message with the link, when the owner switched that on', async () => {
+    config.product = 'fashion';
+    const w = await makeWorkspace();
+    await product(w);
+    await withWorkspace(w.ws, (db) => db.query(`update workspaces set auto_reply = 'simple', auto_reply_dm = true, auto_reply_by = $1`, [w.userId]));
+    await inbound(w.accountId, 'comment', 'price.asker', 'How much is it?', 'New in: Marlow Linen Dress');
+    await inbound(w.accountId, 'comment', 'kind.fan', 'Obsessed with this!!', 'New in: Marlow Linen Dress');
+    await syncWorkspaceInbox(w.ws);
+    const asked = await item(w.ws, 'price.asker');
+    expect(asked).toMatchObject({ status: 'replied', auto_replied: true, reply_via: 'dm' });
+    expect(asked.reply_text).toBe('Hi! You commented "How much is it?" on our post about Marlow Linen Dress. Marlow Linen Dress is $148. You can see it here: https://shop.example/products/marlow-linen-dress');
+    // A thank-you is not a product question: it is answered under the post as before.
+    expect(await item(w.ws, 'kind.fan')).toMatchObject({ status: 'replied', auto_replied: true, reply_via: 'public' });
+    expect(AUTO_REPLY_LIMIT).toBe(500);
+  });
 });
 
 describe('what a reply may say', () => {

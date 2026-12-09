@@ -60,6 +60,8 @@ export const TOOLS: Tool[] = [
   t('connection_disconnect', 'DELETE', '/api/connections/:id', 'Disconnect an Instagram account.', { confirm: 'Disconnect this Instagram account? Scheduled posts will not publish until one is connected again.' }),
   // inbox
   t('inbox_list', 'GET', '/api/inbox', 'Instagram messages and comments with intent, status and the drafted reply.', { query: 'filter=open|done|all', doing: 'Checking your inbox' }),
+  t('instagram_posts', 'GET', '/api/inbox/posts', 'The account\'s recent Instagram posts with their ref, caption, and the product each is tied to (madeHere posts already belong to a product).'),
+  t('instagram_post_link', 'PUT', '/api/inbox/posts/:id/product', 'Tie an Instagram post that was not made here to a confirmed product, so comments on it are answered about that product. :id is the post ref. listingId null unties it.', { body: '{listingId}', doing: 'Tying the post to the product' }),
   t('inbox_sync', 'POST', '/api/inbox/sync', 'Fetch new Instagram messages and comments now.'),
   t('inbox_draft', 'POST', '/api/inbox/:id/draft', 'Draft or redraft a reply for an inbox item. Optional tone.', { body: '{tone?:"shorter"|"warmer"}', doing: 'Drafting a reply' }),
   t('inbox_save_draft', 'PATCH', '/api/inbox/:id', 'Save your own wording as the draft reply.', { body: '{draftReply}' }),

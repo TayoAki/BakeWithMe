@@ -7,7 +7,7 @@ import { Avatar, Chip, Empty, ErrorNote, Handle, Icon, PageHeader, PageState, Ta
 
 export interface InboxItem {
   id: string; kind: 'dm' | 'comment'; from: string; body: string; context: string | null; receivedAt: string; intent: string; priority: number; simple: boolean; reason: string | null;
-  status: 'new' | 'drafted' | 'sending' | 'replied' | 'dismissed' | 'failed'; draftReply: string | null; draftDm?: string | null; replyText: string | null; repliedAt: string | null; autoReplied: boolean;
+  status: 'new' | 'drafted' | 'sending' | 'replied' | 'dismissed' | 'failed'; draftReply: string | null; draftDm?: string | null; postRef?: string | null; postListingId?: string | null; postMadeHere?: boolean; replyText: string | null; repliedAt: string | null; autoReplied: boolean;
   lastError: string | null; leadId: string | null; contactId: string | null; templateKind: string | null; replyVia?: 'public' | 'dm' | null; hasAuthor?: boolean;
   listing: { id: string; title: string; price: number | null; place: string; cover: string | null } | null;
 }
@@ -30,6 +30,30 @@ export function ListingMini({ listing }: { listing: NonNullable<InboxItem['listi
       <span className="listing-mini-main"><strong>{listing.title}</strong><span className="muted">{[money(listing.price), listing.place].filter(Boolean).join(' · ')}</span></span>
       <Icon name="right" size={18} />
     </Link>
+  );
+}
+
+/** A post that was not made here can be tied to a product, so comments on it are answered about that product. */
+function PostProduct({ item, onChanged }: { item: InboxItem; onChanged: () => Promise<void> }) {
+  const products = useQuery<{ id: string; title: string; status: string }[]>('/api/listings', ['listing.updated']);
+  const act = useAction();
+  const announce = useAnnounce();
+  const id = useId();
+  const confirmed = (products.data ?? []).filter((p) => p.status === 'verified');
+  const set = (listingId: string) => void act.run('link', async () => {
+    const r = await api<{ redrafted: number }>(`/api/inbox/posts/${encodeURIComponent(item.postRef!)}/product`, { method: 'PUT', body: { listingId: listingId || null } });
+    announce(listingId ? `Saved. ${r.redrafted} waiting ${r.redrafted === 1 ? 'reply was' : 'replies were'} redrafted about it.` : 'This post is no longer tied to a product.'); await onChanged();
+  });
+  return (
+    <div className="post-product">
+      <label htmlFor={id}>This post is about</label>
+      <select id={id} value={item.postListingId ?? ''} disabled={!!act.busy || !products.data} onChange={(e) => set(e.target.value)}>
+        <option value="">No product chosen</option>
+        {confirmed.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
+      </select>
+      <span className="muted small">{act.busy ? 'Saving…' : item.postListingId ? 'Comments on it are answered about this product.' : 'Choose one and comments on it are answered about that product.'}</span>
+      <ErrorNote error={act.error} />
+    </div>
   );
 }
 
@@ -66,6 +90,7 @@ function Conversation({ item, canDm, onBack, onChanged }: { item: InboxItem; can
       </header>
       {item.listing && <ListingMini listing={item.listing} />}
       {item.context && <p className="muted small quote-line">On your post: {item.context}</p>}
+      {item.kind === 'comment' && item.postRef && !item.postMadeHere && <PostProduct item={item} onChanged={onChanged} />}
       <div className="thread">
         <p className="bubble">{item.body}</p>
         <p className="muted small">{clock(item.receivedAt)} · {relTime(item.receivedAt)}</p>

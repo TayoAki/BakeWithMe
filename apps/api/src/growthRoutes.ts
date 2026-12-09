@@ -7,7 +7,8 @@ import { audit, many, one, withWorkspace, type Db } from './db.js';
 import { HttpError } from './lib/http.js';
 import { storage } from './lib/storage.js';
 import { commentsSince, importAccountPosts } from './providers/outstand.js';
-import { ingestInbound, contactFromItem, dismissItem, draftReply, leadFromItem, listInbox, rewriteReply, saveDraft, sendReply, syncWorkspaceInbox } from './modules/inbox.js';
+import { adapterFor, toProviderConnection } from './providers/index.js';
+import { ingestInbound, linkPost, contactFromItem, dismissItem, draftReply, leadFromItem, listInbox, rewriteReply, saveDraft, sendReply, syncWorkspaceInbox } from './modules/inbox.js';
 import { getAutomations, testTemplate, updateAutomations, updateTemplate } from './modules/automations.js';
 import { LEAD_STATUSES, createLead, deleteLead, draftFollowUp, listLeads, updateLead } from './modules/leads.js';
 import { PAGE_KINDS, createPage, deletePage, getPage, listPages, PLAN_LIMITS, loadPreviewPage, loadPublicPage, publicPhotoKey, publicQuizMatches, quizUsage, renderPublicPage, submitPublicLead, updatePage } from './modules/pages.js';
@@ -54,6 +55,22 @@ export function registerGrowthRoutes(app: FastifyInstance, { W, tx, id }: Helper
     const added = await ingestInbound(req.ws, conn.id, found.items);
     await tx(req, (db) => audit(db, req.ws, { type: 'user', id: req.userId }, 'inbox.history_imported', conn.id, { days: b.days, imported: imported?.imported ?? 0, comments: added }));
     return { imported, posts: found.posts, postsRead: found.read, statuses: found.statuses, captions: found.captions, shape: found.shape, comments: found.items.length, added };
+  });
+  // Tie an Instagram post that was not made here to a product, or untie it.
+  app.put('/api/inbox/posts/:ref/product', W, (req) => {
+    const ref = z.string().min(1).max(120).parse((req.params as any).ref);
+    return linkPost(req.ws, req.userId, ref, z.object({ listingId: z.string().uuid().nullable() }).parse(req.body).listingId);
+  });
+  // The account's recent posts, each with the product it is tied to, for choosing what a post is about.
+  app.get('/api/inbox/posts', W, async (req) => {
+    const conn = await tx(req, (db) => one(db, `select * from connections where state = 'active' order by created_at limit 1`));
+    if (!conn) throw new HttpError(422, 'Connect Instagram first.');
+    const media = await adapterFor(conn.provider).recentMedia(toProviderConnection(conn), 30);
+    return tx(req, async (db) => {
+      const tied = new Map((await many(db, 'select pl.external_ref, pl.listing_id, l.title from post_links pl join listings l on l.id = pl.listing_id')).map((r) => [r.external_ref, r]));
+      const own = new Map((await many(db, `select d.provider_media_id, c.listing_id, l.title from deliveries d join post_versions p on p.id = d.post_version_id join campaigns c on c.id = p.campaign_id join listings l on l.id = c.listing_id where d.provider_media_id is not null`)).map((r) => [r.provider_media_id, r]));
+      return media.map((m) => { const o = own.get(m.id), t = tied.get(m.id); return { ref: m.id, caption: (m.caption ?? '').slice(0, 200), permalink: m.permalink, image: m.imageUrl ?? null, at: m.timestamp, madeHere: Boolean(o), listingId: o?.listing_id ?? t?.listing_id ?? null, product: o?.title ?? t?.title ?? null }; });
+    });
   });
   app.post('/api/inbox/simulate', W, async (req) => {
     const conn = await tx(req, (db) => one(db, `select account_id, provider from connections where state = 'active' order by created_at limit 1`));

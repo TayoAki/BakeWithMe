@@ -167,8 +167,8 @@ function WorkflowCard({ s, reload }: { s: WorkspaceSettings; reload: () => Promi
 function AutoModeCard({ s, reload }: { s: WorkspaceSettings; reload: () => Promise<void> }) {
   const announce = useAnnounce();
   const act = useAction();
-  const posts = !!s.policy?.auto, replies = s.workspace.auto_reply ?? 'off', owner = s.member.role === 'owner';
-  const save = (body: { posts?: boolean; replies?: string }, said: string, ask?: string) => { if (!ask || window.confirm(ask)) void act.run('auto', async () => { await api('/api/workspace/auto-mode', { method: 'PUT', body }); announce(said); await reload(); }); };
+  const posts = !!s.policy?.auto, replies = s.workspace.auto_reply ?? 'off', owner = s.member.role === 'owner', byDm = !!(s.workspace as { auto_reply_dm?: boolean }).auto_reply_dm;
+  const save = (body: { posts?: boolean; replies?: string; replyByDm?: boolean }, said: string, ask?: string) => { if (!ask || window.confirm(ask)) void act.run('auto', async () => { await api('/api/workspace/auto-mode', { method: 'PUT', body }); announce(said); await reload(); }); };
   const LEVELS = [['off', 'Off', 'Every reply waits for you in Reply drafts.'], ['simple', 'Routine answers', 'Thank-yous and answers taken straight from a listing\'s facts are sent. Showing requests and anything else still wait for you.'],
     ['all', 'Everything Shebly drafts', 'Every drafted reply is sent, including answers to showing requests. You read them afterwards.']] as const;
   return (
@@ -189,8 +189,16 @@ function AutoModeCard({ s, reload }: { s: WorkspaceSettings; reload: () => Promi
           <label key={id} className={`auto-level${replies === id ? ' is-on' : ''}`}><input type="radio" name="auto-replies" checked={replies === id}
             onChange={() => save({ replies: id }, id === 'off' ? 'Replies wait for your review again.' : 'Reply setting saved.', id === 'all' ? 'Send every drafted reply without your review? Shebly will answer buyers and commenters in your name, and you will only see the replies afterwards.' : undefined)} />
             <span><strong>{label}</strong><span className="muted small">{text}</span></span></label>))}
-        <p className="hint">At most 80 replies are sent automatically in a day. Auto-send templates in Automations work separately from this.</p>
+        <p className="hint">At most 500 automatic replies go out in a day on any one post, and 500 a day across direct messages. Auto-send templates in Automations work separately from this.</p>
       </fieldset>
+      <div className="switch-row">
+        <div>
+          <p className="switch-label" id="auto-dm">Answer product questions on comments by private message</p>
+          <p className="muted" id="auto-dm-hint">When someone asks about a product in a comment (price, sizes, availability), the answer and the product's link are sent to them as a private message, with a short note under the post. Instagram allows one such message per comment. Needs automatic replies switched on above.</p>
+        </div>
+        <button type="button" role="switch" aria-checked={byDm} aria-labelledby="auto-dm" aria-describedby="auto-dm-hint" className="switch" disabled={!!act.busy || !owner || replies === 'off'}
+          onClick={() => save({ replyByDm: !byDm }, byDm ? 'Product questions on comments are answered under the post again.' : 'Product questions on comments will be answered by private message with the link.')}><span className="switch-knob" /><span className="switch-text">{byDm ? 'On' : 'Off'}</span></button>
+      </div>
       {(posts || replies === 'all') && <p className="note note-amber"><span>You remain responsible for what is posted and sent in your name, including {isStore() ? 'advertising and consumer rules (prices, claims, stock)' : 'fair housing and advertising rules'}. Check the first few results.</span></p>}
       <ErrorNote error={act.error} />
     </section>
