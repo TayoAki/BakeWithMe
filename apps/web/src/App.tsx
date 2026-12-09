@@ -1,6 +1,7 @@
 import { InboxPage } from './pages/Inbox';
 import { InsightsPage } from './pages/Insights';
 import { CreatePage } from './pages/Create';
+import { EngagePage } from './pages/Engage';
 import { QuizBuilderPage } from './pages/QuizBuilder';
 import { GuideBuilderPage } from './pages/GuideBuilder';
 import { DraftsPage } from './pages/Drafts';
@@ -142,6 +143,7 @@ export function App() {
             <Route path="inbox" element={<InboxPage />} />
             <Route path="insights" element={<InsightsPage />} />
             <Route path="create" element={<CreatePage />} />
+            <Route path="engage" element={<EngagePage />} />
             <Route path="drafts" element={<DraftsPage />} />
             <Route path="content" element={<ContentPage />} />
             <Route path="automations" element={<AutomationsPage />} />

@@ -29,6 +29,9 @@ export const config = {
   instagramAppSecret: env('INSTAGRAM_APP_SECRET'),
   openrouterKey: env('OPENROUTER_API_KEY'),
   firecrawlKey: env('FIRECRAWL_API_KEY'),
+  // Public Instagram posts by topic and by account, for the Engage list. Empty means that list is not available.
+  scrapeCreatorsKey: env('SCRAPECREATORS_API_KEY'),
+  scrapeCreatorsBase: env('SCRAPECREATORS_BASE', 'https://api.scrapecreators.com'),
   /** Path to a Chromium binary. With it, posts are rendered by Forme itself; without it, by the plain renderer. */
   chromiumPath: env('CHROMIUM_PATH'),
   /** Where this server can reach itself, for the renderer. */

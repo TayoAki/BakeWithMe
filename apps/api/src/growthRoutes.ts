@@ -10,6 +10,7 @@ import { commentsSince, importAccountPosts } from './providers/outstand.js';
 import { adapterFor, toProviderConnection } from './providers/index.js';
 import { analyzeVoice, captionSamples, getProfile, saveProfile } from './modules/brandProfile.js';
 import { getCapture, saveCapture } from './modules/capture.js';
+import { act as engageAct, engageList, refresh as refreshEngage, savePlan as saveEngagePlan, suggestTopics } from './modules/engage.js';
 import { CLOSES, FORMATS, HOOKS, SPEAKERS, VIDEO_FORMATS, carouselConcepts, carouselLint, carouselScript, carouselToReview, videoCheck, videoPlan } from './modules/create.js';
 import { communityInsights } from './modules/insights.js';
 import { ingestInbound, hideComment, linkPost, contactFromItem, dismissItem, draftReply, leadFromItem, listInbox, rewriteReply, saveDraft, sendReply, syncWorkspaceInbox } from './modules/inbox.js';
@@ -78,6 +79,12 @@ export function registerGrowthRoutes(app: FastifyInstance, { W, tx, id }: Helper
       return media.map((m) => { const o = own.get(m.id), t = tied.get(m.id); return { ref: m.id, caption: (m.caption ?? '').slice(0, 200), permalink: m.permalink, image: m.imageUrl ?? null, at: m.timestamp, madeHere: Boolean(o), listingId: o?.listing_id ?? t?.listing_id ?? null, product: o?.title ?? t?.title ?? null }; });
     });
   });
+  // Engage: other people's posts worth a comment from the brand. A person posts every comment themselves.
+  app.get('/api/engage', W, (req) => tx(req, (db) => engageList(db, req.ws)));
+  app.put('/api/engage/plan', W, (req) => tx(req, (db) => saveEngagePlan(db, req.ws, req.userId, req.body)));
+  app.post('/api/engage/suggest', W, (req) => suggestTopics(req.ws));
+  app.post('/api/engage/refresh', W, (req) => refreshEngage(req.ws, req.userId));
+  app.post('/api/engage/:id', W, (req) => tx(req, (db) => engageAct(db, req.ws, req.userId, id(req), req.body)));
   // The create studio: carousels from a concept, and short-video scripts.
   app.get('/api/create/options', W, () => ({ formats: FORMATS, hooks: HOOKS, closes: CLOSES, videoFormats: VIDEO_FORMATS, speakers: SPEAKERS }));
   app.post('/api/create/carousel/concepts', W, (req) => carouselConcepts(req.ws, req.body));

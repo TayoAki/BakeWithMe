@@ -14,7 +14,7 @@ const NAV: { to: string; label: string; mobileLabel?: string; icon: string; mobi
   { to: '/chat', label: 'Home', mobileLabel: 'Chat', icon: 'home', mobileIcon: 'chat', match: (p: string) => p === '/chat' || p === '/' },
   { to: '/today', label: 'Daily plan', mobileLabel: 'Plan', icon: 'plan', match: isToday },
   { to: '/listings', label: 'Listings', icon: 'listings', match: (p: string) => p.startsWith('/listings') },
-  { to: '/inbox', label: 'Inbox', icon: 'inbox', match: (p: string) => p.startsWith('/inbox') },
+  { to: '/inbox', label: 'Inbox', icon: 'inbox', match: (p: string) => p.startsWith('/inbox') || p.startsWith('/engage') || p.startsWith('/insights') },
   { to: '/drafts', label: 'Reply drafts', mobileLabel: 'Drafts', icon: 'drafts', match: (p: string) => p.startsWith('/drafts') },
   { to: '/leads', label: 'Lead capture', mobileLabel: 'Leads', icon: 'capture', match: (p: string) => p.startsWith('/leads') },
   { to: '/content', label: 'Content', icon: 'content', match: (p: string) => p.startsWith('/content') || p.startsWith('/profile') || p.startsWith('/runs') || p.startsWith('/create') },

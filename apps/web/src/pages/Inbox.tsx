@@ -176,7 +176,7 @@ export function InboxPage() {
   return (
     <div className="page page-xl">
       <BrandNudge />
-      <PageHeader title="Instagram inbox" actions={<><Link className="btn" to="/insights"><Icon name="reports" size={18} />Insights</Link><button type="button" className="btn" disabled={!!act.busy} onClick={() => sync('/api/inbox/sync')}><Icon name="refresh" size={18} />{act.busy === '/api/inbox/sync' ? 'Checking…' : 'Check for new'}</button></>}>
+      <PageHeader title="Instagram inbox" actions={<><Link className="btn" to="/engage"><Icon name="comment" size={18} />Engage</Link><Link className="btn" to="/insights"><Icon name="reports" size={18} />Insights</Link><button type="button" className="btn" disabled={!!act.busy} onClick={() => sync('/api/inbox/sync')}><Icon name="refresh" size={18} />{act.busy === '/api/inbox/sync' ? 'Checking…' : 'Check for new'}</button></>}>
         <Handle handle={q.data?.connection?.handle} />
       </PageHeader>
       <ErrorNote error={act.error} />

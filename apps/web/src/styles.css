@@ -1359,6 +1359,14 @@ table.rows tbody tr.is-bar th:first-child { border-left: 4px solid #b9661c; bord
 .seq-steps li { display: flex; align-items: center; gap: 14px; padding: 12px 0; border-top: 1px solid var(--line); }
 .seq-steps li > span:last-child { display: grid; }
 .seq-n { flex: none; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: #fbe3c1; color: var(--warm-text); font-weight: 700; }
+.eg-list, .eg-done, .eg-chips { list-style: none; margin: 0; padding: 0; } .eg-list { display: grid; gap: 12px; }
+.eg-card { padding: 14px 16px; border: 1px solid var(--line); border-radius: 16px; display: grid; gap: 8px; } .eg-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.eg-caption { margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--surface-2); overflow-wrap: anywhere; } .eg-why { margin: 0; }
+.eg-chips { display: flex; flex-wrap: wrap; gap: 6px; } .eg-chips li { display: inline-flex; align-items: center; gap: 4px; padding: 4px 6px 4px 12px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--line); font-size: 14.5px; }
+.eg-chips button { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; border: 0; background: transparent; color: var(--muted); cursor: pointer; } .eg-chips button:hover { background: var(--line); color: var(--text); }
+.eg-seen { margin-right: 10px; } .eg-of { font-size: 16px; font-weight: 500; color: var(--muted); }
+.eg-done { display: grid; gap: 8px; } .eg-done li { display: grid; grid-template-columns: minmax(90px, 160px) minmax(0, 1fr) auto; gap: 12px; align-items: baseline; font-size: 14.5px; } .eg-done li span { overflow-wrap: anywhere; }
+@media (max-width: 640px) { .eg-done li { grid-template-columns: minmax(0, 1fr); gap: 2px; } }
 .cr-row { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; } .cr-pick { flex: 0 1 280px; } .cr-grow { flex: 1 1 280px; }
 .cr-ideas { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; } .cr-ideas > li { padding: 14px 16px; border: 1px solid var(--line); border-radius: 16px; display: grid; gap: 8px; } .cr-ideas > li.is-on { border-color: var(--amber-line); background: var(--amber-soft); }
 .cr-tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; } .cr-hook { font-size: 20px; font-weight: 700; letter-spacing: -0.01em; margin: 0; } .cr-ideas p { margin: 0; } .cr-alt { font-size: 13.5px; padding: 6px 10px; }
