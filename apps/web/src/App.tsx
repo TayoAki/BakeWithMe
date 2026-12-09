@@ -16,6 +16,7 @@ import { Shell } from './Shell';
 import { Login, ResetPassword, Signup } from './pages/Auth';
 import { AdminApp } from './admin/AdminApp';
 import { Landing } from './Landing';
+import { StoreLanding } from './StoreLanding';
 import { Welcome } from './pages/Welcome';
 import { ListingsPage } from './pages/Listings';
 import { ListingDetailPage } from './pages/ListingDetail';
@@ -88,7 +89,7 @@ export function App() {
           <Route path="/login" element={<Login onDone={reload} />} />
           <Route path="/signup" element={<Signup onDone={reload} />} />
           <Route path="/reset" element={<ResetPassword />} />
-          <Route path="/" element={pendingInvite() || isStore() ? <Navigate to="/login" replace /> : <Landing />} />
+          <Route path="/" element={pendingInvite() ? <Navigate to="/login" replace /> : isStore() ? <StoreLanding /> : <Landing />} />
           <Route path="*" element={<Navigate to="/login" replace />} />
         </Routes>
       </Announcer>
