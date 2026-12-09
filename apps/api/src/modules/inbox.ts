@@ -69,7 +69,7 @@ Never describe who a home or neighbourhood is suited to in terms of race, religi
 "simple": true only when the reply is a thank-you or states facts taken directly from the listing data and commits the agent to nothing.
 "listingId": the id of the listing the message is about, or null. For spam, "reply" is an empty string.
 "why": one plain sentence telling the agent why this reply fits (what was asked, which facts were used, what was deliberately not promised).
-"postCaption" is the caption of the post a comment was left on, and "postIsAbout" names the listing that post was made for when that is known. When "postIsAbout" is given, the comment is about that listing. When the post is clearly about something that is not in the listing data, or you cannot tell which listing is meant, set "listingId" to null, quote no facts, and ask which listing they mean or say you will follow up.`;
+"postCaption" is the caption of the post a comment was left on, and "postIsAbout" names the listing that post was made for when that is known. When "postIsAbout" is given, the comment is about that listing. When the post is clearly about something that is not in the listing data, or you cannot tell which listing is meant, set "listingId" to null, quote no facts, and ask which listing they mean or say you will follow up.\n"pastReplies" are replies this owner wrote by hand. Match their tone, length, greeting and emoji habits. They are examples of voice only: never reuse a fact, price or promise from them.\nWrite the reply in the language the person wrote in. Product names stay as they are.`;
 
 const URL_RE = /https?:\/\/[^\s)]+/g;
 /**
@@ -134,11 +134,11 @@ export function namesProduct(text: string, title: string) {
   return words.filter((w) => new RegExp(`\\b${w}`).test(t)).length >= Math.min(2, words.length) && words.length > 0;
 }
 
-async function triage(ws: string, item: { kind: string; body: string; context: string | null; from_handle: string; assume?: boolean; pinned?: string | null }, listings: ListingLite[], agent: string): Promise<Triage> {
+async function triage(ws: string, item: { kind: string; body: string; context: string | null; from_handle: string; assume?: boolean; pinned?: string | null }, listings: ListingLite[], agent: string, voice: string[] = []): Promise<Triage> {
   const rules = triageByRules(item, listings, agent);
   const r = await completeJson({
     tier: 'fast', system: isFashion() ? FASHION_TRIAGE_SYSTEM : SYSTEM, task: 'Reply with {"intent":"...","priority":2,"simple":false,"listingId":null,"reply":"...","why":"..."}.',
-    data: { channel: item.kind === 'dm' ? 'direct message' : 'public comment', from: item.from_handle, message: item.body, postCaption: item.context, postIsAbout: item.pinned ? listings.find((l) => l.id === item.pinned)?.title ?? null : null, agentName: agent, listings: listings.slice(0, 12) },
+    data: { channel: item.kind === 'dm' ? 'direct message' : 'public comment', from: item.from_handle, message: item.body, postCaption: item.context, postIsAbout: item.pinned ? listings.find((l) => l.id === item.pinned)?.title ?? null : null, agentName: agent, pastReplies: voice, listings: listings.slice(0, 12) },
     schema: triageSchema, maxTokens: 500,
   });
   if (!r) return { ...rules, reason: WHY[rules.intent] };
@@ -170,7 +170,9 @@ async function triage(ws: string, item: { kind: string; body: string; context: s
 async function context(db: Db) {
   const w = await one(db, 'select brand, reply_mode, draft_others from workspaces limit 1');
   const listings = await many(db, `select l.id, l.title, l.source_url, r.facts from listings l join listing_revisions r on r.id = l.current_revision_id where l.status = 'verified' order by l.updated_at desc limit 12`);
-  return { agent: (w?.brand?.displayName as string) ?? '', mode: (w?.reply_mode as string) ?? 'draft', draftOthers: w?.draft_others !== false, listings: listings.map((l) => ({ id: l.id, title: l.title, facts: { ...l.facts, ...(isFashion() && !l.facts.productUrl && /^https:\/\//.test(l.source_url ?? '') ? { productUrl: l.source_url } : {}), description: String(l.facts.description ?? '').slice(0, 400) } })) as ListingLite[] };
+  // How the owner writes: the last replies a person sent by hand, as examples of tone. Never facts to repeat.
+  const voice = (await many(db, `select reply_text from inbox_items where status = 'replied' and not auto_replied and reply_text is not null and length(reply_text) between 12 and 400 order by replied_at desc limit 6`)).map((r) => String(r.reply_text));
+  return { voice, agent: (w?.brand?.displayName as string) ?? '', mode: (w?.reply_mode as string) ?? 'draft', draftOthers: w?.draft_others !== false, listings: listings.map((l) => ({ id: l.id, title: l.title, facts: { ...l.facts, ...(isFashion() && !l.facts.productUrl && /^https:\/\//.test(l.source_url ?? '') ? { productUrl: l.source_url } : {}), description: String(l.facts.description ?? '').slice(0, 400) } })) as ListingLite[] };
 }
 
 /** Sorts one item and stores the suggested reply. A showing or price question also becomes a lead. */
@@ -226,7 +228,7 @@ export async function draftReply(ws: string, itemId: string, force = false) {
   }
   const seen = { ...item, pinned, assume: item.kind !== 'comment' };
   if (pinned) seen.context = [ctx.listings.find((l) => l.id === pinned)?.title, item.context].filter(Boolean).join(' · ');
-  const t = ctx.draftOthers || force ? await triage(ws, seen, ctx.listings, ctx.agent) : { ...triageByRules(seen, ctx.listings, ctx.agent), reply: '', reason: undefined };
+  const t = ctx.draftOthers || force ? await triage(ws, seen, ctx.listings, ctx.agent, ctx.voice) : { ...triageByRules(seen, ctx.listings, ctx.agent), reply: '', reason: undefined };
   // A showing request for a listing with availability set is answered with real open times, not a vague promise.
   let offered: Slot[] | null = null;
   if (t.intent === 'showing' && t.listingId && (ctx.draftOthers || force)) {
