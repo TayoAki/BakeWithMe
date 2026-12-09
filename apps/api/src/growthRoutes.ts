@@ -10,6 +10,7 @@ import { commentsSince, importAccountPosts } from './providers/outstand.js';
 import { adapterFor, toProviderConnection } from './providers/index.js';
 import { analyzeVoice, captionSamples, getProfile, saveProfile } from './modules/brandProfile.js';
 import { getCapture, saveCapture } from './modules/capture.js';
+import { CLOSES, FORMATS, HOOKS, SPEAKERS, VIDEO_FORMATS, carouselConcepts, carouselLint, carouselScript, carouselToReview, videoCheck, videoPlan } from './modules/create.js';
 import { communityInsights } from './modules/insights.js';
 import { ingestInbound, hideComment, linkPost, contactFromItem, dismissItem, draftReply, leadFromItem, listInbox, rewriteReply, saveDraft, sendReply, syncWorkspaceInbox } from './modules/inbox.js';
 import { getAutomations, testTemplate, updateAutomations, updateTemplate } from './modules/automations.js';
@@ -77,6 +78,14 @@ export function registerGrowthRoutes(app: FastifyInstance, { W, tx, id }: Helper
       return media.map((m) => { const o = own.get(m.id), t = tied.get(m.id); return { ref: m.id, caption: (m.caption ?? '').slice(0, 200), permalink: m.permalink, image: m.imageUrl ?? null, at: m.timestamp, madeHere: Boolean(o), listingId: o?.listing_id ?? t?.listing_id ?? null, product: o?.title ?? t?.title ?? null }; });
     });
   });
+  // The create studio: carousels from a concept, and short-video scripts.
+  app.get('/api/create/options', W, () => ({ formats: FORMATS, hooks: HOOKS, closes: CLOSES, videoFormats: VIDEO_FORMATS, speakers: SPEAKERS }));
+  app.post('/api/create/carousel/concepts', W, (req) => carouselConcepts(req.ws, req.body));
+  app.post('/api/create/carousel/script', W, (req) => carouselScript(req.ws, req.body));
+  app.post('/api/create/carousel/lint', W, (req) => carouselLint(req.ws, req.body));
+  app.post('/api/create/carousel/review', W, (req) => carouselToReview(req.ws, req.userId, req.body));
+  app.post('/api/create/video/plan', W, (req) => videoPlan(req.ws, req.body));
+  app.post('/api/create/video/check', W, (req) => videoCheck(req.ws, req.body));
   // Capturing details from Instagram: asking for an email, the coupon message, and which link a message carries.
   app.get('/api/capture', W, (req) => tx(req, (db) => getCapture(db, req.ws)));
   app.put('/api/capture', W, (req) => {

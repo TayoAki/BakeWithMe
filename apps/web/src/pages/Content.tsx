@@ -250,7 +250,7 @@ export function ContentPage() {
   const handle = useQuery<SeriesList>('/api/recurring').data?.handle;
   return (
     <div className="page page-xl">
-      <PageHeader title={tab === 'recurring' ? 'Recurring content' : tab === 'performance' ? 'Performance' : tab === 'calendar' ? 'Calendar' : tab === 'media' ? 'My media' : tab === 'templates' ? 'Templates' : 'Content'} actions={tab === 'recurring' ? <button type="button" className="btn btn-primary btn-large" onClick={() => setAdding(true)}><Icon name="plus" size={18} />New series</button> : <Link className="btn" to="/runs">All runs</Link>}>
+      <PageHeader title={tab === 'recurring' ? 'Recurring content' : tab === 'performance' ? 'Performance' : tab === 'calendar' ? 'Calendar' : tab === 'media' ? 'My media' : tab === 'templates' ? 'Templates' : 'Content'} actions={tab === 'recurring' ? <button type="button" className="btn btn-primary btn-large" onClick={() => setAdding(true)}><Icon name="plus" size={18} />New series</button> : <><Link className="btn btn-primary" to="/create"><Icon name="sparkle" size={18} />Create</Link><Link className="btn" to="/runs">All runs</Link></>}>
         <p className="muted lead-line">{tab === 'recurring' ? 'Plan the series your audience sees regularly.' : tab === 'performance' ? 'How your published posts, stories and Reels are doing on Instagram.' : tab === 'calendar' ? 'What has gone out and what is planned, by day.' : tab === 'media' ? 'Your own photos and videos, designed and scheduled like any other post.' : 'Every post Shebly has drafted, scheduled or published.'}</p>
         <Handle handle={handle} />
       </PageHeader>

@@ -4,7 +4,7 @@
 // the model.
 import { DateTime } from 'luxon';
 import { z } from 'zod';
-import { audit, emit, many, one, withWorkspace } from '../db.js';
+import { audit, emit, many, one, withWorkspace, type Db } from '../db.js';
 import { aiEnabled, completeJson } from '../lib/ai.js';
 import { HttpError } from '../lib/http.js';
 import type { Brand } from '../lib/render.js';
@@ -327,25 +327,31 @@ export async function buildSocial(ws: string, listingId: string, templateId: str
   return { t, f, ctx, content, usage, warnings: check.warnings, title, design: drawSocial(t, content, f, ctx.preset, ctx.brand, ctx.photos, ws, title) };
 }
 
-/** Makes one post or story from a template for a confirmed listing and puts it in that listing's review. */
-export async function createFromTemplate(ws: string, userId: string, listingId: string, templateId: string, rawInputs: unknown, formatId = 'post') {
-  if (formatId !== 'post' && formatId !== 'story') throw new HttpError(422, 'Only an Instagram post or story goes to review.');
-  const { t, ctx, content, usage, warnings, design } = await buildSocial(ws, listingId, templateId, rawInputs, formatId);
-  const made = await withWorkspace(ws, async (db) => {
+/** Joins the listing's open review, or starts one of its own, and finds the next free place for an extra post. */
+export async function joinReview(db: Db, ws: string, userId: string, listingId: string, revisionId: string, source: string) {
     // Join the listing's open review, or start one of its own.
     let run = await one(db, `select r.id, c.id as campaign_id from workflow_runs r join campaigns c on c.run_id = r.id
-      where r.listing_id = $1 and r.status in ('needs_review','scheduled','needs_attention') and c.listing_revision_id = $2 order by r.created_at desc limit 1`, [listingId, ctx.l.current_revision_id]);
+      where r.listing_id = $1 and r.status in ('needs_review','scheduled','needs_attention') and c.listing_revision_id = $2 order by r.created_at desc limit 1`, [listingId, revisionId]);
     if (!run) {
       const n = await one(db, `select count(*)::int as n from workflow_runs where listing_id = $1 and definition = 'own_media'`, [listingId]);
       const r = await one(db, `insert into workflow_runs(workspace_id, definition, trigger_key, listing_id, status, stage, next_action, created_by)
         values ($1,'own_media',$2,$3,'needs_review','review','Review and schedule your post',$4) returning id`, [ws, `own:${listingId}:${n.n + 1}`, listingId, userId]);
-      const c = await one(db, 'insert into campaigns(workspace_id, run_id, listing_id, listing_revision_id, brief) values ($1,$2,$3,$4,$5) returning id', [ws, r.id, listingId, ctx.l.current_revision_id, { goal: 'Posts from templates', source: 'template' }]);
-      await audit(db, ws, { type: 'user', id: userId }, 'run.created', r.id, { listingId, template: t.id });
+      const c = await one(db, 'insert into campaigns(workspace_id, run_id, listing_id, listing_revision_id, brief) values ($1,$2,$3,$4,$5) returning id', [ws, r.id, listingId, revisionId, { goal: 'Posts from templates', source: 'template' }]);
+      await audit(db, ws, { type: 'user', id: userId }, 'run.created', r.id, { listingId, template: source });
       run = { id: r.id, campaign_id: c.id };
     }
     const taken = (await many(db, 'select slot from post_versions where campaign_id = $1 and is_current and slot >= 6', [run.campaign_id])).map((r) => r.slot as number);
     const slot = [6, 7, 8, 9].find((x) => !taken.includes(x));
     if (!slot) throw new HttpError(409, 'This review already has four extra posts. Schedule or remove one first.');
+    return { run: run as { id: string; campaign_id: string }, slot };
+}
+
+/** Makes one post or story from a template for a confirmed listing and puts it in that listing's review. */
+export async function createFromTemplate(ws: string, userId: string, listingId: string, templateId: string, rawInputs: unknown, formatId = 'post') {
+  if (formatId !== 'post' && formatId !== 'story') throw new HttpError(422, 'Only an Instagram post or story goes to review.');
+  const { t, ctx, content, usage, warnings, design } = await buildSocial(ws, listingId, templateId, rawInputs, formatId);
+  const made = await withWorkspace(ws, async (db) => {
+    const { run, slot } = await joinReview(db, ws, userId, listingId, ctx.l.current_revision_id, t.id);
     const doc = { template: 'feature', slides: [{ photoAssetId: t.plain ? null : ctx.photos[0] ?? null, eyebrow: content.eyebrow, headline: content.headline.slice(0, 80), sub: content.body.slice(0, 90), footer: content.footer }] };
     const p = await one(db, `insert into post_versions(workspace_id, campaign_id, slot, version, kind, caption, alt_text, doc, warnings, created_by, design)
       values ($1,$2,$3,(select coalesce(max(version), 0) + 1 from post_versions where campaign_id = $2 and slot = $3),$4,$5,$6,$7,$8,$9,$10) returning id`,
