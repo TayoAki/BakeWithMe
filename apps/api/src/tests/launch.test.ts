@@ -6,6 +6,7 @@ import { clearNotifications } from '../lib/notify.js';
 import { editPost } from '../modules/campaign.js';
 import { cancelDelivery, deliver, reconcile, releaseHeld, retryDelivery } from '../modules/delivery.js';
 import { updateFacts, verifyListing } from '../modules/listings.js';
+import { markRemoved } from '../modules/postCheck.js';
 import { advanceRun, cancelRun, createLaunchRun, pauseRun } from '../modules/runs.js';
 import { injectFault } from '../providers/sandbox.js';
 import { sweep, taskList } from '../worker.js';
@@ -58,6 +59,13 @@ describe('listing launch', () => {
     await drain(); // and running again must not repeat anything
     const ds = await deliveries(w.ws, runId);
     expect(ds.map((d) => d.status)).toEqual(['confirmed', 'confirmed', 'confirmed', 'confirmed']);
+    // A post its owner deleted on Instagram is marked removed, and a comment still waiting on it is closed.
+    const first = await withWorkspace(w.ws, (db) => one(db, `select id, provider_media_id, connection_id from deliveries where run_id = $1 order by due_at limit 1`, [runId]));
+    await withWorkspace(w.ws, (db) => db.query(`insert into inbox_items(workspace_id, connection_id, kind, external_id, external_ref, from_handle, body, received_at, status) values ($1,$2,'comment','c_gone',$3,'late.fan','Love it', now(), 'drafted')`, [w.ws, first.connection_id, first.provider_media_id]));
+    expect(await withWorkspace(w.ws, (db) => markRemoved(db, w.ws, first.id, { type: 'user', id: w.userId }))).toEqual({ removed: true, closed: 1 });
+    expect((await withWorkspace(w.ws, (db) => one(db, `select status from inbox_items where external_id = 'c_gone'`))).status).toBe('dismissed');
+    expect((await withWorkspace(w.ws, (db) => one(db, `select title from notifications where kind = 'post_removed'`))).title).toBe('A post is no longer on Instagram');
+    expect((await withWorkspace(w.ws, (db) => one(db, 'select removed_at from deliveries where id = $1', [first.id]))).removed_at).toBeTruthy();
     expect(ds.every((d) => d.permalink?.includes('/sandbox/p/media_'))).toBe(true);
     expect(new Set(ds.map((d) => d.provider_media_id)).size).toBe(4);
     expect(await publishedOnAccount(w.accountId)).toBe(4);

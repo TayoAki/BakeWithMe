@@ -6,7 +6,7 @@ import { postMissing } from '../providers/outstand.js';
 
 /** Marks one published post as no longer on Instagram and tidies what hung off it. */
 export async function markRemoved(db: Db, ws: string, deliveryId: string, by: { type: 'user' | 'system'; id: string | null }) {
-  const d = await one(db, `select d.id, d.run_id, d.status, d.removed_at, d.provider_media_id, r.title from deliveries d join workflow_runs r on r.id = d.run_id where d.id = $1 for update of d`, [deliveryId]);
+  const d = await one(db, `select d.id, d.run_id, d.status, d.removed_at, d.provider_media_id, l.title from deliveries d join workflow_runs r on r.id = d.run_id left join listings l on l.id = r.listing_id where d.id = $1 for update of d`, [deliveryId]);
   if (!d) throw new HttpError(404, 'Post not found.');
   if (d.status !== 'confirmed') throw new HttpError(409, 'Only a published post can be marked as removed.');
   if (d.removed_at) return { removed: true, closed: 0 };
