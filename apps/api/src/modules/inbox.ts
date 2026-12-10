@@ -556,6 +556,35 @@ async function storeInbound(ws: string, conn: any, items: InboundItem[]): Promis
   });
 }
 /** Items that arrived as events rather than through a poll: stored, then triaged and drafted like any other. */
+/**
+ * Brings in a whole history of comments at once. Every one is stored and sorted by the plain rules straight away;
+ * replies are drafted afterwards, a few at a time, the ones that ask, want or complain first. A year of comments
+ * would otherwise hold the request open for many minutes.
+ */
+export async function ingestHistory(ws: string, connectionId: string, items: InboundItem[]): Promise<number> {
+  const conn = await withWorkspace(ws, (db) => one(db, `select * from connections where id = $1 and state = 'active'`, [connectionId]));
+  const mode = (await withWorkspace(ws, (db) => one(db, 'select reply_mode from workspaces limit 1')))?.reply_mode;
+  if (!conn || mode === 'off') return 0;
+  let added = 0;
+  for (let k = 0; k < items.length; k += 50) {
+    const ids = await storeInbound(ws, conn, items.slice(k, k + 50));
+    added += ids.length;
+    if (ids.length) await withWorkspace(ws, async (db) => {
+      for (const r of await many(db, 'select id, body from inbox_items where id = any($1)', [ids])) { const t = tagsByRules(String(r.body), 'general'); await db.query('update inbox_items set tags = $2, sentiment = $3 where id = $1', [r.id, t.tags, t.sentiment]); }
+    });
+  }
+  if (added) await withWorkspace(ws, (db) => emit(db, ws, 'inbox.updated', {}));
+  return added;
+}
+/** Drafts replies for messages that arrived in bulk and have none yet: buyers, questions and complaints before praise. */
+export async function draftBacklog(ws: string, limit = 10): Promise<number> {
+  const rows = await withWorkspace(ws, (db) => many(db, `select id from inbox_items where status = 'new' and draft_reply is null and intent is null
+    order by ('buying_interest' = any(tags)) desc, (tags && array['question','price','sizing','shipping','complaint','order_issue']::text[]) desc, received_at desc limit $1`, [limit]));
+  let n = 0;
+  // Drafted for a person to read: a comment from months ago is never answered automatically, whatever the auto-send settings say.
+  for (const r of rows) { try { await draftReply(ws, r.id as string, true); n++; } catch { /* tried again on the next pass */ } }
+  return n;
+}
 export async function ingestInbound(ws: string, connectionId: string, items: InboundItem[]): Promise<number> {
   const conn = await withWorkspace(ws, (db) => one(db, `select * from connections where id = $1 and state = 'active'`, [connectionId]));
   const mode = (await withWorkspace(ws, (db) => one(db, 'select reply_mode from workspaces limit 1')))?.reply_mode;
@@ -570,7 +599,7 @@ export async function syncAllInboxes() {
   const rows = await many(ownerPool, `select distinct c.workspace_id from connections c join workspaces w on w.id = c.workspace_id
     where c.state = 'active' and c.provider in ('sandbox','composio','outstand') and w.reply_mode <> 'off' and not w.kill_switch
       and (c.can_inbox or c.provider in ('sandbox','outstand') or extract(minute from now()) < 5)`); // a connection without inbox access is retried hourly, not every run
-  for (const r of rows) { try { await syncWorkspaceInbox(r.workspace_id); const { matchNewPosts } = await import('./postMatch.js'); await matchNewPosts(r.workspace_id); const { autoLeads } = await import('./leadValue.js'); await autoLeads(r.workspace_id); } catch (e) { console.warn(JSON.stringify({ level: 'warn', kind: 'inbox_sync_failed', workspaceId: r.workspace_id, error: String((e as Error)?.message ?? e).slice(0, 200) })); } }
+  for (const r of rows) { try { await syncWorkspaceInbox(r.workspace_id); await draftBacklog(r.workspace_id, 10); const { matchNewPosts } = await import('./postMatch.js'); await matchNewPosts(r.workspace_id); const { autoLeads } = await import('./leadValue.js'); await autoLeads(r.workspace_id); } catch (e) { console.warn(JSON.stringify({ level: 'warn', kind: 'inbox_sync_failed', workspaceId: r.workspace_id, error: String((e as Error)?.message ?? e).slice(0, 200) })); } }
 }
 
 export async function listInbox(db: Db, filter: 'open' | 'done' | 'all') {

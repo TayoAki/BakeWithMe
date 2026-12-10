@@ -15,7 +15,7 @@ import { CLOSES, FORMATS, HOOKS, SPEAKERS, VIDEO_FORMATS, carouselConcepts, caro
 import { communityInsights } from './modules/insights.js';
 import { postDetail, postValue, setSaleRate, syncWorkspaceOrders } from './modules/revenue.js';
 import { answerSuggestion, matchNewPosts, matchPost, suggestions as postSuggestions } from './modules/postMatch.js';
-import { ingestInbound, hideComment, linkPost, contactFromItem, dismissItem, draftReply, leadFromItem, listInbox, rewriteReply, saveDraft, sendReply, syncWorkspaceInbox } from './modules/inbox.js';
+import { ingestHistory, ingestInbound, hideComment, linkPost, contactFromItem, dismissItem, draftReply, leadFromItem, listInbox, rewriteReply, saveDraft, sendReply, syncWorkspaceInbox } from './modules/inbox.js';
 import { getAutomations, testTemplate, updateAutomations, updateTemplate } from './modules/automations.js';
 import { LEAD_STATUSES, createLead, deleteLead, draftFollowUp, listLeads, updateLead } from './modules/leads.js';
 import { PAGE_KINDS, createPage, deletePage, getPage, listPages, PLAN_LIMITS, loadPreviewPage, loadPublicPage, publicPhotoKey, publicQuizMatches, quizUsage, renderPublicPage, submitPublicLead, updatePage } from './modules/pages.js';
@@ -59,7 +59,7 @@ export function registerGrowthRoutes(app: FastifyInstance, { W, tx, id }: Helper
     const pc = { accountId: String(conn.account_id), handle: String(conn.handle) } as any;
     const imported = b.importPosts ? await importAccountPosts(pc.accountId, b.days, b.posts) : null;
     const found = await commentsSince(pc, Date.now() - b.days * 86400_000, Math.max(50, b.posts));
-    const added = await ingestInbound(req.ws, conn.id, found.items);
+    const added = await ingestHistory(req.ws, conn.id, found.items);
     await tx(req, (db) => audit(db, req.ws, { type: 'user', id: req.userId }, 'inbox.history_imported', conn.id, { days: b.days, imported: imported?.imported ?? 0, comments: added }));
     return { imported, posts: found.posts, postsRead: found.read, statuses: found.statuses, captions: found.captions, shape: found.shape, comments: found.items.length, added };
   });
