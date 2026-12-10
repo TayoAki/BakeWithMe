@@ -78,6 +78,24 @@ export const wooAdapter: StoreAdapter<WooCreds> = {
     return r?.json?.id ? fromWoo(r.json) : null;
   },
 };
+export interface StoreOrder { externalId: string; total: number; currency?: string; placedAt: string; coupons: string[]; utmSource: string; utmCampaign: string; utmContent: string; referrer: string; productIds: string[] }
+/** Paid orders placed since a time, oldest first. Only the totals, the coupon codes and where the visit came from are asked for: no names, emails or addresses. */
+export async function wooOrders(c: WooCreds, afterIso: string, max = 500): Promise<StoreOrder[]> {
+  const out: StoreOrder[] = [];
+  for (let page = 1; page <= Math.ceil(max / 100); page++) {
+    const r = await woo(c, '/orders', { status: 'processing,completed', after: afterIso, per_page: '100', page: String(page), orderby: 'date', order: 'asc', _fields: 'id,total,currency,date_created_gmt,coupon_lines,meta_data,line_items' });
+    const items = Array.isArray(r.json) ? r.json : [];
+    for (const o of items) {
+      const meta = (k: string) => String((o.meta_data ?? []).find((m: any) => m?.key === `_wc_order_attribution_${k}`)?.value ?? '').slice(0, 200);
+      const total = Number(o.total), at = new Date(`${o.date_created_gmt}Z`);
+      if (!o?.id || !Number.isFinite(total) || Number.isNaN(at.getTime())) continue;
+      out.push({ externalId: String(o.id), total, currency: typeof o.currency === 'string' ? o.currency : undefined, placedAt: at.toISOString(), coupons: (o.coupon_lines ?? []).map((x: any) => String(x?.code ?? '').toLowerCase()).filter(Boolean),
+        utmSource: meta('utm_source').toLowerCase(), utmCampaign: meta('utm_campaign').toLowerCase(), utmContent: meta('utm_content'), referrer: meta('referrer').toLowerCase(), productIds: (o.line_items ?? []).map((l: any) => String(l?.product_id ?? '')).filter((x: string) => /^\d+$/.test(x)) });
+    }
+    if (items.length < 100) break;
+  }
+  return out;
+}
 /** Proves the keys work and learns the store's currency. */
 export async function wooCheck(c: WooCreds): Promise<{ currency: string | null }> {
   await woo(c, '/products', { per_page: '1' });

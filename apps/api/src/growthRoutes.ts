@@ -13,6 +13,8 @@ import { getCapture, saveCapture } from './modules/capture.js';
 import { act as engageAct, engageList, refresh as refreshEngage, savePlan as saveEngagePlan, suggestTopics } from './modules/engage.js';
 import { CLOSES, FORMATS, HOOKS, SPEAKERS, VIDEO_FORMATS, carouselConcepts, carouselLint, carouselScript, carouselToReview, videoCheck, videoPlan } from './modules/create.js';
 import { communityInsights } from './modules/insights.js';
+import { postValue, setSaleRate, syncWorkspaceOrders } from './modules/revenue.js';
+import { answerSuggestion, matchNewPosts, matchPost, suggestions as postSuggestions } from './modules/postMatch.js';
 import { ingestInbound, hideComment, linkPost, contactFromItem, dismissItem, draftReply, leadFromItem, listInbox, rewriteReply, saveDraft, sendReply, syncWorkspaceInbox } from './modules/inbox.js';
 import { getAutomations, testTemplate, updateAutomations, updateTemplate } from './modules/automations.js';
 import { LEAD_STATUSES, createLead, deleteLead, draftFollowUp, listLeads, updateLead } from './modules/leads.js';
@@ -63,11 +65,20 @@ export function registerGrowthRoutes(app: FastifyInstance, { W, tx, id }: Helper
   });
   app.post('/api/inbox/:id/hide', W, (req) => hideComment(req.ws, req.userId, id(req), z.object({ hidden: z.boolean() }).parse(req.body).hidden));
   app.get('/api/community/insights', W, (req) => tx(req, (db) => communityInsights(db, req.ws, z.coerce.number().int().min(1).max(90).catch(30).parse((req.query as any)?.days))));
+  // What each post is worth: interest under it, an estimate, and real orders from the connected store.
+  app.get('/api/community/post-value', W, (req) => tx(req, (db) => postValue(db, req.ws, z.coerce.number().int().min(1).max(90).catch(30).parse((req.query as any)?.days))));
+  app.put('/api/community/sale-rate', W, (req) => tx(req, (db) => setSaleRate(db, req.ws, req.userId, req.body)));
+  app.post('/api/community/orders/sync', W, (req) => syncWorkspaceOrders(req.ws));
   // Tie an Instagram post that was not made here to a product, or untie it.
   app.put('/api/inbox/posts/:ref/product', W, (req) => {
     const ref = z.string().min(1).max(120).parse((req.params as any).ref);
     return linkPost(req.ws, req.userId, ref, z.object({ listingId: z.string().uuid().nullable() }).parse(req.body).listingId);
   });
+  // Look at a post (its caption and picture) and find the product it shows; accept or dismiss what was found.
+  app.post('/api/inbox/posts/:ref/match', W, (req) => matchPost(req.ws, req.userId, z.string().min(1).max(120).parse((req.params as any).ref), { force: true }));
+  app.post('/api/inbox/posts/match-new', W, (req) => matchNewPosts(req.ws, 8));
+  app.get('/api/inbox/post-suggestions', W, async (req) => ({ suggestions: await postSuggestions(req.ws) }));
+  app.post('/api/inbox/posts/:ref/suggestion', W, (req) => answerSuggestion(req.ws, req.userId, z.string().min(1).max(120).parse((req.params as any).ref), z.object({ accept: z.boolean() }).parse(req.body).accept));
   // The account's recent posts, each with the product it is tied to, for choosing what a post is about.
   app.get('/api/inbox/posts', W, async (req) => {
     const conn = await tx(req, (db) => one(db, `select * from connections where state = 'active' order by created_at limit 1`));

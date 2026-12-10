@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { useQuery } from '../hooks';
 import { Empty, PageHeader, PageState } from '../ui';
 import { TAG_LABEL } from './Inbox';
+import { PostValue } from './PostValue';
 
 interface Data {
   days: number; zone: string;
@@ -77,11 +78,7 @@ export function InsightsPage() {
             <section className="card"><Bars title="What they wrote about" rows={d.byTag.map((t) => ({ label: TAG_LABEL[t.tag] ?? t.tag, n: t.n }))} /></section>
             <section className="card"><Bars title="How they felt" rows={[{ label: 'Positive', n: d.sentiment.positive }, { label: 'Neutral', n: d.sentiment.neutral }, { label: 'Negative', n: d.sentiment.negative }]} /></section>
           </div>
-          <section className="card"><h2 className="ins-h">Posts people commented on most</h2>
-            {d.posts.length === 0 ? <p className="muted small">No comments on posts in this period.</p> : (
-              <table className="rows"><thead><tr><th scope="col">Post</th><th scope="col">Comments</th><th scope="col">Want to buy</th></tr></thead>
-                <tbody>{d.posts.map((p) => <tr key={p.ref}><th scope="row"><span className="ins-post">{p.product ?? (p.caption ? p.caption.slice(0, 80) : 'A post')}</span></th><td>{p.comments}</td><td>{p.buying}</td></tr>)}</tbody></table>)}
-          </section>
+          <PostValue days={days} />
         </div>
       )}</PageState>
     </div>

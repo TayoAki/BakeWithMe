@@ -210,6 +210,20 @@ export async function postCaption(accountId: string, postId: string): Promise<st
   return post ? captionOf(post, mine(post, accountId)) : null;
 }
 
+/** A picture of the post, when Outstand holds one: the first image address found on the post. Videos give their cover when there is one. */
+export async function postMedia(accountId: string, postId: string): Promise<string | null> {
+  const post = postOf(await http('GET', `/v1/posts/${encodeURIComponent(postId)}`).catch(() => null));
+  if (!post) return null;
+  const found: string[] = [];
+  (function walk(v: unknown, key: string, depth: number) {
+    if (depth > 6 || found.length > 8) return;
+    if (typeof v === 'string') { if (/^https:\/\/[^\s]+$/.test(v) && (/\.(jpe?g|png|webp)(\?|$)/i.test(v) || /thumb|cover|image|picture|preview/i.test(key)) && !/\.(mp4|mov)(\?|$)/i.test(v)) found.push(v); }
+    else if (Array.isArray(v)) v.forEach((x) => walk(x, key, depth + 1));
+    else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) walk(x, k, depth + 1);
+  })(post, '', 0);
+  return found[0] ?? null;
+}
+
 /**
  * Whether a published post can no longer be found on Instagram. Outstand reports this on the post's numbers
  * ("post_not_found") or on the post itself; neither proves a deletion, so callers ask twice before acting.

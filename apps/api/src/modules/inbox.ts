@@ -1,5 +1,6 @@
 // Instagram messages and comments: bring them in, sort them, draft a reply, and send only what the agent approves
 // (or, when the agent has turned it on, simple factual answers).
+import { stampLinks, storeHosts } from './revenue.js';
 import { z } from 'zod';
 import { isFashion } from '../vertical/index.js';
 import { postCaption } from '../providers/outstand.js';
@@ -398,6 +399,8 @@ export async function sendReply(ws: string, userId: string | null, itemId: strin
     if (text.length > limit) throw new HttpError(422, `Keep ${limit === 300 ? 'comment replies' : 'messages'} under ${limit} characters.`);
     const conn = await one(db, `select * from connections where id = $1 and state = 'active'`, [item.connection_id]);
     if (!conn) throw new HttpError(409, 'Reconnect Instagram before replying.');
+    // Links to the owner's own store are marked with the post they answer, so an order that follows can be traced to it.
+    text = stampLinks(text, await storeHosts(db), item.kind === 'comment' && item.external_ref ? `c_${item.external_ref}` : 'dm', limit);
     return { item, conn };
   });
   const adapter = inboxFor(claim.conn.provider);
@@ -485,7 +488,7 @@ export async function linkPost(ws: string, userId: string, postRef: string, list
     if (await one(db, 'select 1 from deliveries where provider_media_id = $1', [postRef])) throw new HttpError(409, 'This post was made here, so it already belongs to its product.');
     if (listingId) {
       if (!(await one(db, `select 1 from listings where id = $1 and status = 'verified'`, [listingId]))) throw new HttpError(422, 'Choose a confirmed product.');
-      await db.query(`insert into post_links(workspace_id, external_ref, listing_id, created_by) values ($1,$2,$3,$4) on conflict (workspace_id, external_ref) do update set listing_id = excluded.listing_id, created_by = excluded.created_by, created_at = now()`, [ws, postRef, listingId, userId]);
+      await db.query(`insert into post_links(workspace_id, external_ref, listing_id, created_by) values ($1,$2,$3,$4) on conflict (workspace_id, external_ref) do update set listing_id = excluded.listing_id, created_by = excluded.created_by, auto = false, created_at = now()`, [ws, postRef, listingId, userId]);
     } else await db.query('delete from post_links where external_ref = $1', [postRef]);
     await audit(db, ws, { type: 'user', id: userId }, 'post.linked', postRef, { listingId });
     return many(db, `select id from inbox_items where kind = 'comment' and external_ref = $1 and status in ('new','drafted','failed') and template_id is null`, [postRef]);
@@ -554,7 +557,7 @@ export async function syncAllInboxes() {
   const rows = await many(ownerPool, `select distinct c.workspace_id from connections c join workspaces w on w.id = c.workspace_id
     where c.state = 'active' and c.provider in ('sandbox','composio','outstand') and w.reply_mode <> 'off' and not w.kill_switch
       and (c.can_inbox or c.provider in ('sandbox','outstand') or extract(minute from now()) < 5)`); // a connection without inbox access is retried hourly, not every run
-  for (const r of rows) { try { await syncWorkspaceInbox(r.workspace_id); } catch (e) { console.warn(JSON.stringify({ level: 'warn', kind: 'inbox_sync_failed', workspaceId: r.workspace_id, error: String((e as Error)?.message ?? e).slice(0, 200) })); } }
+  for (const r of rows) { try { await syncWorkspaceInbox(r.workspace_id); const { matchNewPosts } = await import('./postMatch.js'); await matchNewPosts(r.workspace_id); } catch (e) { console.warn(JSON.stringify({ level: 'warn', kind: 'inbox_sync_failed', workspaceId: r.workspace_id, error: String((e as Error)?.message ?? e).slice(0, 200) })); } }
 }
 
 export async function listInbox(db: Db, filter: 'open' | 'done' | 'all') {
