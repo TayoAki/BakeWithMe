@@ -113,3 +113,27 @@ export async function postValue(db: Db, ws: string, days: number) {
     totals: { estimate: Math.round(posts.reduce((a, p) => a + (p.estimate ?? 0), 0)), potential: posts.reduce((a, p) => a + (p.potential ?? 0), 0), sold: o.total as number, orders: o.n as number, byLink: o.link as number, byCoupon: o.coupon as number, otherInstagram: o.other as number,
       unmatched: posts.filter((p) => !p.listingId).length }, posts };
 }
+
+/** One post, opened up: every comment on it with what it is, the leads it produced, the product it is tied to and what was sold from it. */
+export async function postDetail(db: Db, ws: string, ref: string) {
+  const comments = await many(db, `select i.id, i.from_handle as "from", i.body, i.received_at as "receivedAt", i.status, i.tags, i.sentiment, i.reply_text as "replyText", i.replied_at as "repliedAt", i.context,
+      (select ld.id from leads ld where ld.inbox_item_id = i.id limit 1) as "leadId", (select ld.value::float from leads ld where ld.inbox_item_id = i.id limit 1) as "leadValue"
+    from inbox_items i where i.external_ref = $1 and i.kind = 'comment' order by ('buying_interest' = any(i.tags)) desc, (i.status in ('new','drafted','failed')) desc, i.received_at desc limit 300`, [ref]);
+  if (!comments.length) throw new HttpError(404, 'That post has no comments here.');
+  const tie = await one(db, `select x.listing_id as "listingId", l.title as product, nullif(regexp_replace(coalesce(r.facts->>'price', ''), '[^0-9.]', '', 'g'), '')::float as price, (select pl.auto from post_links pl where pl.external_ref = $1) as auto,
+      exists(select 1 from deliveries d where d.provider_media_id = $1) as "madeHere"
+    from (select coalesce((select pl.listing_id from post_links pl where pl.external_ref = $1), (select ca.listing_id from deliveries dv join post_versions pv on pv.id = dv.post_version_id join campaigns ca on ca.id = pv.campaign_id where dv.provider_media_id = $1 limit 1)) as listing_id) x
+      left join listings l on l.id = x.listing_id left join listing_revisions r on r.id = l.current_revision_id`, [ref]);
+  const sg = await one(db, `select ps.listing_id as "listingId", l.title as product, ps.confidence::float as confidence, ps.reason, ps.saw from post_suggestions ps left join listings l on l.id = ps.listing_id where ps.external_ref = $1`, [ref]);
+  const orders = await one(db, `select coalesce(sum(total), 0)::float as sold, count(*)::int as n from store_orders where post_ref = $1`, [ref]);
+  const leads = await one(db, `select count(*)::int as n, coalesce(sum(ld.value), 0)::float as value from leads ld join inbox_items i on i.id = ld.inbox_item_id where i.external_ref = $1 and ld.status in ('new','contacted','qualified')`, [ref]);
+  const w = await one(db, 'select sale_rate from workspaces where id = $1', [ws]);
+  const people = new Set(comments.map((c) => String(c.from).toLowerCase())), interested = new Set(comments.filter((c) => (c.tags as string[] ?? []).some((t) => ['buying_interest', 'price', 'sizing'].includes(t))).map((c) => String(c.from).toLowerCase()));
+  const price = tie?.price ?? null, rate = Number(w?.sale_rate ?? 5);
+  const byTag: Record<string, number> = {};
+  for (const c of comments) for (const t of (c.tags as string[] ?? [])) byTag[t] = (byTag[t] ?? 0) + 1;
+  return { ref, caption: (comments.find((c) => c.context)?.context as string | null) ?? null, product: tie?.listingId ? { listingId: tie.listingId as string, title: tie.product as string, price, matchedBy: tie.madeHere ? 'post' : tie.auto ? 'auto' : 'you' } : null, suggestion: sg ?? null,
+    numbers: { comments: comments.length, people: people.size, interested: interested.size, waiting: comments.filter((c) => ['new', 'drafted', 'failed'].includes(String(c.status))).length, rate,
+      potential: price === null ? null : Math.round(interested.size * price), estimate: price === null ? null : Math.round(interested.size * price * rate) / 100, leads: leads.n as number, leadValue: leads.value as number, sold: orders.sold as number, orders: orders.n as number },
+    byTag: Object.entries(byTag).map(([tag, n]) => ({ tag, n })).sort((a, b) => b.n - a.n), comments: comments.map(({ context, ...c }) => c) };
+}

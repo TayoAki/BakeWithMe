@@ -13,7 +13,7 @@ import { getCapture, saveCapture } from './modules/capture.js';
 import { act as engageAct, engageList, refresh as refreshEngage, savePlan as saveEngagePlan, suggestTopics } from './modules/engage.js';
 import { CLOSES, FORMATS, HOOKS, SPEAKERS, VIDEO_FORMATS, carouselConcepts, carouselLint, carouselScript, carouselToReview, videoCheck, videoPlan } from './modules/create.js';
 import { communityInsights } from './modules/insights.js';
-import { postValue, setSaleRate, syncWorkspaceOrders } from './modules/revenue.js';
+import { postDetail, postValue, setSaleRate, syncWorkspaceOrders } from './modules/revenue.js';
 import { answerSuggestion, matchNewPosts, matchPost, suggestions as postSuggestions } from './modules/postMatch.js';
 import { ingestInbound, hideComment, linkPost, contactFromItem, dismissItem, draftReply, leadFromItem, listInbox, rewriteReply, saveDraft, sendReply, syncWorkspaceInbox } from './modules/inbox.js';
 import { getAutomations, testTemplate, updateAutomations, updateTemplate } from './modules/automations.js';
@@ -67,6 +67,7 @@ export function registerGrowthRoutes(app: FastifyInstance, { W, tx, id }: Helper
   app.get('/api/community/insights', W, (req) => tx(req, (db) => communityInsights(db, req.ws, z.coerce.number().int().min(1).max(90).catch(30).parse((req.query as any)?.days))));
   // What each post is worth: interest under it, an estimate, and real orders from the connected store.
   app.get('/api/community/post-value', W, (req) => tx(req, (db) => postValue(db, req.ws, z.coerce.number().int().min(1).max(90).catch(30).parse((req.query as any)?.days))));
+  app.get('/api/community/posts/:ref', W, (req) => tx(req, (db) => postDetail(db, req.ws, z.string().min(1).max(120).parse((req.params as any).ref))));
   app.put('/api/community/sale-rate', W, (req) => tx(req, (db) => setSaleRate(db, req.ws, req.userId, req.body)));
   app.post('/api/community/orders/sync', W, (req) => syncWorkspaceOrders(req.ws));
   // Tie an Instagram post that was not made here to a product, or untie it.

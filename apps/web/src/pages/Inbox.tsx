@@ -50,7 +50,7 @@ function OriginalPost({ postRef, fallback }: { postRef: string; fallback: string
         : <img className="og-media" src={p.mediaUrl} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(true)} />)
         : <div className="og-media og-empty" aria-hidden="true"><Icon name="instagram" size={24} /></div>}
       <figcaption>
-        <p className="og-label">Your post{p?.publishedAt ? ` · ${relTime(p.publishedAt)}` : ''}{p?.product ? ` · about ${p.product}` : ''}</p>
+        <p className="og-label"><Link to={`/insights/post/${encodeURIComponent(postRef)}`}>Your post</Link>{p?.publishedAt ? ` · ${relTime(p.publishedAt)}` : ''}{p?.product ? ` · about ${p.product}` : ''}</p>
         <p className="og-caption">{caption ?? (q.loading ? 'Loading the post…' : 'This post has no caption.')}</p>
         {p?.permalink && <a className="btn btn-small" href={p.permalink} target="_blank" rel="noreferrer">Open on Instagram<Icon name="external" size={15} /></a>}
       </figcaption>

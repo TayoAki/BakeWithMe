@@ -487,7 +487,8 @@ export async function linkPost(ws: string, userId: string, postRef: string, list
   const open = await withWorkspace(ws, async (db) => {
     if (await one(db, 'select 1 from deliveries where provider_media_id = $1', [postRef])) throw new HttpError(409, 'This post was made here, so it already belongs to its product.');
     if (listingId) {
-      if (!(await one(db, `select 1 from listings where id = $1 and status = 'verified'`, [listingId]))) throw new HttpError(422, 'Choose a confirmed product.');
+      // Any product can be tied to a post, so its value can be worked out. Replies still only ever quote confirmed products.
+      if (!(await one(db, 'select 1 from listings where id = $1', [listingId]))) throw new HttpError(422, 'Choose a product from your catalogue.');
       await db.query(`insert into post_links(workspace_id, external_ref, listing_id, created_by) values ($1,$2,$3,$4) on conflict (workspace_id, external_ref) do update set listing_id = excluded.listing_id, created_by = excluded.created_by, auto = false, created_at = now()`, [ws, postRef, listingId, userId]);
     } else await db.query('delete from post_links where external_ref = $1', [postRef]);
     await audit(db, ws, { type: 'user', id: userId }, 'post.linked', postRef, { listingId });
