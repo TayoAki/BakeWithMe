@@ -212,7 +212,13 @@ async function triage(ws: string, item: { kind: string; body: string; context: s
   if (prices.some((p) => !known.has(p))) return { ...rules, intent: d.intent, priority: d.priority, listingId, reason: `${WHY[d.intent]} A first draft mentioned a price that is not on the listing, so it was replaced.` };
   // Guardrails: a draft that promises, denies or strays is not kept. The plain rule-based reply takes its place and a person decides.
   const problem = d.intent === 'spam' ? null : guardReply(d.reply, item.kind, (listings.find((l) => l.id === listingId)?.facts as Record<string, unknown>) ?? null, policyText(profile), item.body);
-  if (problem) return { ...rules, intent: d.intent, priority: d.priority, simple: false, listingId, reason: `A first draft was replaced because ${problem}.` };
+  if (problem) {
+    // One of the other wordings may be sound. If none is, an opinion about a post gets a plain thank-you, not a customer-service script.
+    const facts0 = (listings.find((l) => l.id === listingId)?.facts as Record<string, unknown>) ?? null;
+    const alt = (d.alternatives ?? []).map((x) => String(x).trim()).find((x) => x && !/\$\s?\d/.test(x) && !guardReply(x, item.kind, facts0, policyText(profile), item.body));
+    const opinion = /treated the person as a customer/.test(problem);
+    return { ...rules, ...(alt ? { reply: alt } : opinion ? { reply: 'Thank you for the honest feedback. We appreciate you taking the time to share it.' } : {}), intent: d.intent, priority: d.priority, simple: false, listingId, reason: `A first draft was replaced because ${problem}.` };
+  }
   // A message with real stakes is never answered automatically, whatever the draft says.
   if (SENSITIVE.test(item.body)) { d.simple = false; d.priority = 0; (d as any).why = `${(d as any).why ?? ''} This one is sensitive, so it always waits for you.`.trim(); }
   d.reply = withLink(d.reply, item.kind, listings.find((l) => l.id === listingId)?.facts?.productUrl as string | undefined, listings.map((l) => l.facts?.productUrl).filter(Boolean) as string[], ['price', 'details', 'availability'].includes(d.intent));
