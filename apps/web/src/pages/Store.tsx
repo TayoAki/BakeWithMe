@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, errorText } from '../api';
 import { useAction, useAnnounce, useQuery } from '../hooks';
 import { Chip, Empty, ErrorNote, Field, Icon } from '../ui';
+import { w } from '../product';
 
 interface Auto { onPick: 'confirm' | 'draft'; newProducts: boolean; backInStock: boolean; priceDrops: boolean }
 interface Store { id: string; platform: 'woocommerce' | 'square'; label: string; name: string; url: string | null; state: string; currency: string | null; lastError: string | null; attested: boolean; settings: Auto; lastCheckedAt: string | null }
@@ -15,7 +16,7 @@ const price = (n: number | undefined, currency?: string | null) => (n === undefi
 
 const WATCH: { key: keyof Auto; label: string; hint: string }[] = [
   { key: 'onPick', label: 'Draft posts as soon as I pick a product', hint: 'Picking a product confirms it and drafts its posts in one step, instead of stopping for you to confirm the details first.' },
-  { key: 'newProducts', label: 'Draft a drop for each new product', hint: 'When a product appears in your store, its launch posts are drafted for you.' },
+  { key: 'newProducts', label: 'Draft a drop for each new product', hint: w('When a product appears in your store, its launch posts are drafted for you.') },
   { key: 'backInStock', label: 'Draft a post when something is back in stock', hint: 'When a sold-out product can be bought again.' },
   { key: 'priceDrops', label: 'Draft a post when a price drops', hint: 'The post shows the new price and the earlier one.' },
 ];

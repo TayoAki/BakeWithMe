@@ -6,7 +6,7 @@ import { Chip, ErrorNote, Field, Icon, PageHeader, PageState, fmtLocal, zoneLabe
 import { RUN_EVENTS } from './Run';
 import { FormeEditor } from '../FormeEditor';
 import { StatsNote, StatsRow } from '../Stats';
-import { isStore } from '../product';
+import { isStore, w } from '../product';
 
 const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
 const ico = (d: ReactNode, size = 22) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{d}</svg>;
@@ -21,7 +21,7 @@ const I = {
   stack: (s = 16) => ico(<><rect x="8" y="8" width="12" height="12" rx="2.500" /><path d="M16 8V6.500A2.500 2.500 0 0 0 13.500 4h-7A2.500 2.500 0 0 0 4 6.500v7A2.500 2.500 0 0 0 6.500 16H8" /></>, s),
 };
 const POST_NAMES = isStore() ? ['New drop', 'The details', 'Photo set', 'Story', 'Reel', 'Your post', 'Your post 2', 'Your post 3', 'Your post 4']
-  : ['Just listed', 'Inside the home', 'Home tour', 'Story', 'Reel', 'Your post', 'Your post 2', 'Your post 3', 'Your post 4'];
+  : ['Just listed', w('Inside the home'), 'Home tour', 'Story', 'Reel', 'Your post', 'Your post 2', 'Your post 3', 'Your post 4'];
 const titleOf = (post: Post, total: number) => (post.kind === 'story' ? 'Story' : post.kind === 'reel' ? 'Reel' : post.slot >= 6 ? POST_NAMES[post.slot - 1] : `Post ${post.slot} of ${total}`);
 const KIND_SHORT: Record<string, string> = { photo: 'Single photo', carousel: 'Carousel', story: 'Story', reel: 'Reel' };
 const kindLabel = (p: Post) => (p.kind === 'carousel' ? `Carousel${p.images.length ? `, ${p.images.length} images` : ''}` : p.kind === 'story' ? 'Story · 24 hours' : p.kind === 'reel' ? 'Reel · video' : 'Single photo');
@@ -48,12 +48,12 @@ function ReelUpload({ campaignId, has, onDone }: { campaignId: string; has: bool
   return (
     <div className="reel-add">
       <h3>{videoIcon(20)}{has ? 'Replace the Reel video' : 'Add a Reel'}</h3>
-      <p className="muted small">Upload a vertical video (MP4 or MOV, 3 seconds to 15 minutes, up to 80 MB). Shebly drafts the caption from the listing.</p>
+      <p className="muted small">{w('Upload a vertical video (MP4 or MOV, 3 seconds to 15 minutes, up to 80 MB). Shebly drafts the caption from the listing.')}</p>
       <Field label="Video file">{(id) => <input id={id} ref={input} type="file" accept="video/mp4,video/quicktime,.mp4,.mov" onChange={(e) => { setFile(e.target.files?.[0] ?? null); act.setError(null); }} />}</Field>
       {file && <label className="check"><input type="checkbox" checked={rights} onChange={(e) => setRights(e.target.checked)} /><span>I have the right to post this video, including any music in it.</span></label>}
       {tooBig && <p className="note note-red" role="alert">This video is larger than 80 MB. Export a smaller version and choose it again.</p>}
       <ErrorNote error={act.error} />
-      {file && <button type="button" className="btn btn-block" disabled={!rights || tooBig || !!act.busy} onClick={upload}>{act.busy ? 'Uploading…' : has ? 'Replace video' : 'Add Reel to this launch'}</button>}
+      {file && <button type="button" className="btn btn-block" disabled={!rights || tooBig || !!act.busy} onClick={upload}>{act.busy ? 'Uploading…' : has ? 'Replace video' : w('Add Reel to this launch')}</button>}
     </div>
   );
 }
@@ -165,7 +165,7 @@ function PostEditor({ post, total, handle, place, zone, time, setTime, error, on
                 <Field label="Image headline" hint={post.kind === 'carousel' ? 'Text on the first image. Saving re-renders it.' : 'Text on the image. Saving re-renders it.'}>
                   {(id, hint) => <input id={id} type="text" maxLength={80} aria-describedby={hint} value={headline} onChange={(e) => setHeadline(e.target.value)} />}
                 </Field>
-                <Field label="Alt text" hint={post.kind === 'story' ? 'Kept with the story in RealtorOS. Instagram does not accept alt text on stories.' : 'Read aloud by screen readers on Instagram.'}>
+                <Field label="Alt text" hint={post.kind === 'story' ? w('Kept with the story in RealtorOS. Instagram does not accept alt text on stories.') : 'Read aloud by screen readers on Instagram.'}>
                   {(id, hint) => <textarea id={id} rows={2} maxLength={400} aria-describedby={hint} value={altText} onChange={(e) => setAltText(e.target.value)} />}
                 </Field>
               </div>
@@ -198,7 +198,7 @@ function PostEditor({ post, total, handle, place, zone, time, setTime, error, on
       )}
       {!live && (post.kind === 'reel' || post.slot >= 6) && !dirty && (
         <div className="row wrap">
-          <button type="button" className="btn btn-quiet btn-small" disabled={!!act.busy} onClick={() => { if (window.confirm(post.kind === 'reel' ? 'Remove the Reel from this launch? The other posts are not affected.' : 'Remove this post? The photos stay on the listing.')) void act.run('remove', async () => { await api(`/api/posts/${post.id}`, { method: 'DELETE' }); announce(post.kind === 'reel' ? 'Reel removed.' : 'Post removed.'); await onSaved(); }); }}>{act.busy === 'remove' ? 'Removing…' : post.kind === 'reel' ? 'Remove Reel' : 'Remove this post'}</button>
+          <button type="button" className="btn btn-quiet btn-small" disabled={!!act.busy} onClick={() => { if (window.confirm(post.kind === 'reel' ? w('Remove the Reel from this launch? The other posts are not affected.') : w('Remove this post? The photos stay on the listing.'))) void act.run('remove', async () => { await api(`/api/posts/${post.id}`, { method: 'DELETE' }); announce(post.kind === 'reel' ? 'Reel removed.' : 'Post removed.'); await onSaved(); }); }}>{act.busy === 'remove' ? 'Removing…' : post.kind === 'reel' ? 'Remove Reel' : 'Remove this post'}</button>
         </div>
       )}
       {error && <p className="note note-red" role="alert">{error}</p>}
@@ -245,7 +245,7 @@ function Review({ d, connections, reload }: { d: RunDetail; connections: Connect
     : posts.length === 0 ? 'The drafts are not ready yet.'
     : pending.length === 0 ? 'Every post in this run is already live.'
     : busyPosts.length ? 'A post is being published right now. Wait for it to finish.'
-    : run.staleFacts ? 'The listing facts changed after these posts were drafted. Cancel this run, confirm the listing, then launch it again.'
+    : run.staleFacts ? w('The listing facts changed after these posts were drafted. Cancel this run, confirm the listing, then launch it again.')
     : !conn ? 'Connect an Instagram account that can publish.'
     : anyDirty ? 'Save or discard your edits first, so the previews show exactly what will be published.'
     : rendering ? 'An image is still rendering. This page updates by itself.'

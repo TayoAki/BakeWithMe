@@ -5,6 +5,7 @@ import { renderDesignPreview } from '../FormeEditor';
 import { useAction, useAnnounce, useQuery } from '../hooks';
 import { ErrorNote, Field, Icon, PageState, Tabs } from '../ui';
 import { plainLength, RichText } from '../RichText';
+import { w } from '../product';
 
 interface GPage { id: string; title: string; body: string; layout: 'cover' | 'image_top' | 'image_bottom' | 'text'; imageAssetId?: string | null; docId?: string | null; docLabel: string }
 interface Branding { kicker: string; accent: string; paper: string; ink: string; headingFont: string; bodyFont: string }
@@ -72,7 +73,7 @@ export function GuideBuilderPage() {
   }, [p?.content, p?.title]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!p) return <div className="page page-xl"><PageState q={q}>{() => null}</PageState></div>;
-  if (p.kind !== 'guide') return <div className="page"><p className="muted">This page is not a guide. <Link to="/leads">Back to lead capture</Link></p></div>;
+  if (p.kind !== 'guide') return <div className="page"><p className="muted">This page is not a guide. <Link to="/leads">{w('Back to lead capture')}</Link></p></div>;
   const g = p.content.guide;
   const n = Math.min(index, g.pages.length - 1);
   const page = g.pages[n];
@@ -101,7 +102,7 @@ export function GuideBuilderPage() {
   });
   const unpublish = () => void act.run('unpub', async () => { await api(`/api/pages/${p.id}`, { method: 'PATCH', body: { published: false } }); setP({ ...p, published: false }); announce('Your guide is no longer public.'); });
   const exportPdf = () => void act.run('pdf', async () => { await flush(); window.open(`/api/pages/${p.id}/preview?ws=${getWorkspaceId()}#print`, '_blank', 'noopener'); });
-  const remove = () => { if (window.confirm(`Delete the guide "${p.title}"? Its link stops working. Leads it collected are kept.`)) void act.run('del', async () => { await api(`/api/pages/${p.id}`, { method: 'DELETE' }); navigate('/leads?tab=guides'); }); };
+  const remove = () => { if (window.confirm(`Delete the guide "${p.title}"? Its link stops working. ${w('Leads it collected are kept.')}`)) void act.run('del', async () => { await api(`/api/pages/${p.id}`, { method: 'DELETE' }); navigate('/leads?tab=guides'); }); };
   const doc = p.docs.find((d) => d.id === page.docId);
   const needsUpdate = p.published && p.live?.stale;
 
@@ -130,7 +131,7 @@ export function GuideBuilderPage() {
           <div className="row wrap"><button type="button" className="btn btn-small" onClick={() => void navigator.clipboard?.writeText(url).then(() => announce('Guide link copied.'))}><Icon name="link" size={16} />Copy link</button><Link className="btn btn-small" to="/automations"><Icon name="bolt" size={16} />Send it when someone messages GUIDE</Link></div>
         </section>
       )}
-      <Tabs label="Guide sections" value={tab} onChange={setTab} tabs={[{ id: 'pages', label: 'Pages' }, { id: 'branding', label: 'Branding' }, { id: 'capture', label: 'Lead capture' }]} />
+      <Tabs label="Guide sections" value={tab} onChange={setTab} tabs={[{ id: 'pages', label: 'Pages' }, { id: 'branding', label: 'Branding' }, { id: 'capture', label: w('Lead capture') }]} />
       <div className="qz-grid">
         {tab === 'pages' ? (
           <>
@@ -185,7 +186,7 @@ export function GuideBuilderPage() {
           </section>
         ) : (
           <section className="card stack gd-wide" aria-labelledby="lc-title">
-            <h2 id="lc-title">Lead capture</h2>
+            <h2 id="lc-title">{w('Lead capture')}</h2>
             <div className="form-rows">
               <label htmlFor={ids.gate}>Who can read it</label>
               <select id={ids.gate} value={g.gate} onChange={(e) => edit({ gate: e.target.value as 'open' | 'gated' })}><option value="gated">The first pages are free, the rest after leaving details</option><option value="open">Everyone, no form</option></select>
@@ -193,7 +194,7 @@ export function GuideBuilderPage() {
               <label htmlFor={ids.optin}>Marketing opt-in</label>
               <select id={ids.optin} value={p.content.optIn ? 'optional' : 'off'} onChange={(e) => edit({}, { optIn: e.target.value === 'optional' })}><option value="off">Not shown</option><option value="optional">Optional</option></select>
             </div>
-            <p className="muted small">{g.gate === 'gated' ? 'The form asks for a first name and an Instagram handle or email, with a box agreeing to be contacted. Attached files on later pages unlock with it.' : 'Nobody is asked for their details, so this guide collects no leads.'} New leads land in Lead capture → Leads.</p>
+            <p className="muted small">{g.gate === 'gated' ? 'The form asks for a first name and an Instagram handle or email, with a box agreeing to be contacted. Attached files on later pages unlock with it.' : w('Nobody is asked for their details, so this guide collects no leads.')} {w('New leads land in Lead capture → Leads.')}</p>
           </section>
         )}
         <section className="card qz-preview" aria-labelledby="pp-title">

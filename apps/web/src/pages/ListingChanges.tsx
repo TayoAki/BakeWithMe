@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import { useAction, useAnnounce, useQuery } from '../hooks';
 import { Empty, ErrorNote, Handle, Icon, PageHeader, PageState, Tabs, Thumb, relTime } from '../ui';
+import { w } from '../product';
 
 interface ChangeRow { field: string; label: string; from: unknown; to: unknown }
 interface Change {
@@ -22,7 +23,7 @@ function ChangeCard({ c, onChanged }: { c: Change; onChanged: () => Promise<void
   const navigate = useNavigate();
   const redraft = () => void act.run('redraft', async () => {
     const r = await api<{ runId: string | null; needsConfirm: boolean; listingId: string }>(`/api/listing-changes/${c.id}/redraft`, { body: {} });
-    announce(r.needsConfirm ? 'Facts updated. Confirm the listing to start new drafts.' : 'Facts updated. New drafts are on the way.');
+    announce(r.needsConfirm ? w('Facts updated. Confirm the listing to start new drafts.') : 'Facts updated. New drafts are on the way.');
     navigate(r.runId ? `/runs/${r.runId}` : `/listings/${r.listingId}`);
   });
   const dismiss = () => void act.run('dismiss', async () => { await api(`/api/listing-changes/${c.id}/dismiss`, { body: {} }); announce('Change dismissed.'); await onChanged(); });
@@ -83,13 +84,13 @@ export function ListingChangesPage() {
   const announce = useAnnounce();
   const check = () => void act.run('check', async () => {
     const r = await api<{ checked: number; changed: number; failed: number }>('/api/listing-changes/check', { body: {} });
-    announce(r.checked === 0 ? 'No listings are being watched.' : r.changed ? `${r.changed} ${r.changed === 1 ? 'listing has' : 'listings have'} changed.` : `Checked ${r.checked}. Everything matches.`);
+    announce(r.checked === 0 ? w('No listings are being watched.') : r.changed ? `${r.changed} ${r.changed === 1 ? w('listing has') : w('listings have')} changed.` : `Checked ${r.checked}. Everything matches.`);
     await q.reload();
   });
   const monitor = (id: string, on: boolean) => void act.run(`m-${id}`, async () => { await api(`/api/listings/${id}/monitor`, { method: 'PUT', body: { monitor: on } }); await q.reload(); });
   return (
     <div className="page page-xl">
-      <PageHeader title="Listing changes" back={{ to: '/listings', label: 'Listings' }}
+      <PageHeader title={w('Listing changes')} back={{ to: '/listings', label: w('Listings') }}
         actions={<><button type="button" className="btn" disabled={!!act.busy} onClick={check}><Icon name="refresh" size={18} />{act.busy === 'check' ? 'Checking…' : 'Check now'}</button>{q.data?.lastCheckedAt && <span className="muted small header-note">Last checked {relTime(q.data.lastCheckedAt)}</span>}</>}>
         <Handle handle={q.data?.handle} />
       </PageHeader>
@@ -99,7 +100,7 @@ export function ListingChangesPage() {
         const watched = d.watching.filter((w) => w.monitor).length;
         return (
           <>
-            <Tabs label="Listing change sections" value={tab} onChange={setTab} tabs={[{ id: 'review', label: 'Needs review', count: d.review.length }, { id: 'watching', label: 'Watching', count: watched }, { id: 'history', label: 'History' }]} />
+            <Tabs label={w('Listing change sections')} value={tab} onChange={setTab} tabs={[{ id: 'review', label: 'Needs review', count: d.review.length }, { id: 'watching', label: 'Watching', count: watched }, { id: 'history', label: 'History' }]} />
             {tab === 'history' ? (
               d.history.length === 0 ? <Empty title="No past changes"><p className="muted">Changes you accept or dismiss are kept here.</p></Empty> : (
                 <ul className="card list">{d.history.map((c) => (
@@ -107,7 +108,7 @@ export function ListingChangesPage() {
                 ))}</ul>
               )
             ) : tab === 'watching' ? (
-              d.watching.length === 0 ? <Empty title="Nothing to watch yet"><p className="muted">Listings you import from a link can be watched for price, status and size changes.</p><div className="row center"><Link className="btn btn-primary" to="/listings?add=1">Import a listing</Link></div></Empty> : (
+              d.watching.length === 0 ? <Empty title="Nothing to watch yet"><p className="muted">{w('Listings you import from a link can be watched for price, status and size changes.')}</p><div className="row center"><Link className="btn btn-primary" to="/listings?add=1">{w('Import a listing')}</Link></div></Empty> : (
                 <ul className="card list">{d.watching.map((w) => (
                   <li key={w.id} className="sent-row"><Thumb src={w.cover} size="m" /><div className="sent-main"><p><Link to={`/listings/${w.id}`}><strong>{w.title}</strong></Link></p><p className="muted small">{w.lastCheckedAt ? `Last checked ${relTime(w.lastCheckedAt)}` : 'Not checked yet'}</p></div>
                     <button type="button" role="switch" aria-checked={w.monitor} aria-label={`Watch ${w.title}`} className="switch" disabled={!!act.busy} onClick={() => monitor(w.id, !w.monitor)}><span className="switch-knob" /><span className="switch-text">{w.monitor ? 'On' : 'Off'}</span></button></li>
@@ -116,29 +117,29 @@ export function ListingChangesPage() {
             ) : (
               <div className="split split-changes">
                 {current ? <ChangeCard key={current.id} c={current} onChanged={q.reload} /> : (
-                  <section className="card"><Empty title="Nothing has changed"><p className="muted">Each watched listing is compared with its source page once a day. A new price, status or size shows up here before anything is updated.</p></Empty></section>
+                  <section className="card"><Empty title="Nothing has changed"><p className="muted">{w('Each watched listing is compared with its source page once a day. A new price, status or size shows up here before anything is updated.')}</p></Empty></section>
                 )}
                 <div className="stack-l">
                   <section className="card" aria-labelledby="watch-title">
                     <h2 id="watch-title">Watching</h2>
-                    {d.watching.length === 0 ? <p className="muted">No listings were imported from a link yet.</p> : (
+                    {d.watching.length === 0 ? <p className="muted">{w('No listings were imported from a link yet.')}</p> : (
                       <ul className="watch-list">{d.watching.slice(0, 6).map((w) => {
                         const on = current && w.changeId === current.id;
                         const inner = <><Thumb src={w.cover} size="m" /><span className="watch-main"><strong>{w.title}</strong><span className={`pill ${w.state === 'Up to date' ? 'pill-green' : w.state === 'Not watched' ? '' : 'pill-warm'}`}>{w.state}</span></span><Icon name="right" size={18} /></>;
                         return <li key={w.id}>{w.changeId ? <button type="button" className={`watch-row ${on ? 'is-on' : ''}`} onClick={() => setParams({ change: w.changeId! })}>{inner}</button> : <Link to={`/listings/${w.id}`} className="watch-row">{inner}</Link>}</li>;
                       })}</ul>
                     )}
-                    <Link to="/listings?add=1" className="btn btn-block"><Icon name="plus" size={18} />Watch a listing</Link>
+                    <Link to="/listings?add=1" className="btn btn-block"><Icon name="plus" size={18} />{w('Watch a listing')}</Link>
                   </section>
                   <section className="card" aria-labelledby="mon-title">
                     <h2 id="mon-title">Monitor settings</h2>
                     <dl className="kv2">
-                      <div><dt><Icon name="content" size={20} />Source</dt><dd>Original listing page</dd></div>
+                      <div><dt><Icon name="content" size={20} />Source</dt><dd>{w('Original listing page')}</dd></div>
                       <div><dt><Icon name="drafts" size={20} />Check for</dt><dd>Price, status, size</dd></div>
                       <div><dt><Icon name="clock" size={20} />How often</dt><dd>Once a day</dd></div>
                       <div><dt><Icon name="bell" size={20} />Notifications</dt><dd>In-app</dd></div>
                     </dl>
-                    <p className="card-foot"><button type="button" className="link-btn icon-link" onClick={() => setTab('watching')}><Icon name="drafts" size={18} />Choose which listings to watch</button></p>
+                    <p className="card-foot"><button type="button" className="link-btn icon-link" onClick={() => setTab('watching')}><Icon name="drafts" size={18} />{w('Choose which listings to watch')}</button></p>
                   </section>
                 </div>
               </div>

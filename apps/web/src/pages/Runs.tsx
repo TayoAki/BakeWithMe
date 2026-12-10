@@ -4,6 +4,7 @@ import type { ListingRow, RunSummary } from '../api';
 import { useQuery, useSession } from '../hooks';
 import { Chip, Empty, Icon, PageHeader, PageState, Thumb, fmtInstant, zoneLabel } from '../ui';
 import { runNext } from './Run';
+import { w } from '../product';
 
 type Filter = 'all' | 'needs' | 'running' | 'done' | 'cancelled';
 const FILTERS: { id: Filter; label: string; match: (r: RunSummary) => boolean }[] = [
@@ -26,14 +27,14 @@ export function RunsPage() {
   return (
     <div className="page">
       <PageHeader title="Runs" back={{ to: '/today', label: 'Today' }}>
-        <p className="muted">Every Instagram launch in this workspace, newest activity first. Times in {zoneLabel(zone)}.</p>
+        <p className="muted">{w('Every Instagram launch in this workspace, newest activity first. Times in ')}{zoneLabel(zone)}.</p>
       </PageHeader>
       <PageState q={q}>{(runs) => {
         if (runs.length === 0) {
           return (
             <Empty title="No runs yet">
-              <p className="muted">A run starts when you launch a listing. It drafts three posts and a story, waits for your review, then publishes them at the times you approve.</p>
-              <div className="row wrap center"><Link className="btn btn-primary" to="/listings">Choose a listing</Link><Link className="btn" to="/chat">Ask Shebly</Link></div>
+              <p className="muted">{w('A run starts when you launch a listing. It drafts three posts and a story, waits for your review, then publishes them at the times you approve.')}</p>
+              <div className="row wrap center"><Link className="btn btn-primary" to="/listings">{w('Choose a listing')}</Link><Link className="btn" to="/chat">Ask Shebly</Link></div>
             </Empty>
           );
         }
@@ -48,9 +49,9 @@ export function RunsPage() {
                 {FILTERS.map((f) => <button key={f.id} type="button" aria-pressed={filter === f.id} onClick={() => setFilter(f.id)}>{f.label} <span className="count">{searched.filter(f.match).length}</span></button>)}
               </div>
               <div className="search-field">
-                <label htmlFor={searchId} className="sr-only">Search runs by listing</label>
+                <label htmlFor={searchId} className="sr-only">{w('Search runs by listing')}</label>
                 <Icon name="search" size={18} />
-                <input id={searchId} type="text" inputMode="search" autoComplete="off" spellCheck={false} placeholder="Search by listing" value={text} onChange={(e) => setText(e.target.value)} />
+                <input id={searchId} type="text" inputMode="search" autoComplete="off" spellCheck={false} placeholder={w('Search by listing')} value={text} onChange={(e) => setText(e.target.value)} />
               </div>
             </div>
             <p className="sr-only" role="status">{shown.length} {shown.length === 1 ? 'run' : 'runs'} shown</p>
@@ -67,7 +68,7 @@ export function RunsPage() {
                     <li key={r.id} className="run-row runs-row">
                       <Thumb src={r.cover ?? (r.listing_id ? covers.get(r.listing_id) : null)} size="m" />
                       <div className="run-row-main">
-                        <Link to={`/runs/${r.id}`} className="run-row-title">{r.listing_title ?? 'Listing'}</Link>
+                        <Link to={`/runs/${r.id}`} className="run-row-title">{r.listing_title ?? w('Listing')}</Link>
                         <p className="muted">{next.text}</p>
                         <p className="muted small runs-meta">{r.published} of {r.total || 4} published · Updated {fmtInstant(r.updated_at, zone)}</p>
                       </div>

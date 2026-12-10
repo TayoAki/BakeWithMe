@@ -4,6 +4,7 @@ import { api, type Today } from '../api';
 import { useQuery, useSession } from '../hooks';
 import { Chip, Empty, Handle, Icon, PageHeader, PageState, Thumb, fmtLocal } from '../ui';
 import { Alerts, Group, ListingsWidget, WeekWidget } from './Today';
+import { w } from '../product';
 
 interface PlanItem { key: string; kind: string; title: string; detail: string; link: string; priority: number; done: boolean; minutes: number; action: string }
 interface Plan { date: string; items: PlanItem[]; open: number; summary: string; zoneShort: string; agenda: { at: string; time: string; title: string; detail: string; link: string }[] }
@@ -66,8 +67,8 @@ export function DailyPlanPage() {
             <>
               <Alerts d={d} />
               <Empty title="Nothing is in motion yet">
-                <p className="muted">Add a listing, then ask Shebly to launch it. What needs you, what is going out and who to call all show up here.</p>
-                <div className="row wrap center"><Link className="btn btn-primary" to="/listings?add=1">Add a listing</Link><Link className="btn" to="/chat">Ask Shebly</Link></div>
+                <p className="muted">{w('Add a listing, then ask Shebly to launch it. What needs you, what is going out and who to call all show up here.')}</p>
+                <div className="row wrap center"><Link className="btn btn-primary" to="/listings?add=1">{w('Add a listing')}</Link><Link className="btn" to="/chat">Ask Shebly</Link></div>
               </Empty>
             </>
           );
@@ -84,12 +85,12 @@ export function DailyPlanPage() {
                 {plan && <StartHere plan={plan} onTick={(i) => void tick(i)} />}
                 <section className="card" aria-labelledby="ready-title">
                   <h2 id="ready-title">Ready to schedule</h2>
-                  {ready.length === 0 ? <p className="muted">No drafts are waiting for review. <Link to="/listings">Launch a listing</Link> to start a set.</p> : (
+                  {ready.length === 0 ? <p className="muted">No drafts are waiting for review. <Link to="/listings">{w('Launch a listing')}</Link> to start a set.</p> : (
                     <ul className="ready-list">
                       {ready.map((r) => (
                         <li key={r.id} className="ready-item">
                           <Thumb src={r.cover} size="cover" />
-                          <div className="ready-main"><strong>{r.listing_title ?? 'Listing'}</strong><span className="muted">Posts and story · Draft</span><Link to={`/runs/${r.id}/review`} className="btn btn-small">Review posts</Link></div>
+                          <div className="ready-main"><strong>{r.listing_title ?? w('Listing')}</strong><span className="muted">Posts and story · Draft</span><Link to={`/runs/${r.id}/review`} className="btn btn-small">Review posts</Link></div>
                         </li>
                       ))}
                     </ul>
@@ -109,7 +110,7 @@ export function DailyPlanPage() {
                   {!next ? <p className="muted">Nothing is scheduled. Approved posts appear here on the day they go out.</p> : (
                     <Link to={`/runs/${next.runId}`} className="pub-card">
                       {next.image ? <img src={next.image} alt="" /> : <span className="pub-noimg" aria-hidden="true"><Icon name="review" size={28} /></span>}
-                      <span className="pub-meta"><span><strong>{next.listingTitle ?? 'Listing'} · post {next.slot}</strong><span className="muted small">{d.setup.connection ? `@${d.setup.connection.handle}` : 'No account connected'}</span></span>
+                      <span className="pub-meta"><span><strong>{next.listingTitle ?? w('Listing')} · post {next.slot}</strong><span className="muted small">{d.setup.connection ? `@${d.setup.connection.handle}` : 'No account connected'}</span></span>
                         <span className="pub-when"><span className="muted">{fmtLocal(next.dueLocal)}</span>{next.hold ? <Chip tone="amber" label="On hold" /> : <Chip tone="green" label="Scheduled" />}</span></span>
                     </Link>
                   )}

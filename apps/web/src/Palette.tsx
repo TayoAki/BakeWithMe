@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon, Kbd } from './ui';
+import { w } from './product';
 
 export interface Command { id: string; group: string; label: string; sub: string; icon: string; detail: string; stats?: [string, string][]; run: () => void }
 
@@ -45,9 +46,9 @@ export function Palette({ commands, onClose }: { commands: Command[]; onClose: (
       <div className="palette" role="dialog" aria-modal="true" aria-label="Search and commands" onKeyDown={onKey}>
         <div className="palette-search">
           <Icon name="search" />
-          <label htmlFor="palette-input" className="sr-only">Search pages, listings, runs, chats and actions</label>
+          <label htmlFor="palette-input" className="sr-only">{w('Search pages, listings, runs, chats and actions')}</label>
           <input id="palette-input" ref={inputRef} type="text" role="combobox" aria-expanded="true" aria-controls="palette-list" aria-autocomplete="list" autoComplete="off" spellCheck={false}
-            aria-activedescendant={current ? `cmd-${current.id}` : undefined} placeholder="Search pages, listings, runs, chats…" value={q} onChange={(e) => { setQ(e.target.value); setActive(0); }} />
+            aria-activedescendant={current ? `cmd-${current.id}` : undefined} placeholder={w('Search pages, listings, runs, chats…')} value={q} onChange={(e) => { setQ(e.target.value); setActive(0); }} />
           <button type="button" className="kbd palette-esc" onClick={onClose} aria-label="Close command palette">Esc</button>
         </div>
         <div className="palette-body">

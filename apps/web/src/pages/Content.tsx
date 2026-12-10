@@ -7,6 +7,7 @@ import { Chip, Empty, ErrorNote, Handle, Icon, PageHeader, PageState, Tabs, Thum
 import { fmtN, KIND_LABEL, StatsRow, type PostStats, type StatTotals } from '../Stats';
 import { runNext } from './Run';
 import { Templates } from './Templates';
+import { w } from '../product';
 
 interface Series { id: string; name: string; cadence: 'weekly' | 'biweekly' | 'monthly'; weekday: number; hour: number; active: boolean; leadDays: number; nextRunAt: string; lastRunId: string | null; listingId: string; listingTitle: string; cover: string | null }
 interface SeriesList { zone: string; handle: string | null; series: Series[]; upcoming: { seriesId: string; name: string; postAt: string; draftAt: string }[] }
@@ -38,7 +39,7 @@ function SeriesEditor({ value, data, listings, onDone }: { value: Draft; data: S
       <h2>{v.name || 'New series'}</h2>
       <div className="series-banner">{cover ? <img src={cover} alt="" /> : null}<span>{v.name || 'New series'}</span></div>
       <div className="field"><label htmlFor={ids.name}>Series name</label><input id={ids.name} type="text" maxLength={80} value={v.name} placeholder="e.g. Open house reminder" onChange={(e) => setV({ ...v, name: e.target.value })} /></div>
-      {!v.id && <div className="field"><label htmlFor={ids.listing}>Listing</label><select id={ids.listing} value={v.listingId} onChange={(e) => setV({ ...v, listingId: e.target.value })}><option value="">Choose a listing</option>{free.map((l) => <option key={l.id} value={l.id}>{l.title}</option>)}</select><p className="hint">Each series redrafts posts for one listing. A listing can have one series.</p></div>}
+      {!v.id && <div className="field"><label htmlFor={ids.listing}>{w('Listing')}</label><select id={ids.listing} value={v.listingId} onChange={(e) => setV({ ...v, listingId: e.target.value })}><option value="">{w('Choose a listing')}</option>{free.map((l) => <option key={l.id} value={l.id}>{l.title}</option>)}</select><p className="hint">{w('Each series redrafts posts for one listing. A listing can have one series.')}</p></div>}
       <div className="field"><label htmlFor={ids.ch}>Channel</label><select id={ids.ch} disabled value="ig"><option value="ig">Instagram{data.handle ? ` · @${data.handle}` : ''}</option></select></div>
       <div className="grid-3">
         <div className="field"><label htmlFor={ids.rep}>Repeat</label><select id={ids.rep} value={v.cadence} onChange={(e) => setV({ ...v, cadence: e.target.value })}><option value="weekly">Weekly</option><option value="biweekly">Every 2 weeks</option><option value="monthly">Every 4 weeks</option></select></div>
@@ -72,7 +73,7 @@ function Recurring({ adding, setAdding }: { adding: boolean; setAdding: (v: bool
           <div className="stack-l">
             <section className="card" aria-labelledby="series-title">
               <h2 id="series-title">Content series</h2>
-              {d.series.length === 0 ? <p className="muted">No series yet. A series drafts a fresh set of posts for a listing on a schedule, and they wait for your review.</p> : (
+              {d.series.length === 0 ? <p className="muted">{w('No series yet. A series drafts a fresh set of posts for a listing on a schedule, and they wait for your review.')}</p> : (
                 <ul className="series-list">
                   {d.series.map((s) => (
                     <li key={s.id}>
@@ -106,7 +107,7 @@ function Posts() {
   const q = useQuery<RunSummary[]>('/api/runs', ['run.updated', 'delivery.updated']);
   return (
     <PageState q={q}>{(runs) => runs.length === 0 ? (
-      <Empty title="No posts yet"><p className="muted">Launch a listing and Shebly drafts three posts and a story for you to review.</p><div className="row center"><Link className="btn btn-primary" to="/listings">Choose a listing</Link></div></Empty>
+      <Empty title="No posts yet"><p className="muted">{w('Launch a listing and Shebly drafts three posts and a story for you to review.')}</p><div className="row center"><Link className="btn btn-primary" to="/listings">{w('Choose a listing')}</Link></div></Empty>
     ) : (
       <ul className="card list">
         {runs.filter((r) => r.status !== 'cancelled').map((r) => {
@@ -114,7 +115,7 @@ function Posts() {
           return (
             <li key={r.id} className="run-row runs-row">
               <Thumb src={r.cover} size="m" />
-              <div className="run-row-main"><Link to={`/runs/${r.id}`} className="run-row-title">{r.listing_title ?? 'Listing'}</Link><p className="muted">{next.text}</p><p className="muted small">{r.published} of {r.total || 4} published · Updated {fmtInstant(r.updated_at, zone)}</p></div>
+              <div className="run-row-main"><Link to={`/runs/${r.id}`} className="run-row-title">{r.listing_title ?? w('Listing')}</Link><p className="muted">{next.text}</p><p className="muted small">{r.published} of {r.total || 4} published · Updated {fmtInstant(r.updated_at, zone)}</p></div>
               <div className="run-row-side"><Chip status={r.paused && !['completed', 'cancelled'].includes(r.status) ? 'paused' : r.status} />{r.status === 'needs_review' && <Link className="btn btn-small" to={`/runs/${r.id}/review`}>Review</Link>}</div>
             </li>
           );
@@ -136,7 +137,7 @@ function Performance() {
   const refresh = () => void act.run('refresh', async () => { const r = await api<{ updated: number }>('/api/stats/refresh', { body: {} }); announce(r.updated ? `Updated ${r.updated} ${r.updated === 1 ? 'post' : 'posts'}.` : 'Numbers are already up to date.'); await q.reload(); });
   return (
     <PageState q={q}>{(d) => d.posts.length === 0 ? (
-      <Empty title="Nothing is published yet"><p className="muted">Once a post goes live, its views, reach, likes, comments, saves and shares appear here within the hour.</p><div className="row center"><Link className="btn btn-primary" to="/listings">Choose a listing</Link></div></Empty>
+      <Empty title="Nothing is published yet"><p className="muted">Once a post goes live, its views, reach, likes, comments, saves and shares appear here within the hour.</p><div className="row center"><Link className="btn btn-primary" to="/listings">{w('Choose a listing')}</Link></div></Empty>
     ) : (() => {
       const t = d[span], full = !(t.partial && !t.reach);
       return (
@@ -171,7 +172,7 @@ function Performance() {
               </li>
             ))}
           </ul>
-          <p className="muted small">Numbers come from Instagram and can lag by an hour or more. New posts are read hourly for two days, then daily for 30 days. Posts made outside RealtorOS are not included.</p>
+          <p className="muted small">{w('Numbers come from Instagram and can lag by an hour or more. New posts are read hourly for two days, then daily for 30 days. Posts made outside RealtorOS are not included.')}</p>
         </div>
       );
     })()}</PageState>
@@ -202,13 +203,13 @@ function MyMedia() {
   });
   return (
     <PageState q={listings}>{() => ready.length === 0 ? (
-      <Empty title="Confirm a listing first"><p className="muted">Your own photos and videos are posted for a listing whose facts you have confirmed, so captions can be checked against them.</p><div className="row center"><Link className="btn btn-primary" to="/listings">Open listings</Link></div></Empty>
+      <Empty title={w('Confirm a listing first')}><p className="muted">{w('Your own photos and videos are posted for a listing whose facts you have confirmed, so captions can be checked against them.')}</p><div className="row center"><Link className="btn btn-primary" to="/listings">{w('Open listings')}</Link></div></Empty>
     ) : (
       <div className="split split-media">
         <section className="card stack" aria-labelledby="mm-title">
           <h2 id="mm-title">Post your own photos or video</h2>
-          <p className="muted">Shot something yourself? Upload it for a listing. Photos become a post you can design on the canvas, with a caption drafted from the listing. A video becomes a Reel.</p>
-          <div className="field"><label htmlFor={ids.listing}>Listing</label><select id={ids.listing} value={chosen} onChange={(e) => setListingId(e.target.value)}>{ready.map((l) => <option key={l.id} value={l.id}>{l.title}</option>)}</select></div>
+          <p className="muted">{w('Shot something yourself? Upload it for a listing. Photos become a post you can design on the canvas, with a caption drafted from the listing. A video becomes a Reel.')}</p>
+          <div className="field"><label htmlFor={ids.listing}>{w('Listing')}</label><select id={ids.listing} value={chosen} onChange={(e) => setListingId(e.target.value)}>{ready.map((l) => <option key={l.id} value={l.id}>{l.title}</option>)}</select></div>
           <div className="field"><label htmlFor={ids.files}>Photos or a video</label>
             <input id={ids.files} type="file" multiple accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime,.mov" onChange={(e) => { setFiles(Array.from(e.target.files ?? [])); act.setError(null); }} />
             <p className="hint">Up to 10 photos (JPEG, PNG or WebP), or one MP4 or MOV video up to 80 MB.</p></div>
@@ -221,11 +222,11 @@ function MyMedia() {
         <section className="card stack" aria-labelledby="mm-how">
           <h2 id="mm-how">What happens next</h2>
           <ol className="plain-steps">
-            <li><strong>It opens in Review.</strong> Your upload sits beside any posts already drafted for that listing.</li>
+            <li><strong>It opens in Review.</strong> {w('Your upload sits beside any posts already drafted for that listing.')}</li>
             <li><strong>Edit the design.</strong> Add a headline, your name or a tag on the canvas, or leave the photo as it is.</li>
             <li><strong>Check the caption and pick a time.</strong> Nothing publishes until you approve it.</li>
           </ol>
-          <p className="muted small">Photos you upload are also added to the listing's photo library.</p>
+          <p className="muted small">{w('Photos you upload are also added to the listing\'s photo library.')}</p>
         </section>
       </div>
     )}</PageState>
@@ -237,7 +238,7 @@ function CalendarTab() {
   const q = useQuery<Profile>('/api/profile', ['delivery.updated', 'run.updated']);
   return <PageState q={q}>{(p) => (
     <div className="stack-l">
-      {p.account && !p.synced && <p className="muted small">The account could not be read just now, so this shows only posts published from RealtorOS.</p>}
+      {p.account && !p.synced && <p className="muted small">{w('The account could not be read just now, so this shows only posts published from RealtorOS.')}</p>}
       <Calendar tiles={p.tiles} zone={p.timezone} showings={p.showings} />
     </div>
   )}</PageState>;

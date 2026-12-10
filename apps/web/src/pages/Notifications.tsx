@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { api, type Notification } from '../api';
 import { useAction, useAnnounce, useQuery, useSession } from '../hooks';
 import { Chip, Empty, ErrorNote, Icon, PageHeader, PageState, fmtInstant, relTime } from '../ui';
+import { w } from '../product';
 
 const SPLIT_AT = 700;
 const changed = () => window.dispatchEvent(new Event('notifications-changed'));
@@ -112,7 +113,7 @@ export function NotificationsPage() {
                     {current.link && <button type="button" className="btn btn-primary" disabled={!!act.busy} onClick={() => open(current)}>Open<Icon name="right" size={16} /></button>}
                     {current.state === 'unread' && <button type="button" className={`btn ${current.link ? '' : 'btn-primary'}`} disabled={!!act.busy} onClick={() => readOnly(current)}>Mark as read</button>}
                   </div>
-                  {current.link && <p className="hint">Open marks this as read and takes you to {current.link.startsWith('/runs') ? (current.link.endsWith('/review') ? 'the review for this run' : 'the run') : current.link.startsWith('/listings') ? 'the listing' : current.link.startsWith('/settings') ? 'Settings' : 'the page it is about'}.</p>}
+                  {current.link && <p className="hint">Open marks this as read and takes you to {current.link.startsWith('/runs') ? (current.link.endsWith('/review') ? 'the review for this run' : 'the run') : current.link.startsWith('/listings') ? w('the listing') : current.link.startsWith('/settings') ? 'Settings' : 'the page it is about'}.</p>}
                 </article>
               ) : <p className="muted">Choose a notification to read it.</p>}
             </div>

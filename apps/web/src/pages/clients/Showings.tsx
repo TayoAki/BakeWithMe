@@ -4,6 +4,7 @@ import { api } from '../../api';
 import { useAction, useAnnounce, useQuery } from '../../hooks';
 import { Avatar, Empty, ErrorNote, Field, Icon, PageHeader, PageState, money } from '../../ui';
 import { ClientNav } from './shared';
+import { w } from '../../product';
 
 interface Showing { id: string; listingId: string | null; address: string; place: string; price: number | null; beds: number | null; baths: number | null; startAt: string; minutes: number; status: 'requested' | 'confirmed' | 'completed' | 'cancelled'; host: string; access: string; notes: string; feedback: string; cover: string | null; time: string; gapMinutes: number | null }
 interface Buyer { id: string; name: string; profile: { budget?: string; area?: string; mustHaves?: string; timing?: string }; upcoming: number }
@@ -24,7 +25,7 @@ function Schedule({ d, onDone }: { d: Data; onDone: (r?: { contactId: string; da
   const set = (k: keyof typeof v) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setV({ ...v, [k]: e.target.value });
   return (
     <form className="card stack" onSubmit={save}>
-      <h2>Schedule a showing</h2>
+      <h2>{w('Schedule a showing')}</h2>
       <div className="lead-grid">
         <Field label="Buyer">{(i) => <select id={i} value={v.contactId} onChange={set('contactId')}><option value="">A new buyer</option>{d.buyers.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select>}</Field>
         {!v.contactId && <><Field label="Buyer name">{(i) => <input id={i} type="text" required maxLength={100} value={v.name} onChange={set('name')} />}</Field><Field label="Instagram handle">{(i) => <input id={i} type="text" maxLength={80} placeholder="@handle" autoCapitalize="none" value={v.igHandle} onChange={set('igHandle')} />}</Field><Field label="Email (optional)">{(i) => <input id={i} type="email" value={v.email} onChange={set('email')} />}</Field></>}
@@ -99,7 +100,7 @@ export function ShowingsPage() {
         return (
           <>
             {adding && <Schedule d={data} onDone={async (r) => { setAdding(false); if (r) go(r.contactId, r.date); await q.reload(); }} />}
-            {!data.buyer ? <Empty title="No buyers yet"><p className="muted">Schedule a showing and the buyer is added to your contacts.</p></Empty> : (
+            {!data.buyer ? <Empty title="No buyers yet"><p className="muted">{w('Schedule a showing and the buyer is added to your contacts.')}</p></Empty> : (
               <div className="split split-drafts">
                 <div className="stack-l">
                   <div className="row wrap pickers">

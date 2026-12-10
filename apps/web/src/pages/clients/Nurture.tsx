@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { api, type ListingRow } from '../../api';
 import { useAction, useAnnounce, useQuery } from '../../hooks';
 import { Avatar, Empty, ErrorNote, Field, Handle, Icon, PageHeader, PageState, Tabs, Thumb } from '../../ui';
-import { isStore } from '../../product';
+import { isStore, w } from '../../product';
 import { Board, Duplicates, NotesTasks, RecordTimeline } from './Record';
 import { ClientNav, TouchPanel, dueLabel, shortDate, type Touch } from './shared';
 
@@ -13,7 +13,7 @@ export interface Contact {
 }
 interface Sequence { id: string; key: string; name: string; audience: string; steps: { days: number; label: string }[]; contacts: number }
 interface Data { instagram: { handle: string | null; canMessage: boolean }; contacts: Contact[]; sequences: Sequence[]; owners: { id: string; name: string }[]; leads: { id: string; name: string; email: string | null; phone: string | null }[]; emailConfigured: boolean; canManage: boolean; meId: string }
-const REALTOR_STAGE: Record<string, { label: string; cls: string }> = { buyer_lead: { label: 'Buyer lead', cls: 'pill-warm' }, seller_lead: { label: 'Seller lead', cls: 'pill-warm' }, past_client: { label: 'Past client', cls: 'pill-green' }, other: { label: 'Contact', cls: '' } };
+const REALTOR_STAGE: Record<string, { label: string; cls: string }> = { buyer_lead: { label: w('Buyer lead'), cls: 'pill-warm' }, seller_lead: { label: w('Seller lead'), cls: 'pill-warm' }, past_client: { label: w('Past client'), cls: 'pill-green' }, other: { label: 'Contact', cls: '' } };
 const STORE_STAGE: Record<string, { label: string; cls: string }> = { follower: { label: 'Follower', cls: '' }, shopper: { label: 'Shopper', cls: 'pill-warm' }, customer: { label: 'Customer', cls: 'pill-green' }, vip: { label: 'VIP', cls: 'pill-green' }, other: { label: 'Contact', cls: '' } };
 /** The stages this product offers. Module scope is safe: the product is known before any screen loads. */
 export const STAGE: Record<string, { label: string; cls: string }> = isStore() ? STORE_STAGE : REALTOR_STAGE;
@@ -35,7 +35,7 @@ function AddContact({ d, onDone }: { d: Data; onDone: (id?: string) => Promise<v
     <form className="card stack" onSubmit={save}>
       <h2>Add a contact</h2>
       <p className="muted">Start with their Instagram handle. Follow-ups are written as direct messages; email is used only when there is no handle.</p>
-      {d.leads.length > 0 && <Field label="Start from a lead (optional)">{(i) => <select id={i} value={v.leadId} onChange={(e) => fromLead(e.target.value)}><option value="">A new person</option>{d.leads.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select>}</Field>}
+      {d.leads.length > 0 && <Field label={w('Start from a lead (optional)')}>{(i) => <select id={i} value={v.leadId} onChange={(e) => fromLead(e.target.value)}><option value="">A new person</option>{d.leads.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select>}</Field>}
       <div className="lead-grid">
         <Field label="Instagram handle">{(i) => <input id={i} type="text" maxLength={80} placeholder="@handle or profile link" autoCapitalize="none" spellCheck={false} value={v.igHandle} onChange={(e) => setV({ ...v, igHandle: e.target.value })} />}</Field>
         <Field label="Name">{(i) => <input id={i} type="text" required maxLength={100} value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} />}</Field>
@@ -43,7 +43,7 @@ function AddContact({ d, onDone }: { d: Data; onDone: (id?: string) => Promise<v
         <Field label="Phone (optional)">{(i) => <input id={i} type="tel" value={v.phone} onChange={(e) => setV({ ...v, phone: e.target.value })} />}</Field>
         <Field label="Stage">{(i) => <select id={i} value={v.stage} onChange={(e) => setV({ ...v, stage: e.target.value, sequenceId: '' })}>{Object.entries(STAGE).map(([k, s]) => <option key={k} value={k}>{s.label}</option>)}</select>}</Field>
         <Field label="Their address (optional)">{(i) => <input id={i} type="text" maxLength={200} value={v.address} onChange={(e) => setV({ ...v, address: e.target.value })} />}</Field>
-        <Field label="Related listing (optional)">{(i) => <select id={i} value={v.listingId} onChange={(e) => setV({ ...v, listingId: e.target.value })}><option value="">None</option>{(listings.data ?? []).map((l) => <option key={l.id} value={l.id}>{l.title}</option>)}</select>}</Field>
+        <Field label={w('Related listing (optional)')}>{(i) => <select id={i} value={v.listingId} onChange={(e) => setV({ ...v, listingId: e.target.value })}><option value="">None</option>{(listings.data ?? []).map((l) => <option key={l.id} value={l.id}>{l.title}</option>)}</select>}</Field>
         <Field label="Follow-up sequence">{(i) => <select id={i} value={v.sequenceId} onChange={(e) => setV({ ...v, sequenceId: e.target.value })}><option value="">One follow-up today</option>{fit.map((s) => <option key={s.id} value={s.id}>{s.name} · {s.steps.length} steps</option>)}</select>}</Field>
       </div>
       <ErrorNote error={act.error} />
@@ -108,7 +108,7 @@ export function NurturePage() {
   return (
     <div className="page page-xl">
       <ClientNav />
-      <PageHeader title="CRM nurture" actions={d?.canManage && <button type="button" className="btn btn-primary btn-large" onClick={() => setAdding(true)}><Icon name="plus" size={18} />Add contact</button>}>
+      <PageHeader title={w('CRM nurture')} actions={d?.canManage && <button type="button" className="btn btn-primary btn-large" onClick={() => setAdding(true)}><Icon name="plus" size={18} />Add contact</button>}>
         <p className="muted lead-line">Keep your next conversation moving.</p>
         <Handle handle={d?.instagram.handle} />
       </PageHeader>

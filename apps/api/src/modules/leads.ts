@@ -1,4 +1,5 @@
 // Leads: people who asked about a home through a buyer page, a message or a comment, and the follow-up owed to them.
+import { isFashion } from '../vertical/index.js';
 import { z } from 'zod';
 import { audit, emit, many, one, withWorkspace, type Db } from '../db.js';
 import { completeJson } from '../lib/ai.js';
@@ -38,7 +39,7 @@ export async function createLead(db: Db, ws: string, input: unknown & {}, extra:
   const lead = await one(db, `insert into leads(workspace_id, source, page_id, listing_id, name, email, phone, message, answers, consent, follow_up_at, handle)
     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10, now(), $11) returning id`,
     [ws, extra.source, extra.pageId ?? null, extra.listingId ?? null, c.name, c.email ?? null, c.phone ?? null, c.message, JSON.stringify(extra.answers ?? {}), Boolean(extra.consent), extra.handle ?? null]);
-  if (extra.source !== 'manual') await notify(db, ws, { kind: 'lead_new', subjectType: 'lead', subjectId: lead.id, title: `New lead: ${c.name || (extra.handle ? `@${extra.handle}` : c.email || c.phone)}`, body: c.message.slice(0, 140) || 'Asked to be contacted.', link: `/leads?lead=${lead.id}` });
+  if (extra.source !== 'manual') await notify(db, ws, { kind: 'lead_new', subjectType: 'lead', subjectId: lead.id, title: `${isFashion() ? 'New subscriber' : 'New lead'}: ${c.name || (extra.handle ? `@${extra.handle}` : c.email || c.phone)}`, body: c.message.slice(0, 140) || 'Asked to be contacted.', link: `/leads?lead=${lead.id}` });
   else await audit(db, ws, { type: 'user', id: extra.userId }, 'lead.created', lead.id);
   await emit(db, ws, 'lead.created', { leadId: lead.id });
   return { id: lead.id as string, created: true };

@@ -4,6 +4,7 @@ import { api, getWorkspaceId } from '../../api';
 import { useAction, useAnnounce, useQuery } from '../../hooks';
 import { Empty, ErrorNote, Field, Icon, PageHeader, PageState, Tabs, Thumb, money, relTime } from '../../ui';
 import { ClientNav } from './shared';
+import { w } from '../../product';
 
 interface Comp { id: string; address: string; status: string; price: number | null; beds: number | null; baths: number | null; sqft: number | null; selected: boolean; photo: string | null; source: string | null }
 interface Pack {
@@ -25,20 +26,20 @@ export function PacksPage() {
   return (
     <div className="page page-xl">
       <ClientNav />
-      <PageHeader title="Seller packs"><p className="muted lead-line">A listing presentation for each seller: the home, your comparables, the marketing plan and a preparation checklist.</p></PageHeader>
+      <PageHeader title="Seller packs"><p className="muted lead-line">{w('A listing presentation for each seller: the home, your comparables, the marketing plan and a preparation checklist.')}</p></PageHeader>
       <PageState q={q}>{(d) => (
         <>
-          {d.packs.length === 0 ? <Empty title="No seller packs yet"><p className="muted">Start one from a listing below. You choose the comparables; the range is worked out from them.</p></Empty> : (
+          {d.packs.length === 0 ? <Empty title="No seller packs yet"><p className="muted">{w('Start one from a listing below. You choose the comparables; the range is worked out from them.')}</p></Empty> : (
             <ul className="card list">{d.packs.map((p) => (
               <li key={p.id} className="tx-row"><Thumb src={p.cover} size="l" /><div className="tx-main"><Link to={`/clients/packs/${p.id}`} className="run-row-title">{p.title}</Link><p className="muted">{p.preparedFor ? `Prepared for ${p.preparedFor} · ` : ''}{p.comps} {p.comps === 1 ? 'comparable' : 'comparables'} · Updated {relTime(p.updatedAt)}</p></div><Link className="btn" to={`/clients/packs/${p.id}`}>Open pack</Link></li>
             ))}</ul>
           )}
           <form className="card stack" onSubmit={create}>
             <h2>Start a seller pack</h2>
-            {d.listings.length === 0 ? <p className="muted">Every listing already has a pack. <Link to="/listings?add=1">Add a listing</Link> to start another.</p> : (
+            {d.listings.length === 0 ? <p className="muted">{w('Every listing already has a pack. ')}<Link to="/listings?add=1">{w('Add a listing')}</Link> to start another.</p> : (
               <>
                 <div className="lead-grid">
-                  <Field label="Listing">{(i) => <select id={i} required value={v.listingId} onChange={(e) => setV({ ...v, listingId: e.target.value })}><option value="">Choose a listing</option>{d.listings.map((l) => <option key={l.id} value={l.id}>{l.title}</option>)}</select>}</Field>
+                  <Field label={w('Listing')}>{(i) => <select id={i} required value={v.listingId} onChange={(e) => setV({ ...v, listingId: e.target.value })}><option value="">{w('Choose a listing')}</option>{d.listings.map((l) => <option key={l.id} value={l.id}>{l.title}</option>)}</select>}</Field>
                   {d.contacts.length > 0 && <Field label="Prepared for">{(i) => <select id={i} value={v.contactId} onChange={(e) => setV({ ...v, contactId: e.target.value })}><option value="">Type a name</option>{d.contacts.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>}</Field>}
                   {!v.contactId && <Field label="Seller's name">{(i) => <input id={i} type="text" maxLength={100} value={v.preparedFor} onChange={(e) => setV({ ...v, preparedFor: e.target.value })} />}</Field>}
                 </div>
@@ -65,7 +66,7 @@ function AddComp({ packId, onDone }: { packId: string; onDone: () => Promise<voi
   }); };
   return (
     <form className="comp-new stack" onSubmit={save}>
-      <div className="chips" role="group" aria-label="How to add"><button type="button" className="fchip" aria-pressed={mode === 'link'} onClick={() => setMode('link')}>From a listing link</button><button type="button" className="fchip" aria-pressed={mode === 'manual'} onClick={() => setMode('manual')}>Enter by hand</button></div>
+      <div className="chips" role="group" aria-label="How to add"><button type="button" className="fchip" aria-pressed={mode === 'link'} onClick={() => setMode('link')}>{w('From a listing link')}</button><button type="button" className="fchip" aria-pressed={mode === 'manual'} onClick={() => setMode('manual')}>Enter by hand</button></div>
       {mode === 'link' ? <Field label="Link to the comparable" hint="The address, price and size are read from the page. Check them before you rely on them.">{(i, h) => <input id={i} aria-describedby={h} type="url" required placeholder="https://" value={url} onChange={(e) => setUrl(e.target.value)} />}</Field> : (
         <div className="lead-grid">
           <Field label="Address">{(i) => <input id={i} type="text" required maxLength={200} value={v.address} onChange={set('address')} />}</Field>
@@ -113,7 +114,7 @@ export function PackPage() {
               {(tab === 'overview' || tab === 'cma') && (
                 <section className="card pack-subject">
                   <Thumb src={p.cover} size="cover" />
-                  <div className="stack"><span className="pill pill-l">{tab === 'cma' ? 'Your comparables' : p.confirmed ? 'Facts confirmed' : 'Facts not confirmed'}</span><h2>{p.title}</h2><p className="muted lead-line">{facts(p.facts)}</p>{tab === 'overview' && <Link to={`/listings/${p.listingId}`} className="btn btn-small">Open the listing</Link>}</div>
+                  <div className="stack"><span className="pill pill-l">{tab === 'cma' ? 'Your comparables' : p.confirmed ? 'Facts confirmed' : 'Facts not confirmed'}</span><h2>{p.title}</h2><p className="muted lead-line">{facts(p.facts)}</p>{tab === 'overview' && <Link to={`/listings/${p.listingId}`} className="btn btn-small">{w('Open the listing')}</Link>}</div>
                 </section>
               )}
               {tab === 'overview' && (
@@ -168,7 +169,7 @@ export function PackPage() {
                 <section className="card" aria-labelledby="pd-title">
                   <header className="card-title-row"><h2 id="pd-title">Documents</h2><button type="button" className="btn btn-small" disabled={!!act.busy} onClick={() => fileRef.current?.click()}><Icon name="plus" size={16} />{act.busy === 'upload' ? 'Uploading…' : 'Upload'}</button></header>
                   <input ref={fileRef} type="file" className="sr-only" tabIndex={-1} aria-hidden="true" accept=".pdf,.jpg,.jpeg,.png,.webp,.docx,.txt" onChange={(e) => upload(e.target.files)} />
-                  {p.documents.length === 0 ? <p className="muted">Keep the listing agreement, disclosures and anything else for this seller here.</p> : (
+                  {p.documents.length === 0 ? <p className="muted">{w('Keep the listing agreement, disclosures and anything else for this seller here.')}</p> : (
                     <ul className="doc-list">{p.documents.map((d) => <li key={d.id}><Icon name="doc" size={26} /><span><a href={`/api/documents/${d.id}?ws=${getWorkspaceId()}`}><strong>{d.name}</strong></a><span className="muted small">{Math.max(1, Math.round(d.size / 1024))} KB · {relTime(d.createdAt)}</span></span>
                       <button type="button" className="btn btn-quiet btn-small" disabled={!!act.busy} onClick={() => void act.run('rm', async () => { await api(`/api/documents/${d.id}`, { method: 'DELETE' }); await q.reload(); })}>Remove</button></li>)}</ul>
                   )}

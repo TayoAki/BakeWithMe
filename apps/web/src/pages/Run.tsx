@@ -15,7 +15,7 @@ export function runNext(run: RunSummary, zone: string): { text: string; action: 
   const open = { label: 'Open run', to: `/runs/${run.id}` };
   if (run.paused && !['completed', 'cancelled'].includes(run.status)) return { text: 'Paused. Nothing new publishes until you resume this run.', action: open };
   switch (run.status) {
-    case 'needs_input': return { text: run.next_action ?? 'Confirm the listing facts and photo rights.', action: run.listing_id ? { label: 'Verify listing', to: `/listings/${run.listing_id}` } : open };
+    case 'needs_input': return { text: run.next_action ?? w('Confirm the listing facts and photo rights.'), action: run.listing_id ? { label: w('Verify listing'), to: `/listings/${run.listing_id}` } : open };
     case 'needs_review': return { text: run.next_action ?? 'Review and schedule the posts.', action: { label: 'Review posts', to: `/runs/${run.id}/review` } };
     case 'needs_attention': return { text: run.next_action ?? 'Something needs your attention.', action: open };
     case 'running': return { text: run.stage === 'rendering' ? 'Shebly is rendering the post images.' : 'Shebly is drafting the posts.', action: open };
@@ -157,7 +157,7 @@ function buildTimeline(d: RunDetail): TimelineItem[] {
       const label: Record<string, string> = { scheduled: 'scheduled', publishing: 'publishing started', confirmed: 'published', unknown: 'result not confirmed yet', needs_attention: 'needs attention', cancelled: 'cancelled' };
       items.push({ ...base, title: `${who}: ${label[p.status] ?? 'updated'}`, link: p.permalink, tone: p.status === 'needs_attention' ? 'red' : p.status === 'confirmed' ? 'green' : undefined });
     } else if (e.kind === 'campaign.drafted') items.push({ ...base, title: 'Three drafts saved' });
-    else if (e.kind === 'listing.updated') items.push({ ...base, title: 'Listing updated' });
+    else if (e.kind === 'listing.updated') items.push({ ...base, title: w('Listing updated') });
   }
   return items.sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
 }
@@ -199,7 +199,7 @@ export function RunView({ runId }: { runId: string }) {
             : h === 'approval' || h === 'missed_window' ? <Link className="btn btn-primary" to={`/runs/${runId}/review`}>Review and reschedule</Link>
             : <button type="button" className="btn btn-primary" onClick={() => setFocusRepair(true)}>Show repair options</button> };
       } else if (run.status === 'needs_input') {
-        next = { tone: 'amber', title: 'Confirm the listing', text: 'Shebly starts drafting as soon as the facts and photo rights are confirmed.', primary: run.listing_id ? <Link className="btn btn-primary" to={`/listings/${run.listing_id}`}>Verify listing</Link> : null };
+        next = { tone: 'amber', title: w('Confirm the listing'), text: 'Shebly starts drafting as soon as the facts and photo rights are confirmed.', primary: run.listing_id ? <Link className="btn btn-primary" to={`/listings/${run.listing_id}`}>{w('Verify listing')}</Link> : null };
       } else if (run.status === 'needs_review') {
         next = { tone: 'amber', title: run.next_action ?? 'Review and schedule the posts', text: 'Check each caption and image, pick the times, then approve the batch once.', primary: <Link className="btn btn-primary" to={`/runs/${runId}/review`}>Review posts</Link> };
       } else if (run.status === 'running') {
@@ -209,7 +209,7 @@ export function RunView({ runId }: { runId: string }) {
       } else if (run.status === 'completed') {
         next = { tone: 'calm', title: 'Every post is live', text: 'The live links are saved on each post below.', primary: <Link className="btn" to="/profile">Open Profile</Link> };
       } else {
-        next = { tone: 'calm', title: 'This run was cancelled', text: 'Posts that were already published stay up. Start a new launch from the listing when you are ready.', primary: run.listing_id ? <Link className="btn" to={`/listings/${run.listing_id}`}>Open listing</Link> : null };
+        next = { tone: 'calm', title: 'This run was cancelled', text: w('Posts that were already published stay up. Start a new launch from the listing when you are ready.'), primary: run.listing_id ? <Link className="btn" to={`/listings/${run.listing_id}`}>{w('Open listing')}</Link> : null };
       }
       const timeline = buildTimeline(d);
 
@@ -219,8 +219,8 @@ export function RunView({ runId }: { runId: string }) {
             <Link to="/today" className="back-link"><Icon name="back" size={16} />Today</Link>
             <div className="page-header-row">
               <div>
-                <p className="eyebrow">Instagram launch</p>
-                <h1>{run.listing_title ?? 'Listing'}</h1>
+                <p className="eyebrow">{w('Instagram launch')}</p>
+                <h1>{run.listing_title ?? w('Listing')}</h1>
               </div>
               <div className="row">
                 {run.paused && !finished && <Chip status="paused" />}
@@ -232,8 +232,8 @@ export function RunView({ runId }: { runId: string }) {
 
           {run.staleFacts && !finished && (
             <div className="note note-amber" role="status">
-              <span>The listing facts changed after these posts were drafted. Confirm the listing again; posts drafted from the old facts cannot be approved.</span>
-              {run.listing_id && <Link className="btn btn-small" to={`/listings/${run.listing_id}`}>Open listing</Link>}
+              <span>{w('The listing facts changed after these posts were drafted. Confirm the listing again; posts drafted from the old facts cannot be approved.')}</span>
+              {run.listing_id && <Link className="btn btn-small" to={`/listings/${run.listing_id}`}>{w('Open listing')}</Link>}
             </div>
           )}
 
@@ -251,7 +251,7 @@ export function RunView({ runId }: { runId: string }) {
           <section aria-labelledby={`posts-${runId}`}>
             <h2 id={`posts-${runId}`} className="section-title">Posts</h2>
             {posts.length === 0
-              ? <p className="muted">{run.status === 'needs_input' ? 'Drafts appear here once the listing is confirmed.' : finished ? 'No posts were drafted for this run.' : 'Drafts appear here in a moment.'}</p>
+              ? <p className="muted">{run.status === 'needs_input' ? w('Drafts appear here once the listing is confirmed.') : finished ? 'No posts were drafted for this run.' : 'Drafts appear here in a moment.'}</p>
               : <div className="post-list">{posts.map((p) => <PostCard key={p.slot} post={p} detail={d} runId={runId} zone={zone} onChanged={() => void q.reload()} focusRepair={focusRepair && p.slot === attention?.slot} />)}</div>}
           </section>
 

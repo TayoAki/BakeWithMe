@@ -4,6 +4,7 @@ import type { CalShowing, Profile, ProfileTile } from '../api';
 import { useAnnounce, useQuery } from '../hooks';
 import { Empty, Icon, PageHeader, PageState, fmtLocal, nowLocalIn, zoneLabel } from '../ui';
 import { KIND_LABEL, StatsRow } from '../Stats';
+import { w } from '../product';
 
 function Tile({ tile }: { tile: ProfileTile }) {
   const planned = tile.state === 'planned';
@@ -168,7 +169,7 @@ export function ProfilePage() {
                   : <p className="profile-handle">No account connected</p>}
                 <p className="muted">{published.length} published · {planned.length} upcoming · Times in {zoneLabel(p.timezone)}</p>
                 {!p.account && <p><Link to="/settings#instagram">Connect Instagram in Settings</Link></p>}
-                {p.account && !p.synced && <p className="muted">The account could not be read just now, so this shows only posts published from RealtorOS.</p>}
+                {p.account && !p.synced && <p className="muted">{w('The account could not be read just now, so this shows only posts published from RealtorOS.')}</p>}
               </div>
             </section>
             <div className="profile-bar">
@@ -187,7 +188,7 @@ export function ProfilePage() {
             {layout === 'calendar' ? <Calendar tiles={tiles} zone={p.timezone} showings={p.showings} /> : tiles.length === 0 ? (
               <Empty title={view === 'published' ? 'Nothing is published yet' : 'No posts yet'}>
                 <p className="muted">{view === 'published' && planned.length ? 'Switch to "With upcoming" to see what is scheduled.' : 'Approved posts appear here at their place in the grid, then turn into live posts when they publish.'}</p>
-                <div className="row center"><Link className="btn" to="/chat"><Icon name="chat" size={16} />Ask Shebly to launch a listing</Link></div>
+                <div className="row center"><Link className="btn" to="/chat"><Icon name="chat" size={16} />{w('Ask Shebly to launch a listing')}</Link></div>
               </Empty>
             ) : (
               <ul className="tiles">{tiles.filter((t) => t.kind !== 'story' || t.state === 'planned').map((t) => <li key={t.id}><Tile tile={t} /></li>)}</ul>

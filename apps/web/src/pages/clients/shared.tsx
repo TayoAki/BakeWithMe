@@ -3,10 +3,10 @@ import { Link, NavLink } from 'react-router-dom';
 import { api } from '../../api';
 import { useAction, useAnnounce } from '../../hooks';
 import { ErrorNote, Icon } from '../../ui';
-import { isStore } from '../../product';
+import { isStore, w } from '../../product';
 
 const SECTIONS = [
-  { to: '/clients', label: 'Overview', icon: 'home', end: true }, { to: '/clients/nurture', label: 'CRM nurture', icon: 'leads' }, { to: '/clients/packs', label: 'Seller packs', icon: 'doc' },
+  { to: '/clients', label: 'Overview', icon: 'home', end: true }, { to: '/clients/nurture', label: w('CRM nurture'), icon: 'leads' }, { to: '/clients/packs', label: 'Seller packs', icon: 'doc' },
   { to: '/clients/showings', label: 'Buyer showings', icon: 'plan' }, { to: '/clients/transactions', label: 'Transactions', icon: 'content' }, { to: '/clients/post-close', label: 'Post-close', icon: 'review' }, { to: '/clients/team', label: 'Team', icon: 'capture' },
 ];
 /** Sections that only make sense for a real-estate practice. */
@@ -14,7 +14,7 @@ const STORE_HIDES = ['/clients/packs', '/clients/showings', '/clients/transactio
 /** The seven client-work sections, as a strip above every one of their screens. */
 export function ClientNav() {
   return (
-    <nav className="section-nav" aria-label="Client work">
+    <nav className="section-nav" aria-label={w('Client work')}>
       {SECTIONS.filter((s) => !isStore() || !STORE_HIDES.includes(s.to)).map((s) => (isStore() && s.to === '/clients/nurture' ? { ...s, label: 'Customers' } : s)).map((s) => <NavLink key={s.to} to={s.to} end={s.end} className={({ isActive }) => `section-link ${isActive ? 'is-on' : ''}`}><Icon name={s.icon} size={20} />{s.label}</NavLink>)}
     </nav>
   );

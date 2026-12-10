@@ -5,14 +5,14 @@ import { api, type ActivityRow, type Connection, type PrivacyRequest, type Usage
 import { useAction, useAnnounce, useQuery, useSession } from '../hooks';
 import { Chip, ErrorNote, Field, Loading, PageHeader, PageState, ZoneSelect, fmtInstant, hourLabel, usd, zoneLabel } from '../ui';
 import { DEFAULT_COLOR } from './Welcome';
-import { isStore } from '../product';
+import { isStore, w } from '../product';
 import { StoreCard } from './Store';
 import { BrandSetup } from './BrandSetup';
 import { AssistantsCard } from './AssistantsCard';
 import { CaptureCard } from './CaptureCard';
 
 const HOURS = Array.from({ length: 24 }, (_, h) => h);
-const KIND_LABEL: Record<string, string> = { render: 'Image renders', source_fetch: 'Listing page imports', model_fast: 'Writing (fast model)', model_smart: 'Writing (larger model)' };
+const KIND_LABEL: Record<string, string> = { render: 'Image renders', source_fetch: w('Listing page imports'), model_fast: 'Writing (fast model)', model_smart: 'Writing (larger model)' };
 const kindLabel = (k: string) => KIND_LABEL[k] ?? k.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
 
 function WorkspaceCard({ s, reload }: { s: WorkspaceSettings; reload: () => Promise<void> }) {
@@ -24,7 +24,7 @@ function WorkspaceCard({ s, reload }: { s: WorkspaceSettings; reload: () => Prom
   const [displayName, setDisplayName] = useState(w.brand?.displayName ?? '');
   const [color, setColor] = useState(w.brand?.color ?? DEFAULT_COLOR);
   const [tagline, setTagline] = useState(w.brand?.tagline ?? '');
-  const CONTACT = [['phone', 'Phone', 30], ['email', 'Email on your marketing', 120], ['website', 'Website', 120], ['brokerage', 'Brokerage', 80], ['license', 'License number', 40]] as const;
+  const CONTACT = ([['phone', 'Phone', 30], ['email', 'Email on your marketing', 120], ['website', 'Website', 120], ['brokerage', 'Brokerage', 80], ['license', 'License number', 40]] as const).filter(([k]) => !isStore() || (k !== 'brokerage' && k !== 'license'));
   const [contact, setContact] = useState<Record<string, string>>(Object.fromEntries(CONTACT.map(([k]) => [k, (w.brand as Record<string, string | undefined>)?.[k] ?? ''])));
   const [kept, setKept] = useState(0);
   const act = useAction();
@@ -152,8 +152,8 @@ function WorkflowCard({ s, reload }: { s: WorkspaceSettings; reload: () => Promi
   return (
     <section className="card" aria-labelledby="wf-title">
       <h2 id="wf-title">Publishing workflow</h2>
-      {s.workspace.kill_switch && <p className="note note-red">Publishing is stopped for this workspace by the RealtorOS team. Scheduled posts are on hold.</p>}
-      {s.policy && s.policy.mode !== 'approve' && <p className="note note-amber">Publishing is turned off for listing launches (mode: {s.policy.mode}). Posts cannot be approved until it is turned back on.</p>}
+      {s.workspace.kill_switch && <p className="note note-red">{w('Publishing is stopped for this workspace by the RealtorOS team. Scheduled posts are on hold.')}</p>}
+      {s.policy && s.policy.mode !== 'approve' && <p className="note note-amber">{w('Publishing is turned off for listing launches (mode: ')}{s.policy.mode}). Posts cannot be approved until it is turned back on.</p>}
       <div className="switch-row">
         <div>
           <p className="switch-label" id="pause-label">Pause all publishing</p>
@@ -172,7 +172,7 @@ function AutoModeCard({ s, reload }: { s: WorkspaceSettings; reload: () => Promi
   const act = useAction();
   const posts = !!s.policy?.auto, replies = s.workspace.auto_reply ?? 'off', owner = s.member.role === 'owner', byDm = !!(s.workspace as { auto_reply_dm?: boolean }).auto_reply_dm, hideSpam = !!(s.workspace as { auto_hide_spam?: boolean }).auto_hide_spam;
   const save = (body: { posts?: boolean; replies?: string; replyByDm?: boolean; hideSpam?: boolean }, said: string, ask?: string) => { if (!ask || window.confirm(ask)) void act.run('auto', async () => { await api('/api/workspace/auto-mode', { method: 'PUT', body }); announce(said); await reload(); }); };
-  const LEVELS = [['off', 'Off', 'Every reply waits for you in Reply drafts.'], ['simple', 'Routine answers', 'Thank-yous and answers taken straight from a listing\'s facts are sent. Showing requests and anything else still wait for you.'],
+  const LEVELS = [['off', 'Off', 'Every reply waits for you in Reply drafts.'], ['simple', 'Routine answers', w('Thank-yous and answers taken straight from a listing\'s facts are sent. Showing requests and anything else still wait for you.')],
     ['all', 'Everything Shebly drafts', 'Every drafted reply is sent, including answers to showing requests. You read them afterwards.']] as const;
   return (
     <section className="card stack" aria-labelledby="auto-title">
@@ -182,7 +182,7 @@ function AutoModeCard({ s, reload }: { s: WorkspaceSettings; reload: () => Promi
       <div className="switch-row">
         <div>
           <p className="switch-label" id="auto-posts">Schedule posts without my review</p>
-          <p className="muted" id="auto-posts-hint">{posts ? 'On. When a launch is drafted, its posts and story are scheduled from the next morning. You get a notice and can change or cancel them before they go out.' : 'When a launch is drafted, its posts and story are scheduled for you, starting the next morning.'} You still confirm each listing's facts and photo rights yourself. A launch waits for you if a caption has a warning or more than one Instagram account is connected.</p>
+          <p className="muted" id="auto-posts-hint">{posts ? w('On. When a launch is drafted, its posts and story are scheduled from the next morning. You get a notice and can change or cancel them before they go out.') : w('When a launch is drafted, its posts and story are scheduled for you, starting the next morning.')} {w('You still confirm each listing\'s facts and photo rights yourself. A launch waits for you if a caption has a warning or more than one Instagram account is connected.')}</p>
         </div>
         <button type="button" role="switch" aria-checked={posts} aria-labelledby="auto-posts" aria-describedby="auto-posts-hint" className="switch" disabled={!!act.busy || !owner}
           onClick={() => save({ posts: !posts }, posts ? 'Posts wait for your review again.' : 'Posts will be scheduled without your review.', posts ? undefined : 'Turn on auto mode for posts? Drafted posts will be scheduled and published to Instagram without you reading them first.')}><span className="switch-knob" /><span className="switch-text">{posts ? 'On' : 'Off'}</span></button>
@@ -308,12 +308,12 @@ function PrivacyCard() {
   return (
     <section className="card" aria-labelledby="pv-title">
       <h2 id="pv-title">Privacy</h2>
-      <p className="muted">Ask for a copy of this workspace's data, or for it to be deleted. The RealtorOS team completes these by hand, and the status updates here.</p>
+      <p className="muted">{w('Ask for a copy of this workspace\'s data, or for it to be deleted. The RealtorOS team completes these by hand, and the status updates here.')}</p>
       {confirming ? (
         <div className="confirm-box" role="group" aria-label="Confirm privacy request">
           <p>{confirming === 'export'
-            ? <><strong>Request an export?</strong> The team prepares a copy of your listings, posts and history.</>
-            : <><strong>Request deletion of this workspace?</strong> The team removes your listings, photos, drafts and history. Posts already on Instagram are not removed. This cannot be undone once it is completed.</>}</p>
+            ? <><strong>Request an export?</strong> {w('The team prepares a copy of your listings, posts and history.')}</>
+            : <><strong>Request deletion of this workspace?</strong> {w('The team removes your listings, photos, drafts and history. Posts already on Instagram are not removed. This cannot be undone once it is completed.')}</>}</p>
           <div className="row wrap">
             <button type="button" className={`btn ${confirming === 'delete' ? 'btn-danger' : 'btn-primary'}`} disabled={!!act.busy} onClick={() => request(confirming)}>{act.busy ? 'Sending…' : confirming === 'export' ? 'Yes, request export' : 'Yes, request deletion'}</button>
             <button type="button" className="btn" onClick={() => { setConfirming(null); act.setError(null); }}>Cancel</button>
@@ -353,21 +353,21 @@ const ACTIONS: Record<string, string> = {
   'delivery.retried': 'retried publishing a post',
   'kill_switch.on': 'stopped all publishing for this workspace',
   'kill_switch.off': 'allowed publishing again for this workspace',
-  'listing.created': 'added a listing',
-  'listing.imported': 'imported a listing from a link',
-  'listing.facts_changed': 'changed the facts of a listing',
-  'listing.verified': 'confirmed a listing and its photo rights',
+  'listing.created': w('added a listing'),
+  'listing.imported': w('imported a listing from a link'),
+  'listing.facts_changed': w('changed the facts of a listing'),
+  'listing.verified': w('confirmed a listing and its photo rights'),
   'migration.imported': 'imported existing data into the workspace',
   'migration.cutover': 'switched the workspace over to the imported data',
   'migration.rolled_back': 'rolled back a data import',
-  'photo.removed': 'removed a listing photo',
+  'photo.removed': w('removed a listing photo'),
   'policy.updated': 'changed the publishing settings',
   'post.edited': 'edited a post',
   'privacy.export_requested': 'requested an export of the workspace data',
   'privacy.delete_requested': 'requested deletion of the workspace',
   'privacy.export_completed': 'completed the data export',
   'privacy.delete_completed': 'completed the deletion request',
-  'run.created': 'started an Instagram launch',
+  'run.created': w('started an Instagram launch'),
   'run.paused': 'paused a run',
   'run.resumed': 'resumed a run',
   'run.retried': 'retried a failed step in a run',
@@ -377,7 +377,7 @@ const ACTIONS: Record<string, string> = {
 };
 /** "delivery.window_missed" becomes "did: delivery, window missed". */
 const actionText = (code: string) => ACTIONS[code] ?? `did: ${code.replace(/\./g, ', ').replace(/_/g, ' ')}`;
-const actorName = (a: ActivityRow) => (a.actor_type === 'system' ? 'Shebly' : a.actor_type === 'operator' ? 'RealtorOS team' : a.actor_name ?? 'A workspace member');
+const actorName = (a: ActivityRow) => (a.actor_type === 'system' ? 'Shebly' : a.actor_type === 'operator' ? w('RealtorOS team') : a.actor_name ?? 'A workspace member');
 
 function ActivityCard() {
   const { workspace } = useSession();

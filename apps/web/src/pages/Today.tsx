@@ -4,6 +4,7 @@ import { api, type Notification, type RunSummary, type Today, type TodayListing 
 import { useQuery, useSession } from '../hooks';
 import { Chip, Empty, Icon, IconTile, PageHeader, PageState, Thumb, fmtInstant, fmtLocal } from '../ui';
 import { runNext } from './Run';
+import { w as word } from '../product';
 
 /** How long something has been waiting, in plain words. A day or more counts as late. */
 function waiting(iso: string, now = Date.now()): { text: string; late: boolean } {
@@ -23,7 +24,7 @@ function RunRow({ run, zone, showWait }: { run: RunSummary; zone: string; showWa
     <li className="run-row">
       <Thumb src={run.cover} size="m" />
       <div className="run-row-main">
-        <Link to={next.action?.to ?? `/runs/${run.id}`} className="run-row-title">{run.listing_title ?? 'Listing'}</Link>
+        <Link to={next.action?.to ?? `/runs/${run.id}`} className="run-row-title">{run.listing_title ?? word('Listing')}</Link>
         <p className="muted">{next.text}</p>
       </div>
       <div className="run-row-side">
@@ -150,7 +151,7 @@ function UpNext({ items, zone }: { items: Today['upcoming']; zone: string }) {
             <li key={u.id}>
               <Link to={`/runs/${u.runId}`} className="upnext-row">
                 <Thumb src={u.image} size="s" icon={u.kind === 'carousel' ? 'profile' : 'review'} />
-                <span className="upnext-main"><span className="upnext-title">{u.listingTitle ?? 'Listing'}</span><span className="muted small">Post {u.slot} · {u.kind === 'carousel' ? 'carousel' : 'photo'}</span></span>
+                <span className="upnext-main"><span className="upnext-title">{u.listingTitle ?? word('Listing')}</span><span className="muted small">Post {u.slot} · {u.kind === 'carousel' ? 'carousel' : 'photo'}</span></span>
                 <span className="upnext-time">{u.hold ? <Chip tone="amber" label="On hold" /> : fmtLocal(u.dueLocal)}</span>
               </Link>
             </li>
@@ -168,7 +169,7 @@ const TILE: Record<string, { tone: string; label: string }> = {
 function tileState(l: TodayListing) {
   if (l.run?.paused && l.run.status !== 'completed') return { tone: 'amber', label: 'Paused' };
   if (l.run) return TILE[l.run.status] ?? { tone: 'none', label: 'Not launched' };
-  return l.status === 'verified' ? { tone: 'none', label: 'Ready to launch' } : { tone: 'none', label: 'Not confirmed' };
+  return l.status === 'verified' ? { tone: 'none', label: word('Ready to launch') } : { tone: 'none', label: 'Not confirmed' };
 }
 export function ListingsWidget({ listings, total }: { listings: TodayListing[]; total: number }) {
   const [view, setViewState] = useState<'grid' | 'list'>(() => { try { return localStorage.getItem('today-listings-view') === 'list' ? 'list' : 'grid'; } catch { return 'grid'; } });
@@ -182,9 +183,9 @@ export function ListingsWidget({ listings, total }: { listings: TodayListing[]; 
     </div>
   );
   return (
-    <Widget title="Listings" sub={<>{total} total · <Link to="/listings">see all</Link></>} actions={toggle} className="widget-wide">
+    <Widget title={word('Listings')} sub={<>{total} total · <Link to="/listings">see all</Link></>} actions={toggle} className="widget-wide">
       {listings.length === 0 ? (
-        <p className="muted widget-empty">No listings yet. <Link to="/listings?add=1">Add your first listing</Link>.</p>
+        <p className="muted widget-empty">{word('No listings yet. ')}<Link to="/listings?add=1">{word('Add your first listing')}</Link>.</p>
       ) : (
         <ul className={`tiles tiles-${view}`}>
           {listings.slice(0, 8).map((l) => {
@@ -211,7 +212,7 @@ export function ListingsWidget({ listings, total }: { listings: TodayListing[]; 
 export function Alerts({ d }: { d: Today }) {
   const s = d.setup;
   const out: ReactNode[] = [];
-  if (s.killSwitch) out.push(<div key="k" className="note note-red" role="status"><span><strong>Publishing is stopped for this workspace by the RealtorOS team.</strong> {s.held ? `${s.held} scheduled ${s.held === 1 ? 'post is' : 'posts are'} on hold.` : 'Nothing will publish until it is lifted.'}</span></div>);
+  if (s.killSwitch) out.push(<div key="k" className="note note-red" role="status"><span><strong>{word('Publishing is stopped for this workspace by the RealtorOS team.')}</strong> {s.held ? `${s.held} scheduled ${s.held === 1 ? 'post is' : 'posts are'} on hold.` : 'Nothing will publish until it is lifted.'}</span></div>);
   else if (s.publishingPaused) out.push(<div key="p" className="note note-amber" role="status"><span><strong>Publishing is paused.</strong> {s.held ? `${s.held} scheduled ${s.held === 1 ? 'post is' : 'posts are'} on hold until you resume.` : 'Scheduled posts will wait until you resume.'}</span><Link className="btn btn-small" to="/settings#publishing">Open publishing settings</Link></div>);
   if (!s.connection) out.push(<div key="c" className="note note-amber" role="status"><span><strong>Instagram is not connected.</strong> Shebly can draft posts, but cannot schedule them until an account is connected.</span><Link className="btn btn-small" to="/settings#instagram">Connect Instagram</Link></div>);
   else if (s.connection.state !== 'active') out.push(<div key="c" className="note note-red" role="status"><span><strong>@{s.connection.handle} needs to be reconnected.</strong> Scheduled posts for it will stop and ask for you.</span><Link className="btn btn-small" to="/settings#instagram">Reconnect</Link></div>);
@@ -257,8 +258,8 @@ export function TodayPage() {
             <>
               <Alerts d={d} />
               <Empty title="Nothing is in motion yet">
-                <p className="muted">Add a listing, then ask Shebly to launch it. Runs that need you, runs in progress and this week's finished work all show up here.</p>
-                <div className="row wrap center"><Link className="btn btn-primary" to="/listings?add=1">Add a listing</Link><Link className="btn" to="/chat">Ask Shebly</Link></div>
+                <p className="muted">{word('Add a listing, then ask Shebly to launch it. Runs that need you, runs in progress and this week\'s finished work all show up here.')}</p>
+                <div className="row wrap center"><Link className="btn btn-primary" to="/listings?add=1">{word('Add a listing')}</Link><Link className="btn" to="/chat">Ask Shebly</Link></div>
               </Empty>
             </>
           );
@@ -276,7 +277,7 @@ export function TodayPage() {
                 {top.cover ? <Thumb src={top.cover} size="l" /> : <IconTile name={top.status === 'needs_attention' ? 'alert' : top.status === 'needs_review' ? 'review' : 'listings'} tone={top.status === 'needs_attention' ? 'red' : 'warm'} />}
                 <div className="hero-main">
                   <p className="eyebrow">Current priority</p>
-                  <h2 id="hero-title">{top.listing_title ?? 'Listing'}</h2>
+                  <h2 id="hero-title">{top.listing_title ?? word('Listing')}</h2>
                   <p>{next.text}</p>
                   <p className={`small ${w.late ? 'wait-late' : 'muted'}`}>{w.late ? 'Late: waiting on you for ' : 'Waiting on you for '}{w.text}</p>
                 </div>
@@ -291,9 +292,9 @@ export function TodayPage() {
                 <div className="hero-main">
                   <p className="eyebrow">Current priority</p>
                   <h2 id="hero-title">Nothing needs you right now</h2>
-                  <p>{d.running.length ? 'Shebly is on schedule. You will get a notification when something needs a decision.' : 'Nothing is running. Launch a listing whenever you are ready.'}</p>
+                  <p>{d.running.length ? 'Shebly is on schedule. You will get a notification when something needs a decision.' : word('Nothing is running. Launch a listing whenever you are ready.')}</p>
                 </div>
-                {!d.running.length && <div className="hero-side"><Link className="btn btn-primary" to="/listings">Choose a listing</Link></div>}
+                {!d.running.length && <div className="hero-side"><Link className="btn btn-primary" to="/listings">{word('Choose a listing')}</Link></div>}
               </section>
             )}
 

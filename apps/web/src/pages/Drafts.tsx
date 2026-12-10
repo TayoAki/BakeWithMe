@@ -4,8 +4,9 @@ import { api } from '../api';
 import { useAction, useAnnounce, useQuery } from '../hooks';
 import { Avatar, Empty, ErrorNote, Icon, PageHeader, PageState, Tabs, relTime } from '../ui';
 import { INBOX_EVENTS, intentOf, type Inbox, type InboxItem } from './Inbox';
+import { w } from '../product';
 
-const TOPIC: Record<string, string> = { showing: 'Showing request', price: 'Price question', details: 'Question about the home', availability: 'Availability', praise: 'Kind words', other: 'General message', spam: 'Spam' };
+const TOPIC: Record<string, string> = { showing: 'Showing request', price: 'Price question', details: w('Question about the home'), availability: 'Availability', praise: 'Kind words', other: 'General message', spam: 'Spam' };
 
 function DraftCard({ item, canDm, onChanged, onNext }: { item: InboxItem; canDm?: boolean; onChanged: () => Promise<void>; onNext: () => void }) {
   const [text, setText] = useState(item.draftReply ?? '');
@@ -45,7 +46,7 @@ function DraftCard({ item, canDm, onChanged, onNext }: { item: InboxItem; canDm?
       </div>
       <div className="why">
         <button type="button" className="why-head" aria-expanded={why} onClick={() => setWhy((w) => !w)}><span className={`chev ${why ? 'is-open' : ''}`}><Icon name="down" size={16} /></span>Why this reply?</button>
-        {why && <p className="muted">{item.reason ?? 'Shebly wrote this from the message and your confirmed listing facts. It never states a price or availability that is not on the listing.'}</p>}
+        {why && <p className="muted">{item.reason ?? w('Shebly wrote this from the message and your confirmed listing facts. It never states a price or availability that is not on the listing.')}</p>}
       </div>
       {dmOk && (
         <div className="via">
@@ -109,7 +110,7 @@ export function DraftsPage() {
                       <div><dt>Topic</dt><dd>{TOPIC[current.intent] ?? 'General message'}</dd></div>
                       <div><dt>Channel</dt><dd>{current.kind === 'dm' ? 'Instagram DM' : 'Instagram comment'}</dd></div>
                       <div><dt>Received</dt><dd>{relTime(current.receivedAt)}</dd></div>
-                      {current.leadId && <div><dt>Lead</dt><dd><Link to={`/leads?tab=leads&lead=${current.leadId}`}>Open in leads</Link></dd></div>}
+                      {current.leadId && <div><dt>{w('Lead')}</dt><dd><Link to={`/leads?tab=leads&lead=${current.leadId}`}>{w('Open in leads')}</Link></dd></div>}
                     </dl>
                   </section>
                   <section className="card" aria-labelledby="rel-title">

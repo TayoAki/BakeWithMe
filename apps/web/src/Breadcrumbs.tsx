@@ -6,12 +6,12 @@ import { product, w } from './product';
 
 interface Crumb { label: string; to?: string }
 const TOP: Record<string, string> = {
-  listings: 'Listings', runs: 'Runs', clients: 'Clients', leads: 'Lead capture', inbox: 'Inbox', drafts: 'Reply drafts', content: 'Content',
+  listings: w('Listings'), runs: 'Runs', clients: w('Clients'), leads: w('Lead capture'), inbox: 'Inbox', drafts: 'Reply drafts', content: 'Content',
   automations: 'Auto-send', reports: 'Weekly report', profile: 'Profile', settings: 'Settings', notifications: 'Notifications',
 };
-const CLIENTS: Record<string, string> = { nurture: 'CRM nurture', 'post-close': 'Post-close follow-up', showings: 'Buyer showings', transactions: 'Contract to close', packs: 'Seller packs', team: 'Team & roles' };
+const CLIENTS: Record<string, string> = { nurture: w('CRM nurture'), 'post-close': 'Post-close follow-up', showings: 'Buyer showings', transactions: 'Contract to close', packs: 'Seller packs', team: 'Team & roles' };
 const TABS: Record<string, Record<string, string>> = {
-  content: { performance: 'Performance', recurring: 'Recurring', calendar: 'Calendar', media: 'My media' }, leads: { leads: 'Leads', quizzes: 'Quizzes', guides: 'Guides' },
+  content: { performance: 'Performance', recurring: 'Recurring', calendar: 'Calendar', media: 'My media' }, leads: { leads: w('Leads'), quizzes: 'Quizzes', guides: 'Guides' },
 };
 const isId = (s?: string) => !!s && /^[0-9a-f-]{36}$/.test(s);
 
@@ -41,7 +41,7 @@ export function Breadcrumbs() {
   const trail: Crumb[] = [];
   if (TOP[p[0]]) {
     trail.push({ label: TOP[p[0]], to: `/${p[0]}` });
-    if (p[0] === 'listings' && p[1] === 'changes') trail.push({ label: 'Listing changes' });
+    if (p[0] === 'listings' && p[1] === 'changes') trail.push({ label: w('Listing changes') });
     else if (kind === 'listing') trail.push({ label: name ?? 'Listing' });
     else if (kind === 'run') { trail.push({ label: name ? `${name} ${product().launch.noun}` : 'Launch', to: `/runs/${p[1]}` }); if (p[2] === 'review') trail.push({ label: 'Review posts' }); }
     else if (p[0] === 'clients' && CLIENTS[p[1]]) { trail.push({ label: CLIENTS[p[1]], to: `/clients/${p[1]}` }); if (kind) trail.push({ label: name ?? (kind === 'pack' ? 'Seller pack' : 'Transaction') }); }

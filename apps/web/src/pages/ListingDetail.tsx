@@ -12,7 +12,7 @@ const AGENT_FIELDS: { key: string; label: string; numeric?: boolean; wide?: bool
   { key: 'city', label: 'City' }, { key: 'state', label: 'State' }, { key: 'zip', label: 'ZIP' },
   { key: 'price', label: 'Price (USD)', numeric: true }, { key: 'beds', label: 'Beds', numeric: true }, { key: 'baths', label: 'Baths', numeric: true },
   { key: 'sqft', label: 'Square feet', numeric: true }, { key: 'propertyType', label: 'Property type' },
-  { key: 'listingStatus', label: 'Listing status' }, { key: 'mlsNumber', label: 'MLS number' }, { key: 'listedBy', label: 'Listed by' },
+  { key: 'listingStatus', label: w('Listing status') }, { key: 'mlsNumber', label: 'MLS number' }, { key: 'listedBy', label: 'Listed by' },
 ];
 /** The fields of the record: fixed for an agent, taken from the product's own description for a store. */
 const fields = () => (isStore() ? product().facts.filter((f) => f.kind !== 'long').map((f) => ({ key: f.key, label: f.kind === 'money' ? `${f.label} (USD)` : f.label, numeric: f.kind !== 'text', wide: f.key === 'name' || f.key === 'productUrl' || f.key === 'materials', hint: f.hint })) : AGENT_FIELDS);
@@ -113,7 +113,7 @@ function PhotoTile({ photo, index, total, busy, onOpen, onMove, onCover, onRemov
         </div>
         {confirming && (
           <div className="pm-confirm" role="group" aria-label={`Confirm removing photo ${n}`}>
-            <p className="small">Remove this photo from the listing?</p>
+            <p className="small">{w('Remove this photo from the listing?')}</p>
             <div className="row wrap">
               <button type="button" className="btn btn-small btn-danger" disabled={!!remove.busy} onClick={onRemove}>{remove.busy ? 'Removing…' : 'Yes, remove photo'}</button>
               <button type="button" className="btn btn-small" onClick={() => { setConfirming(false); remove.setError(null); }}>Keep it</button>
@@ -247,15 +247,15 @@ function Launches({ listing }: { listing: Listing }) {
   const { workspace } = useSession();
   const runs = listing.runs ?? [];
   return (
-    <section className="card" aria-labelledby="launches-title">
-      <h2 id="launches-title">Launches <span className="count">{runs.length}</span></h2>
-      {runs.length === 0 ? <p className="muted">This listing has not been launched yet. Launching drafts three Instagram posts for you to review.</p> : (
+    <section className="card" aria-labelledby={w('launches-title')}>
+      <h2 id="launches-title">{w('Launches ')}<span className="count">{runs.length}</span></h2>
+      {runs.length === 0 ? <p className="muted">{w('This listing has not been launched yet. Launching drafts three Instagram posts for you to review.')}</p> : (
         <ul className="launches">
           {runs.map((r) => (
             <li key={r.id}>
               <span className="icon-tile" aria-hidden="true"><Icon name="review" size={18} /></span>
               <div className="launches-main">
-                <Link to={`/runs/${r.id}`} className="run-row-title">Instagram launch, started {fmtInstant(r.created_at, workspace.timezone)}</Link>
+                <Link to={`/runs/${r.id}`} className="run-row-title">{w('Instagram launch, started ')}{fmtInstant(r.created_at, workspace.timezone)}</Link>
                 <p className="muted small">Last updated {fmtInstant(r.updated_at, workspace.timezone)}</p>
               </div>
               <Chip status={r.paused && !['completed', 'cancelled'].includes(r.status) ? 'paused' : r.status} />
@@ -315,7 +315,7 @@ function Detail({ listing, reload }: { listing: Listing; reload: () => Promise<v
 
   return (
     <>
-      <PageHeader title={listing.title} back={{ to: '/listings', label: 'Listings' }} actions={<Chip status={listing.status} />}>
+      <PageHeader title={listing.title} back={{ to: '/listings', label: w('Listings') }} actions={<Chip status={listing.status} />}>
         <FactSummary listing={listing} />
       </PageHeader>
 
@@ -364,12 +364,12 @@ function Detail({ listing, reload }: { listing: Listing; reload: () => Promise<v
       {!hidden('showing-rules') && <ShowingAvailability listingId={listing.id} />}
 
       <section className="card confirm-card" aria-labelledby="confirm-title">
-        <h2 id="confirm-title">{verified ? 'Confirmed' : 'Confirm the listing'}</h2>
+        <h2 id="confirm-title">{verified ? 'Confirmed' : w('Confirm the listing')}</h2>
         {verified ? (
           <>
             <p>The facts and photo rights are confirmed. Launching drafts three Instagram posts for you to review. Nothing is published until you approve.</p>
             <ErrorNote error={launch.error} />
-            <div className="row"><button type="button" className="btn btn-primary" disabled={!!launch.busy || dirty} onClick={onLaunch}>{launch.busy ? 'Starting…' : 'Launch on Instagram'}</button></div>
+            <div className="row"><button type="button" className="btn btn-primary" disabled={!!launch.busy || dirty} onClick={onLaunch}>{launch.busy ? 'Starting…' : w('Launch on Instagram')}</button></div>
           </>
         ) : (
           <>
@@ -380,7 +380,7 @@ function Detail({ listing, reload }: { listing: Listing; reload: () => Promise<v
             </label>
             {dirty && <p className="hint">Save the facts before confirming.</p>}
             <ErrorNote error={confirm.error} />
-            <div className="row"><button type="button" className="btn btn-primary" disabled={!!confirm.busy || dirty} onClick={onConfirm}>{confirm.busy ? 'Confirming…' : 'Confirm listing'}</button></div>
+            <div className="row"><button type="button" className="btn btn-primary" disabled={!!confirm.busy || dirty} onClick={onConfirm}>{confirm.busy ? 'Confirming…' : w('Confirm listing')}</button></div>
           </>
         )}
       </section>

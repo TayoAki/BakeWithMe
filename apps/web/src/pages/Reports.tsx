@@ -4,6 +4,7 @@ import { api } from '../api';
 import { useAction, useAnnounce, useQuery } from '../hooks';
 import { Empty, ErrorNote, Handle, Icon, PageHeader, PageState, usd } from '../ui';
 import { fmtN, KIND_LABEL, StatsRow, type PostStats, type StatTotals } from '../Stats';
+import { w } from '../product';
 
 interface ReportData {
   weekStart: string; showings?: number;
@@ -19,7 +20,7 @@ interface ReportData {
   listingChanges: number; costUsd: number;
 }
 interface Report { id: string; weekStart: string; data: ReportData; summary: string; createdAt: string }
-const SOURCE: Record<string, [string, string]> = { page: ['Buyer page form', 'doc'], quiz: ['Buyer quiz', 'doc'], guide: ['Buyer guide form', 'doc'], dm: ['Instagram DMs', 'instagram'], comment: ['Instagram comments', 'instagram'], manual: ['Added by you', 'capture'] };
+const SOURCE: Record<string, [string, string]> = { page: ['Buyer page form', 'doc'], quiz: [w('Buyer quiz'), 'doc'], guide: ['Buyer guide form', 'doc'], dm: ['Instagram DMs', 'instagram'], comment: ['Instagram comments', 'instagram'], manual: ['Added by you', 'capture'] };
 const date = (iso: string, plus = 0, opts: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric' }) => { const d = new Date(`${iso.slice(0, 10)}T12:00:00`); d.setDate(d.getDate() + plus); return d.toLocaleDateString('en-US', opts); };
 const shift = (iso: string, days: number) => { const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10); };
 const range = (start: string) => `${date(start)}–${date(start, 6, new Date(`${start}T12:00:00`).getMonth() === new Date(new Date(`${start}T12:00:00`).getTime() + 6 * 864e5).getMonth() ? { day: 'numeric' } : { month: 'short', day: 'numeric' })}, ${start.slice(0, 4)}`;
@@ -43,7 +44,7 @@ function ReportView({ r }: { r: Report }) {
       <div className="kpi2-grid">
         <Kpi icon="review" label="Posts published" value={d.posts.published} prior={p?.published} />
         <Kpi icon="comment" label="Conversations" value={d.inbox.received} prior={p?.received} />
-        <Kpi icon="capture" label="New leads" value={d.leads.total} prior={p?.leads} />
+        <Kpi icon="capture" label={w('New leads')} value={d.leads.total} prior={p?.leads} />
         <Kpi icon="plan" label="Showing requests" value={d.showings ?? 0} prior={p?.showings} />
       </div>
       {d.engagement && d.engagement.measured > 0 && (
@@ -74,16 +75,16 @@ function ReportView({ r }: { r: Report }) {
         </section>
         <div className="stack-l">
           <section className="card" aria-labelledby="ls-title">
-            <h2 id="ls-title">Lead sources</h2>
-            {d.leads.bySource.length === 0 ? <p className="muted">No new leads this week.</p> : (
-              <ul className="src-list">{d.leads.bySource.map((s) => <li key={s.source}><Icon name={SOURCE[s.source]?.[1] ?? 'doc'} size={24} /><span>{SOURCE[s.source]?.[0] ?? s.source}</span><strong>{s.n} {s.n === 1 ? 'lead' : 'leads'}</strong></li>)}</ul>
+            <h2 id="ls-title">{w('Lead sources')}</h2>
+            {d.leads.bySource.length === 0 ? <p className="muted">{w('No new leads this week.')}</p> : (
+              <ul className="src-list">{d.leads.bySource.map((s) => <li key={s.source}><Icon name={SOURCE[s.source]?.[1] ?? 'doc'} size={24} /><span>{SOURCE[s.source]?.[0] ?? s.source}</span><strong>{s.n} {w(s.n === 1 ? 'lead' : 'leads')}</strong></li>)}</ul>
             )}
-            <p className="card-foot row-between">{d.leads.total > 0 ? <span className="pill pill-green pill-l"><Icon name="check" size={16} />{d.leads.total} new {d.leads.total === 1 ? 'lead' : 'leads'} added</span> : <span />}<Link to="/leads?tab=leads">View leads</Link></p>
+            <p className="card-foot row-between">{d.leads.total > 0 ? <span className="pill pill-green pill-l"><Icon name="check" size={16} />{d.leads.total} new {w(d.leads.total === 1 ? 'lead' : 'leads')} added</span> : <span />}<Link to="/leads?tab=leads">{w('View leads')}</Link></p>
           </section>
           <section className="card" aria-labelledby="nw-title">
             <h2 id="nw-title">Next week</h2>
             <ul className="next-list">
-              {d.leads.open > 0 && <li><Icon name="leads" size={24} /><span>Follow up with {d.leads.open} open {d.leads.open === 1 ? 'lead' : 'leads'}</span><Link className="btn btn-small" to="/leads?tab=leads">Open leads</Link></li>}
+              {d.leads.open > 0 && <li><Icon name="leads" size={24} /><span>Follow up with {d.leads.open} open {w(d.leads.open === 1 ? 'lead' : 'leads')}</span><Link className="btn btn-small" to="/leads?tab=leads">{w('Open leads')}</Link></li>}
               {d.nextSeries ? <li><Icon name="plan" size={24} /><span>Prepare the {date(d.nextSeries.at)} {d.nextSeries.name}</span><Link className="btn btn-small" to="/content?tab=recurring">Open series</Link></li>
                 : <li><Icon name="plan" size={24} /><span>Set up a recurring series</span><Link className="btn btn-small" to="/content?tab=recurring">New series</Link></li>}
               {d.inbox.received > d.inbox.replied && <li><Icon name="inbox" size={24} /><span>{d.inbox.received - d.inbox.replied} {d.inbox.received - d.inbox.replied === 1 ? 'message is' : 'messages are'} still unanswered</span><Link className="btn btn-small" to="/drafts">Review</Link></li>}
@@ -92,7 +93,7 @@ function ReportView({ r }: { r: Report }) {
         </div>
       </div>
       <section className="card" aria-label="Summary"><p className="report-summary">{r.summary}</p>
-        <p className="muted small">Typical reply time {d.inbox.medianReplyMinutes === null ? 'n/a' : d.inbox.medianReplyMinutes < 60 ? `${d.inbox.medianReplyMinutes} min` : `${Math.round(d.inbox.medianReplyMinutes / 60)} hr`} · {d.posts.scheduledAhead} scheduled ahead · {d.listingChanges} listing {d.listingChanges === 1 ? 'change' : 'changes'} noticed · usage {usd(d.costUsd)}</p></section>
+        <p className="muted small">Typical reply time {d.inbox.medianReplyMinutes === null ? 'n/a' : d.inbox.medianReplyMinutes < 60 ? `${d.inbox.medianReplyMinutes} min` : `${Math.round(d.inbox.medianReplyMinutes / 60)} hr`} · {d.posts.scheduledAhead} scheduled ahead · {d.listingChanges} {w('listing ')}{d.listingChanges === 1 ? 'change' : 'changes'} noticed · usage {usd(d.costUsd)}</p></section>
       <section className="card delivery-row" aria-label="Report delivery"><Icon name="inbox" size={26} /><strong>Weekly report</strong><span className="muted">Mondays · 7:00 AM · in your notifications</span><Link className="btn" to="/settings#notifications">Edit delivery</Link></section>
     </>
   );

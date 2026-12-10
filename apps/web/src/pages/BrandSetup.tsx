@@ -3,7 +3,7 @@ import { useEffect, useId, useState } from 'react';
 import { api } from '../api';
 import { useAction, useAnnounce, useQuery } from '../hooks';
 import { ErrorNote, Field } from '../ui';
-import { isStore } from '../product';
+import { isStore, w } from '../product';
 
 interface Profile {
   about: string; audience: string;
@@ -19,11 +19,11 @@ const POLICIES: [string, string, string][] = isStore() ? [
   ['discounts', 'Discounts', 'For example: 10% off a first order with code WELCOME. No other discounts.'],
   ['locations', 'Where to find you', 'Showrooms, opening hours, appointments.'],
   ['contact', 'Order problems', 'Where to send someone with a problem. For example: Email orders@yourbrand.com with your order number.'],
-  ['other', 'Anything else replies should know', 'Lead times, care, gift wrapping, wholesale.'],
+  ['other', 'Anything else replies should know', w('Lead times, care, gift wrapping, wholesale.')],
 ] : [
   ['locations', 'Areas you serve', 'Neighbourhoods and cities you work in.'],
   ['contact', 'How to reach you', 'Phone, email, office hours.'],
-  ['payment', 'How you work with clients', 'For example: Buyer consultations are free. I work by appointment.'],
+  ['payment', w('How you work with clients'), 'For example: Buyer consultations are free. I work by appointment.'],
   ['other', 'Anything else replies should know', 'Brokerage, licence details, team members.'],
 ];
 const STEPS = ['About', 'Voice', 'Never', 'Policies', 'Review'] as const;

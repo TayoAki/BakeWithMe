@@ -104,10 +104,10 @@ export function ListingCard({ l, defaultOpen }: { l: ListingRow; defaultOpen?: b
               <div className="listing-panel-head">
                 <h3>Social posts</h3>
                 {active
-                  ? <Link className="btn btn-small" to={`/runs/${active.id}`}>Open launch</Link>
+                  ? <Link className="btn btn-small" to={`/runs/${active.id}`}>{w('Open launch')}</Link>
                   : l.status === 'verified'
                     ? <button type="button" className="btn btn-primary btn-small" disabled={!!act.busy} onClick={generate}>{sparkle}{act.busy ? 'Starting…' : 'Generate content'}</button>
-                    : <Link className="btn btn-small" to={`/listings/${l.id}`}>Confirm the listing first</Link>}
+                    : <Link className="btn btn-small" to={`/listings/${l.id}`}>{w('Confirm the listing first')}</Link>}
               </div>
               <ErrorNote error={act.error} />
               {detail.data === undefined || (active && run.data === undefined) || drafting ? (
@@ -119,7 +119,7 @@ export function ListingCard({ l, defaultOpen }: { l: ListingRow; defaultOpen?: b
               ) : (
                 <ul className="social-grid">{posts.map((p) => <PostCard key={p.id} post={p} runId={active!.id} onView={() => setViewing(p.slot)} />)}</ul>
               )}
-              {drafting && <p className="muted small" role="status">{active!.status === 'needs_input' ? 'Waiting for you to confirm the listing.' : 'Shebly is drafting the posts. They appear here by themselves.'}</p>}
+              {drafting && <p className="muted small" role="status">{active!.status === 'needs_input' ? w('Waiting for you to confirm the listing.') : 'Shebly is drafting the posts. They appear here by themselves.'}</p>}
             </>
           )}
 
@@ -157,7 +157,7 @@ export function ListingCard({ l, defaultOpen }: { l: ListingRow; defaultOpen?: b
                 <Link className="btn btn-small" to={`/listings/${l.id}`}>Manage photos</Link>
               </div>
               {detail.data === undefined ? <span className="sk sk-block" /> : photos.length === 0 ? (
-                <p className="muted listing-empty">No photos yet. Add some on the listing page.</p>
+                <p className="muted listing-empty">{w('No photos yet. Add some on the listing page.')}</p>
               ) : (
                 <>
                   <ul className="media-grid">{photos.slice(0, 12).map((p, i) => <li key={p.id}><img src={p.url} alt={p.altText ?? `Photo ${i + 1}`} loading="lazy" /></li>)}</ul>
@@ -171,14 +171,14 @@ export function ListingCard({ l, defaultOpen }: { l: ListingRow; defaultOpen?: b
             <>
               <div className="listing-panel-head">
                 <h3>Details</h3>
-                <Link className="btn btn-small" to={`/listings/${l.id}`}>Open full listing</Link>
+                <Link className="btn btn-small" to={`/listings/${l.id}`}>{w('Open full listing')}</Link>
               </div>
               <dl className="detail-grid">
                 {([['Price', money(f.price)], ['Beds', f.beds], ['Baths', f.baths], ['Sq ft', f.sqft?.toLocaleString('en-US')], ['Type', f.propertyType], ['Status', f.listingStatus], ['MLS #', f.mlsNumber], ['Listed by', f.listedBy]] as [string, ReactNode][])
                   .filter(([, v]) => v !== undefined && v !== null && v !== '').map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
               </dl>
               {f.description && <p className="listing-desc">{f.description}</p>}
-              {detail.data?.source_url && <p className="small"><a href={detail.data.source_url} target="_blank" rel="noreferrer">Original listing page<span className="sr-only"> (opens in a new tab)</span></a></p>}
+              {detail.data?.source_url && <p className="small"><a href={detail.data.source_url} target="_blank" rel="noreferrer">{w('Original listing page')}<span className="sr-only"> (opens in a new tab)</span></a></p>}
             </>
           )}
         </div>

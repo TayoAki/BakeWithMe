@@ -22,8 +22,8 @@ function RunCard({ runId }: { runId: string }) {
       <div className="chat-card-head">
         <IconTile name={run.status === 'needs_attention' ? 'alert' : run.status === 'completed' ? 'check' : 'listings'} tone={['needs_input', 'needs_review'].includes(run.status) ? 'warm' : undefined} />
         <div className="chat-card-title">
-          <p className="chat-card-name">{run.listing_title ?? 'Listing'}</p>
-          <p className="muted small">Instagram launch</p>
+          <p className="chat-card-name">{run.listing_title ?? w('Listing')}</p>
+          <p className="muted small">{w('Instagram launch')}</p>
         </div>
         <Chip status={run.paused && !['completed', 'cancelled'].includes(run.status) ? 'paused' : run.status} />
       </div>
@@ -53,7 +53,7 @@ function MessageCard({ card }: { card: Card }) {
           {l?.cover && <Link to={`/listings/${card.listingId}`} className="chat-listing-cover" aria-label={`Open ${l.title}`}><img src={l.cover} alt="" loading="lazy" /><span className="chat-listing-count">{l.photos} {l.photos === 1 ? 'photo' : 'photos'}</span></Link>}
           <div className="chat-listing-body">
             <div className="chat-card-head">
-              <div className="chat-card-title"><p className="chat-card-name">{l?.title ?? 'Listing'}</p><p className="muted small">{place || 'Listing'}</p></div>
+              <div className="chat-card-title"><p className="chat-card-name">{l?.title ?? w('Listing')}</p><p className="muted small">{place || w('Listing')}</p></div>
               {l && <Chip status={l.status} />}
             </div>
             {line && <p className="chat-listing-facts">{line}</p>}
@@ -61,9 +61,9 @@ function MessageCard({ card }: { card: Card }) {
               {l?.status !== 'verified'
                 ? <Link className="btn btn-primary btn-small" to={`/listings/${card.listingId}`}>Check and confirm</Link>
                 : run
-                  ? <Link className="btn btn-primary btn-small" to={`/runs/${run.id}`}>Open its launch</Link>
-                  : <button type="button" className="btn btn-primary btn-small" disabled={busy} onClick={() => send(`Launch ${l.title}`)}>Draft the posts</button>}
-              {l?.status === 'verified' && <Link className="btn btn-small" to={`/listings/${card.listingId}`}>Open listing</Link>}
+                  ? <Link className="btn btn-primary btn-small" to={`/runs/${run.id}`}>{w('Open its launch')}</Link>
+                  : <button type="button" className="btn btn-primary btn-small" disabled={busy} onClick={() => send(`${w('Launch')} ${l.title}`)}>Draft the posts</button>}
+              {l?.status === 'verified' && <Link className="btn btn-small" to={`/listings/${card.listingId}`}>{w('Open listing')}</Link>}
               {extra.slice(0, 2).map((o) => <button key={o.message} type="button" className="btn btn-small" disabled={busy} onClick={() => send(o.message)}>{o.label}</button>)}
             </div>
           </div>
@@ -180,11 +180,11 @@ export function ChatPane({ threads, threadId, setThreadId, onNew, inputRef, chat
     { label: 'Change a caption', icon: 'review', run: () => { setText('Make post 1 '); inputRef.current?.focus(); } },
     say('Pause this run', 'alert', 'pause'),
   ] : /^\/listings\/[^/]+/.test(path) ? [
-    say('Launch this listing', 'listings', 'launch'),
+    say(w('Launch this listing'), 'listings', 'launch'),
     say('What needs me?', 'today'),
     { label: w('Paste a listing link'), icon: 'external', run: () => { setPlaceholder(w('Paste the listing link here')); inputRef.current?.focus(); } },
   ] : [
-    { label: w('Launch a listing'), icon: 'listings', run: () => { setText(isStore() ? 'Drop ' : 'Launch '); inputRef.current?.focus(); } },
+    { label: w('Launch a listing'), icon: 'listings', run: () => { setText(isStore() ? 'Drop ' : w('Launch ')); inputRef.current?.focus(); } },
     say('What needs me?', 'today'),
     { label: w('Paste a listing link'), icon: 'external', run: () => { setPlaceholder(w('Paste the listing link here')); inputRef.current?.focus(); } },
   ];

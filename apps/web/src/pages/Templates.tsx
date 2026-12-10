@@ -16,9 +16,9 @@ interface Saved { id: string; title: string; template: string; size: string; siz
 /** One thing that can be made, whether it becomes a post or a design to download. */
 interface Item { id: string; social: boolean; tab: string; section: string; name: string; about: string; sketch: string; fields: TField[]; sizes: Size[]; listing: 'required' | 'optional' | 'none'; note: string }
 
-const WRITES = { facts: 'Filled from the listing', model: 'Written by Shebly', agent: 'Uses your words' } as const;
+const WRITES = { facts: w('Filled from the listing'), model: 'Written by Shebly', agent: 'Uses your words' } as const;
 const SOCIAL = 'Social posts', MINE = 'Your designs';
-const SECTION: Record<string, string> = { Listing: 'About the listing', Teach: 'Teach something', Engage: 'Start a conversation' };
+const SECTION: Record<string, string> = { Listing: w('About the listing'), Teach: 'Teach something', Engage: 'Start a conversation' };
 const ORDER = ['Checklists', 'Postcards', 'Newsletters', 'Door hangers', 'Store', 'Business branding', 'Flyers and forms', 'Presentations', 'Guides'];
 const SKETCH: Record<string, string> = { Checklists: 'list', Postcards: 'wide', Newsletters: 'stats', 'Door hangers': 'tall', 'Business branding': 'card', 'Flyers and forms': 'list', Presentations: 'wide', Guides: 'photo', Facebook: 'wide', number: 'card', quote: 'card' };
 

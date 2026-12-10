@@ -45,7 +45,7 @@ function AddListing({ onClose }: { onClose: () => void }) {
             {(id, hint) => <input id={id} type="text" inputMode="url" required placeholder="https://yourbrand.com" aria-describedby={hint} value={url} onChange={(e) => setUrl(e.target.value)} />}
           </Field>
         ) : mode === 'url' ? (
-          <Field label="Listing page link" hint={isStore() ? 'Shebly reads your store\'s public product page for details and photos. You confirm everything before anything is drafted.' : 'Shebly reads the public page for facts and photos. You confirm everything before anything is drafted.'}>
+          <Field label={w('Listing page link')} hint={isStore() ? 'Shebly reads your store\'s public product page for details and photos. You confirm everything before anything is drafted.' : 'Shebly reads the public page for facts and photos. You confirm everything before anything is drafted.'}>
             {(id, hint) => <input id={id} type="url" required placeholder="https://" aria-describedby={hint} value={url} onChange={(e) => setUrl(e.target.value)} />}
           </Field>
         ) : isStore() ? (
@@ -79,14 +79,14 @@ export function ListingsPage() {
   const setAdding = (v: boolean) => setParams(v ? { add: '1' } : {}, { replace: true });
   return (
     <div className="page page-wide">
-      <PageHeader title="Listings" actions={!adding && <><Link className="btn" to="/listings/changes"><Icon name="refresh" size={16} />{w('Listing changes')}</Link><button type="button" className={isStore() ? 'btn' : 'btn btn-primary'} onClick={() => setAdding(true)}><Icon name="plus" size={16} />{w('Add listing')}</button>{isStore() && !picking && <button type="button" className="btn btn-primary" onClick={() => setParams({ pick: '1' }, { replace: true })}>Pick from your store</button>}</>} />
+      <PageHeader title={w('Listings')} actions={!adding && <><Link className="btn" to="/listings/changes"><Icon name="refresh" size={16} />{w('Listing changes')}</Link><button type="button" className={isStore() ? 'btn' : 'btn btn-primary'} onClick={() => setAdding(true)}><Icon name="plus" size={16} />{w('Add listing')}</button>{isStore() && !picking && <button type="button" className="btn btn-primary" onClick={() => setParams({ pick: '1' }, { replace: true })}>Pick from your store</button>}</>} />
       {picking && <StorePicker onClose={() => setParams({}, { replace: true })} />}
       {adding && <AddListing onClose={() => setAdding(false)} />}
       <PageState q={q}>{(rows) => rows.length === 0 ? (
         !adding ? (
-          <Empty title="No listings yet">
+          <Empty title={w('No listings yet')}>
             <p className="muted">{w('Paste a listing link or enter the facts yourself. Once a listing is confirmed, Shebly can draft its posts and story.')}</p>
-            <div className="row center"><button type="button" className="btn btn-primary" onClick={() => setAdding(true)}>Add your first listing</button></div>
+            <div className="row center"><button type="button" className="btn btn-primary" onClick={() => setAdding(true)}>{w('Add your first listing')}</button></div>
           </Empty>
         ) : null
       ) : (

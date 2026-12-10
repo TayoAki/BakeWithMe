@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import type { Post, RunDetail } from './api';
 import { Chip, Icon, fmtLocal } from './ui';
+import { w } from './product';
 
 const ico = (d: React.ReactNode, size = 26) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{d}</svg>;
 
@@ -92,7 +93,7 @@ export function PostPreview({ post, detail, onClose }: { post: Post; detail: Run
               {d?.status === 'confirmed' && d.permalink
                 ? <a className="btn btn-primary btn-block btn-large" href={d.permalink} target="_blank" rel="noreferrer">View on Instagram<span className="sr-only"> (opens in a new tab)</span></a>
                 : d?.status === 'needs_attention'
-                  ? <Link className="btn btn-primary btn-block btn-large" to={`/runs/${detail.run.id}`} onClick={onClose}>Open the launch to fix it</Link>
+                  ? <Link className="btn btn-primary btn-block btn-large" to={`/runs/${detail.run.id}`} onClick={onClose}>{w('Open the launch to fix it')}</Link>
                   : <Link className="btn btn-primary btn-block btn-large" to={`/runs/${detail.run.id}/review`} onClick={onClose}>{ico(<><path d="m4.5 19.500 1-4L16 5a2.100 2.100 0 0 1 3 3L8.500 18.500z" /><path d="m14.500 6.500 3 3" /></>, 20)}Edit post</Link>}
             </div>
           </div>

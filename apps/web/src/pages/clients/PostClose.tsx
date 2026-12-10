@@ -4,6 +4,7 @@ import { api } from '../../api';
 import { useAction, useQuery } from '../../hooks';
 import { Avatar, Empty, ErrorNote, Field, Icon, PageHeader, PageState, Tabs, Thumb } from '../../ui';
 import { ClientNav, TouchPanel, dueLabel, longDate, shortDate, type Touch } from './shared';
+import { w } from '../../product';
 
 interface Client { igHandle: string | null; igKnown: boolean; dmOpen: boolean; dmOpenUntil: string | null; id: string; name: string; email: string | null; phone: string | null; address: string; closedOn: string | null; ownerName: string | null; cover: string | null; plan: Touch[] }
 interface Data { instagram: { handle: string | null; canMessage: boolean }; clients: Client[]; carePlan: { key: string; label: string; days: number }[]; contacts: { id: string; name: string }[]; emailConfigured: boolean; canManage: boolean }
@@ -15,10 +16,10 @@ function AddFollowUp({ d, onDone }: { d: Data; onDone: (id?: string) => Promise<
   const save = (e: React.FormEvent) => { e.preventDefault(); void act.run('add', async () => { const r = await api<{ id: string }>('/api/post-close', { body: v.contactId ? { contactId: v.contactId, closedOn: v.closedOn } : { ...v, contactId: undefined } }); await onDone(r.id); }); };
   return (
     <form className="card stack" onSubmit={save}>
-      <h2>Add a client who closed</h2>
-      <p className="muted">Their care plan is scheduled from the closing date: welcome home, a 30-day check-in, a review request, six months, and the home anniversary.</p>
+      <h2>{w('Add a client who closed')}</h2>
+      <p className="muted">{w('Their care plan is scheduled from the closing date: welcome home, a 30-day check-in, a review request, six months, and the home anniversary.')}</p>
       <div className="lead-grid">
-        {d.contacts.length > 0 && <Field label="Client">{(i) => <select id={i} value={v.contactId} onChange={(e) => setV({ ...v, contactId: e.target.value })}><option value="">Someone new</option>{d.contacts.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>}</Field>}
+        {d.contacts.length > 0 && <Field label={w('Client')}>{(i) => <select id={i} value={v.contactId} onChange={(e) => setV({ ...v, contactId: e.target.value })}><option value="">Someone new</option>{d.contacts.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>}</Field>}
         <Field label="Closing date">{(i) => <input id={i} type="date" required value={v.closedOn} onChange={(e) => setV({ ...v, closedOn: e.target.value })} />}</Field>
         {!v.contactId && <>
           <Field label="Name">{(i) => <input id={i} type="text" required maxLength={100} value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} />}</Field>
@@ -76,12 +77,12 @@ export function PostClosePage() {
       <PageState q={q}>{(data) => (
         <>
           {adding && <AddFollowUp d={data} onDone={async () => { setAdding(false); await q.reload(); }} />}
-          <Tabs label="Post-close sections" value={tab} onChange={setTab} tabs={[{ id: 'upcoming', label: 'Upcoming', count: soon.length || undefined }, { id: 'clients', label: 'Past clients', count: data.clients.length }, { id: 'plans', label: 'Care plans' }]} />
+          <Tabs label="Post-close sections" value={tab} onChange={setTab} tabs={[{ id: 'upcoming', label: 'Upcoming', count: soon.length || undefined }, { id: 'clients', label: w('Past clients'), count: data.clients.length }, { id: 'plans', label: 'Care plans' }]} />
           {tab === 'plans' ? (
-            <section className="card stack"><div><h2>Homeowner care plan</h2><p className="muted">Every client who closes gets these touches. Each one is drafted for you and goes out only when you approve it. Closing a transaction starts the plan automatically.</p></div>
+            <section className="card stack"><div><h2>Homeowner care plan</h2><p className="muted">{w('Every client who closes gets these touches. Each one is drafted for you and goes out only when you approve it. Closing a transaction starts the plan automatically.')}</p></div>
               <ol className="seq-steps">{data.carePlan.map((p, n) => <li key={p.key}><span className="seq-n">{n + 1}</span><span><strong>{p.label}</strong><span className="muted small">{p.days === 1 ? 'The day after closing' : p.days < 60 ? `${p.days} days after closing` : p.days < 300 ? 'Six months after closing' : 'One year after closing'}</span></span></li>)}</ol></section>
           ) : data.clients.length === 0 ? (
-            <Empty title="No past clients yet"><p className="muted">Add a client who has closed, or mark a transaction closed, and their care plan is scheduled for you.</p></Empty>
+            <Empty title={w('No past clients yet')}><p className="muted">{w('Add a client who has closed, or mark a transaction closed, and their care plan is scheduled for you.')}</p></Empty>
           ) : tab === 'clients' ? (
             <div className="seq-grid">{data.clients.map((c) => (
               <section key={c.id} className="card stack"><header className="who-head"><Avatar name={c.name} /><div><h2>{c.name}</h2><p className="muted">{c.address}{c.closedOn ? ` · Closed ${longDate(c.closedOn)}` : ''}</p></div></header>

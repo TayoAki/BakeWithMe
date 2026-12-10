@@ -4,6 +4,7 @@ import { api, getWorkspaceId } from '../../api';
 import { useAction, useAnnounce, useQuery } from '../../hooks';
 import { Avatar, Empty, ErrorNote, Field, Icon, PageHeader, PageState, Tabs, Thumb, relTime } from '../../ui';
 import { ClientNav, dueLabel, longDate, shortDate } from './shared';
+import { w } from '../../product';
 
 interface Row { id: string; title: string; side: 'buyer' | 'seller'; clientName: string; status: 'under_contract' | 'closed' | 'cancelled'; closingAt: string | null; coordinator: string | null; total: number; done: number; cover: string | null; next: { title: string; dueOn: string; owner: string } | null }
 interface List { transactions: Row[]; canManage: boolean; team: { id: string; name: string }[]; listings: { id: string; title: string }[]; contacts: { id: string; name: string }[] }
@@ -36,8 +37,8 @@ function NewTransaction({ d, onDone }: { d: List; onDone: (id?: string) => Promi
         <Field label="Property">{(i) => <select id={i} value={v.listingId} onChange={set('listingId')}><option value="">Another address</option>{d.listings.map((l) => <option key={l.id} value={l.id}>{l.title}</option>)}</select>}</Field>
         {!v.listingId && <Field label="Address">{(i) => <input id={i} type="text" required maxLength={200} value={v.title} onChange={set('title')} />}</Field>}
         <Field label="You represent the">{(i) => <select id={i} value={v.side} onChange={set('side')}><option value="buyer">Buyer</option><option value="seller">Seller</option></select>}</Field>
-        <Field label="Client">{(i) => <select id={i} value={v.contactId} onChange={set('contactId')}><option value="">Type a name</option>{d.contacts.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>}</Field>
-        {!v.contactId && <Field label="Client name">{(i) => <input id={i} type="text" maxLength={100} value={v.clientName} onChange={set('clientName')} />}</Field>}
+        <Field label={w('Client')}>{(i) => <select id={i} value={v.contactId} onChange={set('contactId')}><option value="">Type a name</option>{d.contacts.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>}</Field>
+        {!v.contactId && <Field label={w('Client name')}>{(i) => <input id={i} type="text" maxLength={100} value={v.clientName} onChange={set('clientName')} />}</Field>}
         <Field label="Contract date">{(i) => <input id={i} type="date" required value={v.contractOn} onChange={set('contractOn')} />}</Field>
         <Field label="Closing date">{(i) => <input id={i} type="date" min={v.contractOn} value={v.closingDate} onChange={set('closingDate')} />}</Field>
         <Field label="Closing time">{(i) => <input id={i} type="time" step={900} value={v.closingTime} onChange={set('closingTime')} />}</Field>

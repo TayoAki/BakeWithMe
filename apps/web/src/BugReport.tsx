@@ -4,7 +4,7 @@ import { useLocation } from 'react-router-dom';
 import { api, setApiErrorListener } from './api';
 import { useAction } from './hooks';
 import { ErrorNote, Field } from './ui';
-import { product } from './product';
+import { product, w } from './product';
 
 // The last thing the server refused, kept so a report can include it without the person copying it.
 let lastError = '';
@@ -49,7 +49,7 @@ export function BugReport({ onClose }: { onClose: () => void }) {
               {(id, hint) => <input id={id} type="file" accept="image/png,image/jpeg,image/webp" aria-describedby={hint} onChange={(e) => setShot(e.target.files?.[0] ?? null)} />}
             </Field>
             {tooBig && <p className="note note-red" role="alert">That image is larger than 6 MB. Choose a smaller one.</p>}
-            <p className="muted small">Sent with your report: this page ({page}), your browser and screen size{lastError ? ', and the last error the app showed you' : ''}. Nothing from your listings or messages is attached.</p>
+            <p className="muted small">Sent with your report: this page ({page}), your browser and screen size{lastError ? ', and the last error the app showed you' : ''}{w('. Nothing from your listings or messages is attached.')}</p>
             <ErrorNote error={act.error} />
             <div className="row wrap">
               <button type="submit" className="btn btn-primary" disabled={message.trim().length < 5 || tooBig || !!act.busy}>{act.busy ? 'Sending…' : 'Send report'}</button>

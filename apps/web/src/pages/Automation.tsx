@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { useAction, useAnnounce, useQuery } from '../hooks';
 import { ErrorNote, hourLabel } from '../ui';
+import { w } from '../product';
 
 interface Plan { cadence: 'weekly' | 'biweekly' | 'monthly'; weekday: number; hour: number; active: boolean; nextRunAt: string; lastRunAt: string | null; lastRunId: string | null }
 interface Change { id: string; changes: { field: string; label: string }[]; detectedAt: string }
@@ -22,7 +23,7 @@ export function AutomationCard({ listingId, onChanged }: { listingId: string; on
   const d = q.data;
   if (!d) return <section className="card"><ErrorNote error={q.error} /><span className="sk sk-block" /></section>;
   const save = (next: typeof plan) => { setPlan(next); void act.run('plan', async () => { await api(`/api/listings/${listingId}/recurring`, { method: 'PUT', body: next }); announce(next.active ? 'Recurring content is on.' : 'Recurring content is off.'); await q.reload(); }); };
-  const resolve = (action: 'apply' | 'dismiss') => void act.run(action, async () => { await api(`/api/listing-changes/${d.change!.id}/${action}`, { body: {} }); announce(action === 'apply' ? 'Facts updated. Confirm the listing again.' : 'Change dismissed.'); await q.reload(); await onChanged(); });
+  const resolve = (action: 'apply' | 'dismiss') => void act.run(action, async () => { await api(`/api/listing-changes/${d.change!.id}/${action}`, { body: {} }); announce(action === 'apply' ? w('Facts updated. Confirm the listing again.') : 'Change dismissed.'); await q.reload(); await onChanged(); });
   const check = () => void act.run('check', async () => { const r = await api<{ changed: boolean }>(`/api/listings/${listingId}/check`, { body: {} }); setResult(r.changed ? null : 'The source page matches the facts on file.'); await q.reload(); });
   const monitor = () => void act.run('monitor', async () => { await api(`/api/listings/${listingId}/monitor`, { method: 'PUT', body: { monitor: !d.monitor } }); await q.reload(); });
   return (
@@ -31,14 +32,14 @@ export function AutomationCard({ listingId, onChanged }: { listingId: string; on
       {d.change && (
         <div className="note note-amber change-note" role="status">
           <div><strong>The source page changed.</strong><ul>{d.change.changes.map((c) => <li key={c.field}>{c.label}</li>)}</ul>
-            <p className="small">Updating the facts stops posts approved with the old ones until you confirm the listing again.</p></div>
+            <p className="small">{w('Updating the facts stops posts approved with the old ones until you confirm the listing again.')}</p></div>
           <div className="row wrap"><button type="button" className="btn btn-small btn-primary" disabled={!!act.busy} onClick={() => resolve('apply')}>Update the facts</button><button type="button" className="btn btn-small" disabled={!!act.busy} onClick={() => resolve('dismiss')}>Ignore</button></div>
         </div>
       )}
       <div className="switch-row">
         <div>
           <p className="switch-label" id="rec-label">Recurring content</p>
-          <p className="muted" id="rec-hint">{plan.active && d.recurring ? `Next set of drafts ${when(d.recurring.nextRunAt)}. They always wait for your review.` : 'Shebly drafts a fresh set of posts for this listing on a schedule. Nothing publishes without your approval.'}</p>
+          <p className="muted" id="rec-hint">{plan.active && d.recurring ? `Next set of drafts ${when(d.recurring.nextRunAt)}. They always wait for your review.` : w('Shebly drafts a fresh set of posts for this listing on a schedule. Nothing publishes without your approval.')}</p>
         </div>
         <button type="button" role="switch" aria-checked={plan.active} aria-labelledby="rec-label" aria-describedby="rec-hint" className="switch" disabled={!!act.busy} onClick={() => save({ ...plan, active: !plan.active })}><span className="switch-knob" /><span className="switch-text">{plan.active ? 'On' : 'Off'}</span></button>
       </div>
@@ -54,12 +55,12 @@ export function AutomationCard({ listingId, onChanged }: { listingId: string; on
         <div className="switch-row">
           <div>
             <p className="switch-label" id="mon-label">Watch the source page</p>
-            <p className="muted" id="mon-hint">Checks the original listing page once a day for a new price, status or size and tells you before anything is changed. {d.lastCheckedAt ? `Last checked ${when(d.lastCheckedAt)}.` : 'Not checked yet.'} {result}</p>
+            <p className="muted" id="mon-hint">{w('Checks the original listing page once a day for a new price, status or size and tells you before anything is changed. ')}{d.lastCheckedAt ? `Last checked ${when(d.lastCheckedAt)}.` : 'Not checked yet.'} {result}</p>
             <button type="button" className="btn btn-small" disabled={!!act.busy} onClick={check}>{act.busy === 'check' ? 'Checking…' : 'Check now'}</button>
           </div>
           <button type="button" role="switch" aria-checked={d.monitor} aria-labelledby="mon-label" aria-describedby="mon-hint" className="switch" disabled={!!act.busy} onClick={monitor}><span className="switch-knob" /><span className="switch-text">{d.monitor ? 'On' : 'Off'}</span></button>
         </div>
-      ) : <p className="muted small">This listing was entered by hand, so there is no source page to watch.</p>}
+      ) : <p className="muted small">{w('This listing was entered by hand, so there is no source page to watch.')}</p>}
       <ErrorNote error={act.error} />
     </section>
   );

@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, getWorkspaceId } from '../api';
 import { useAction, useAnnounce, useQuery } from '../hooks';
 import { ErrorNote, Field, Icon, PageState, initials } from '../ui';
+import { w } from '../product';
 
 interface Option { label: string; goto?: string; outcome?: string; priceMin?: number; priceMax?: number; bedsMin?: number }
 interface Result { imageAssetId?: string | null; headline: string; body: string; showListings: boolean; ctaLabel: string; ctaUrl: string }
@@ -83,7 +84,7 @@ function Preview({ q, step, outcomeId }: { q: Quiz; step: Step; outcomeId: strin
             {r.imageAssetId && <img className="qz-rimg" src={img(r.imageAssetId)} alt="" />}
             <h3 className="qz-h">{r.headline || 'Homes that may fit'}</h3>
             {r.body && <p className="muted">{r.body}</p>}
-            {r.showListings && <p className="qz-card"><span className="qz-thumb" />Your confirmed listings that fit the answers</p>}
+            {r.showListings && <p className="qz-card"><span className="qz-thumb" />{w('Your confirmed listings that fit the answers')}</p>}
             {r.ctaLabel && r.ctaUrl && <span className="qz-go">{r.ctaLabel}</span>}
           </>
         )}
@@ -119,7 +120,7 @@ export function QuizBuilderPage() {
   }, [p]);
 
   if (!p) return <div className="page page-xl"><PageState q={q}>{() => null}</PageState></div>;
-  if (p.kind !== 'quiz') return <div className="page"><p className="muted">This page is not a quiz. <Link to="/leads">Back to lead capture</Link></p></div>;
+  if (p.kind !== 'quiz') return <div className="page"><p className="muted">This page is not a quiz. <Link to="/leads">{w('Back to lead capture')}</Link></p></div>;
   const c = p.content;
   const edit = (next: Partial<Content>) => { dirty.current = true; setP({ ...p, content: { ...c, ...next } }); };
   const n = c.questions.findIndex((x) => x.id === step);
@@ -137,7 +138,7 @@ export function QuizBuilderPage() {
   const flush = async () => { if (dirty.current) { await api(`/api/pages/${p.id}`, { method: 'PATCH', body: { title: p.title, content: p.content } }); dirty.current = false; setState('saved'); } };
   const publish = () => void act.run('pub', async () => { await flush(); const r = await api<Quiz>(`/api/pages/${p.id}`, { method: 'PATCH', body: { published: !p.published } }); setP({ ...p, published: r.published }); announce(r.published ? 'Your quiz is live.' : 'Your quiz is no longer public.'); });
   const preview = () => void act.run('prev', async () => { await flush(); window.open(`/api/pages/${p.id}/preview?ws=${getWorkspaceId()}`, '_blank', 'noopener'); });
-  const remove = () => { if (window.confirm(`Delete the quiz "${p.title}"? Its link stops working. Leads it collected are kept.`)) void act.run('del', async () => { await api(`/api/pages/${p.id}`, { method: 'DELETE' }); navigate('/leads?tab=quizzes'); }); };
+  const remove = () => { if (window.confirm(`Delete the quiz "${p.title}"? Its link stops working. ${w('Leads it collected are kept.')}`)) void act.run('del', async () => { await api(`/api/pages/${p.id}`, { method: 'DELETE' }); navigate('/leads?tab=quizzes'); }); };
   // Results: the default one, plus any the agent adds. `cur` is the one being edited.
   const cur: Result = c.outcomes.find((o) => o.id === outcomeId) ?? c.result;
   const curOutcome = c.outcomes.find((o) => o.id === outcomeId) ?? null;
@@ -183,7 +184,7 @@ export function QuizBuilderPage() {
                 <span className="qz-moves"><button type="button" className="icon-btn" disabled={k === 0} aria-label={`Move ${x.title || x.label} up`} onClick={() => moveQ(k, k - 1)}><Icon name="up" size={16} /></button><button type="button" className="icon-btn" disabled={k === c.questions.length - 1} aria-label={`Move ${x.title || x.label} down`} onClick={() => moveQ(k, k + 1)}><Icon name="down" size={16} /></button></span>
               </li>
             ))}
-            <li className="qz-sep"><button type="button" className={`qz-step ${step === 'capture' ? 'is-on' : ''}`} onClick={() => setStep('capture')}><Icon name="capture" size={22} />Lead capture</button></li>
+            <li className="qz-sep"><button type="button" className={`qz-step ${step === 'capture' ? 'is-on' : ''}`} onClick={() => setStep('capture')}><Icon name="capture" size={22} />{w('Lead capture')}</button></li>
             <li><button type="button" className={`qz-step ${step === 'result' ? 'is-on' : ''}`} onClick={() => setStep('result')}><Icon name="doc" size={22} />Results{c.outcomes.length ? ` (${c.outcomes.length + 1})` : ''}</button></li>
           </ul>
           <button type="button" className="btn btn-block" disabled={c.questions.length >= 12} onClick={addQ}><Icon name="plus" size={18} />Add question</button>
@@ -200,11 +201,11 @@ export function QuizBuilderPage() {
               <hr className="rule" />
               <h3>Photo at the top</h3>
               <div className="segmented segmented-scroll" role="group" aria-label="Photo at the top of the quiz">
-                <button type="button" aria-pressed={c.cover === 'auto'} onClick={() => edit({ cover: 'auto' })}>Newest listing photo</button>
+                <button type="button" aria-pressed={c.cover === 'auto'} onClick={() => edit({ cover: 'auto' })}>{w('Newest listing photo')}</button>
                 <button type="button" aria-pressed={c.cover === 'custom'} onClick={() => edit({ cover: 'custom' })}>My own photo</button>
                 <button type="button" aria-pressed={c.cover === 'none'} onClick={() => edit({ cover: 'none' })}>No photo</button>
               </div>
-              {c.cover === 'auto' && <p className="muted small">{p.cover ? 'Uses the cover photo of your most recently confirmed listing, and changes when you confirm a new one.' : 'You have no confirmed listing with photos yet, so no photo shows.'}</p>}
+              {c.cover === 'auto' && <p className="muted small">{p.cover ? w('Uses the cover photo of your most recently confirmed listing, and changes when you confirm a new one.') : w('You have no confirmed listing with photos yet, so no photo shows.')}</p>}
               {c.cover === 'custom' && <PhotoField pageId={p.id} label="Your photo" hint="Shown wide across the top. JPEG, PNG or WebP." assetId={c.coverAssetId} onChange={(a) => edit({ coverAssetId: a })} />}
             </>
           )}
@@ -212,7 +213,7 @@ export function QuizBuilderPage() {
             <>
               <div className="card-title-row"><h2>{question.title || 'Question'}</h2><button type="button" className="btn btn-quiet btn-small" disabled={c.questions.length <= 1} onClick={delQ}>Delete question</button></div>
               <Field label="Question">{(i) => <input id={i} type="text" maxLength={120} value={question.label} onChange={(e) => setQ({ label: e.target.value })} />}</Field>
-              <Field label="Step name" hint="Shown in your leads next to the answer.">{(i, h) => <input id={i} aria-describedby={h} type="text" maxLength={40} value={question.title} onChange={(e) => setQ({ title: e.target.value })} />}</Field>
+              <Field label="Step name" hint={w('Shown in your leads next to the answer.')}>{(i, h) => <input id={i} aria-describedby={h} type="text" maxLength={40} value={question.title} onChange={(e) => setQ({ title: e.target.value })} />}</Field>
               <div className="qz-type">
                 <div className="field"><label htmlFor={ids.type}>Answer type</label><select id={ids.type} value={question.type} onChange={(e) => setQ({ type: e.target.value as 'single' | 'multi' })}><option value="single">Single choice</option><option value="multi">Multiple choice</option></select></div>
                 <div className="field"><span id="req-label" className="field-label">Required</span><button type="button" role="switch" aria-checked={question.required} aria-labelledby="req-label" className="toggle toggle-warm" onClick={() => setQ({ required: !question.required })}><span /></button></div>
@@ -255,14 +256,14 @@ export function QuizBuilderPage() {
                 </div>
               )}
               <hr className="rule" />
-              <h3>Lead capture</h3>
+              <h3>{w('Lead capture')}</h3>
               <dl className="kv2"><div><dt>Placement</dt><dd>{c.capture.placement === 'before' ? 'Before results' : 'After results'}</dd></div><div><dt>Fields</dt><dd>First name, {fields}</dd></div><div><dt>Marketing opt-in</dt><dd>{c.optIn ? 'Optional' : 'Not shown'}</dd></div></dl>
               <p><button type="button" className="link-btn" onClick={() => setStep('capture')}>Edit capture settings</button></p>
             </>
           )}
           {step === 'capture' && (
             <>
-              <h2>Lead capture</h2>
+              <h2>{w('Lead capture')}</h2>
               <p className="muted">People coming from Instagram would rather give a handle than an email, so the handle is asked for first.</p>
               <div className="form-rows">
                 <label htmlFor={ids.place}>Placement</label>
@@ -276,7 +277,7 @@ export function QuizBuilderPage() {
                 const only = (['instagram', 'email', 'phone'] as const).filter((x) => c.capture[x]).length === 1 && c.capture[k];
                 return <label key={k} className="check"><input type="checkbox" checked={c.capture[k]} disabled={only} onChange={(e) => edit({ capture: { ...c.capture, [k]: e.target.checked } })} /> {k === 'instagram' ? 'Instagram handle' : k === 'email' ? 'Email' : 'Phone'}</label>;
               })}
-              <p className="muted small">A visitor must give at least one of the fields you ask for, and always ticks a box agreeing to be contacted. New leads land in Lead capture → Leads.</p>
+              <p className="muted small">{w('A visitor must give at least one of the fields you ask for, and always ticks a box agreeing to be contacted. New leads land in Lead capture → Leads.')}</p>
             </>
           )}
           {step === 'result' && (
@@ -290,16 +291,16 @@ export function QuizBuilderPage() {
               <div className="row"><button type="button" className="btn btn-small" disabled={c.outcomes.length >= 6} onClick={addOutcome}><Icon name="plus" size={16} />Add a result</button></div>
               <hr className="rule" />
               <div className="card-title-row"><h3>{curOutcome ? curOutcome.name || 'Result' : 'Standard result'}</h3>{curOutcome && <button type="button" className="btn btn-quiet btn-small" onClick={delOutcome}>Delete result</button>}</div>
-              {curOutcome && <Field label="Name" hint="For you only. It is saved on each lead so you know which result they got.">{(i, h) => <input id={i} aria-describedby={h} type="text" maxLength={60} value={curOutcome.name} onChange={(e) => setR({ name: e.target.value })} />}</Field>}
+              {curOutcome && <Field label="Name" hint={w('For you only. It is saved on each lead so you know which result they got.')}>{(i, h) => <input id={i} aria-describedby={h} type="text" maxLength={60} value={curOutcome.name} onChange={(e) => setR({ name: e.target.value })} />}</Field>}
               <Field label="Headline">{(i) => <input id={i} type="text" maxLength={120} value={cur.headline} onChange={(e) => setR({ headline: e.target.value })} />}</Field>
               <Field label="Message">{(i) => <textarea id={i} rows={3} maxLength={600} value={cur.body} onChange={(e) => setR({ body: e.target.value })} />}</Field>
               <PhotoField key={curOutcome?.id ?? 'standard'} pageId={p.id} label="Result photo (optional)" hint="Shown above the headline. JPEG, PNG or WebP." assetId={cur.imageAssetId} onChange={(a) => setR({ imageAssetId: a })} />
-              <label className="check"><input type="checkbox" checked={cur.showListings} onChange={(e) => setR({ showListings: e.target.checked })} /> Show my confirmed listings that fit their answers</label>
+              <label className="check"><input type="checkbox" checked={cur.showListings} onChange={(e) => setR({ showListings: e.target.checked })} /> {w('Show my confirmed listings that fit their answers')}</label>
               <div className="lead-grid">
-                <Field label="Button label (optional)">{(i) => <input id={i} type="text" maxLength={40} placeholder="Message me on Instagram" value={cur.ctaLabel} onChange={(e) => setR({ ctaLabel: e.target.value })} />}</Field>
+                <Field label="Button label (optional)">{(i) => <input id={i} type="text" maxLength={40} placeholder={w('Message me on Instagram')} value={cur.ctaLabel} onChange={(e) => setR({ ctaLabel: e.target.value })} />}</Field>
                 <Field label="Button link">{(i) => <input id={i} type="url" maxLength={300} placeholder="https://" value={cur.ctaUrl} onChange={(e) => setR({ ctaUrl: e.target.value })} />}</Field>
               </div>
-              {p.handle && !cur.ctaUrl && <div className="row"><button type="button" className="btn btn-small" onClick={() => setR({ ctaLabel: cur.ctaLabel || 'Message me on Instagram', ctaUrl: `https://ig.me/m/${p.handle}` })}><Icon name="instagram" size={16} />Link the button to my Instagram messages</button></div>}
+              {p.handle && !cur.ctaUrl && <div className="row"><button type="button" className="btn btn-small" onClick={() => setR({ ctaLabel: cur.ctaLabel || w('Message me on Instagram'), ctaUrl: `https://ig.me/m/${p.handle}` })}><Icon name="instagram" size={16} />Link the button to my Instagram messages</button></div>}
             </>
           )}
         </section>

@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
-import { isStore } from '../product';
+import { isStore, w } from '../product';
 import { useAction, useAnnounce, useQuery } from '../hooks';
 import { Avatar, Chip, Empty, ErrorNote, Handle, Icon, PageHeader, PageState, Tabs, money, relTime } from '../ui';
 
@@ -14,7 +14,7 @@ export interface InboxItem {
 export interface Inbox { items: InboxItem[]; counts: { open: number; drafts: number; replied: number }; replyMode: 'off' | 'draft'; autoSend: boolean; connection: { handle: string; simulated: boolean; canInbox: boolean; canPrivateReply?: boolean } | null }
 export const INTENT: Record<string, { label: string; long: string; tone: 'red' | 'amber' | 'accent' | 'neutral' | 'green' }> = {
   showing: { label: 'Showing interest', long: 'Potential showing request', tone: 'amber' }, price: { label: 'Price question', long: 'Asked about the price', tone: 'amber' },
-  details: { label: 'Question', long: 'Asked about the home', tone: 'amber' }, availability: { label: 'Availability', long: 'Asked if it is still available', tone: 'amber' },
+  details: { label: 'Question', long: w('Asked about the home'), tone: 'amber' }, availability: { label: 'Availability', long: 'Asked if it is still available', tone: 'amber' },
   praise: { label: 'Kind words', long: 'A kind comment', tone: 'green' }, spam: { label: 'Spam', long: 'Looks like spam', tone: 'neutral' }, other: { label: 'General', long: 'General message', tone: 'neutral' },
 };
 const STORE_INTENT: typeof INTENT = { showing: { label: 'Wants to buy', long: 'Wants to buy or book a fitting', tone: 'amber' }, details: { label: 'Question', long: 'Asked about the product', tone: 'amber' } };
@@ -89,7 +89,7 @@ function Conversation({ item, canDm, onBack, onChanged }: { item: InboxItem; can
   const resolve = () => void act.run('resolve', async () => { await api(`/api/inbox/${item.id}/dismiss`, { body: {} }); announce('Marked resolved.'); await onChanged(); });
   const hide = (hidden: boolean) => { if (hidden && !window.confirm('Hide this comment on Instagram? Other people will no longer see it. The person who wrote it is not told.')) return; void act.run('hide', async () => { await api(`/api/inbox/${item.id}/hide`, { body: { hidden } }); announce(hidden ? 'Comment hidden on Instagram.' : 'Comment is visible on Instagram again.'); await onChanged(); }); };
   const addContact = () => void act.run('crm', async () => { const r = await api<{ id: string }>(`/api/inbox/${item.id}/contact`, { body: {} }); announce(`@${item.from} added to your CRM.`); await onChanged(); void r; });
-  const addLead = () => void act.run('lead', async () => { await api(`/api/inbox/${item.id}/lead`, { body: {} }); announce(`${item.from} added to your leads.`); await onChanged(); });
+  const addLead = () => void act.run('lead', async () => { await api(`/api/inbox/${item.id}/lead`, { body: {} }); announce(`${item.from} ${w('added to your leads.')}`); await onChanged(); });
   return (
     <section className="card convo" aria-label={`Conversation with ${item.from}`}>
       <header className="convo-head">
@@ -141,7 +141,7 @@ function Conversation({ item, canDm, onBack, onChanged }: { item: InboxItem; can
       <ErrorNote error={act.error} />
       <div className="row wrap">
         {item.contactId ? <Link className="btn btn-small" to={`/clients/nurture?contact=${item.contactId}`}><Icon name="leads" size={16} />Open in CRM</Link> : item.from && <button type="button" className="btn btn-small btn-primary" disabled={!!act.busy} onClick={addContact}><Icon name="leads" size={16} />Add to CRM</button>}
-        {item.leadId ? <Link className="btn btn-small" to={`/leads?tab=leads&lead=${item.leadId}`}><Icon name="capture" size={16} />Open in leads</Link> : <button type="button" className="btn btn-small" disabled={!!act.busy} onClick={addLead}><Icon name="capture" size={16} />Add to leads</button>}
+        {item.leadId ? <Link className="btn btn-small" to={`/leads?tab=leads&lead=${item.leadId}`}><Icon name="capture" size={16} />{w('Open in leads')}</Link> : <button type="button" className="btn btn-small" disabled={!!act.busy} onClick={addLead}><Icon name="capture" size={16} />{w('Add to leads')}</button>}
         {item.kind === 'comment' && !item.hiddenAt && <button type="button" className="btn btn-small btn-quiet" disabled={!!act.busy} onClick={() => hide(true)}>{act.busy === 'hide' ? 'Hiding…' : 'Hide on Instagram'}</button>}
         {open && item.draftReply && <Link className="btn btn-small btn-quiet" to={`/drafts?item=${item.id}`}>Open the draft</Link>}
       </div>
