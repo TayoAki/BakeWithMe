@@ -1167,7 +1167,8 @@ button.social-post-media { width: 100%; padding: 0; border: 0; cursor: zoom-in; 
 .pub-when { justify-items: end; }
 
 /* inbox and reply drafts */
-.convo-list { display: grid; gap: 14px; align-content: start; }
+.convo-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-content: start; min-width: 0; } .convo-list > * { min-width: 0; }
+.convo-list .search-field { max-width: none; flex: none; } .convo-list .chips { gap: 6px; } .convo-list .fchip { min-height: 36px; padding: 4px 12px; font-size: 14.5px; }
 .convo-rows { display: grid; }
 .convo-rows li + li { border-top: 1px solid var(--line); }
 .convo-row { display: flex; gap: 14px; width: 100%; padding: 14px 12px; border: 1px solid transparent; border-radius: 14px; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
