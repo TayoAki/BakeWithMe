@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, getWorkspaceId, type ListingRow } from '../api';
 import { useAction, useAnnounce, useQuery } from '../hooks';
 import { Chip, Empty, ErrorNote, Field, Icon, PageHeader, PageState, Tabs, relTime } from '../ui';
-import { w } from '../product';
+import { w, isStore } from '../product';
 
 interface Lead {
   id: string; source: string; name: string; email: string | null; phone: string | null; handle: string | null; message: string; answers: Record<string, string>;
@@ -217,7 +217,7 @@ function NewPage({ pages, onCreated }: { pages: PageRow[]; onCreated: (id: strin
         {!has('bio') && <div><h3>Link in bio</h3><p className="muted small">{w('One link for your Instagram profile: your listings, your other pages and a contact form.')}</p><button type="button" className="btn btn-small" disabled={!!act.busy} onClick={() => create('bio', { kind: 'bio' })}>Create</button></div>}
         <div><h3>Guide</h3><p className="muted small">A designed booklet with its own link for your bio. Shebly drafts the pages; you edit and publish.</p><Link className="btn btn-small" to="/leads?tab=guides">Open guides</Link></div>
         <div><h3>{w('Buyer quiz')}</h3><p className="muted small">Build a quiz one question at a time and send people to it from an Instagram post.</p><Link className="btn btn-small" to="/leads?tab=quizzes">Open quizzes</Link></div>
-        <div><h3>{w('Listing page')}</h3><p className="muted small">{w('Photos, facts and a showing request form for one home.')}</p>
+        <div><h3>{w('Listing page')}</h3><p className="muted small">{(isStore() ? 'Photos, details and a question form for one product.' : 'Photos, facts and a showing request form for one home.')}</p>
           <label htmlFor={ids.listing} className="sr-only">{w('Listing')}</label>
           <select id={ids.listing} value={listingId} onChange={(e) => setListingId(e.target.value)}><option value="">{w('Choose a listing')}</option>{free.map((l) => <option key={l.id} value={l.id}>{l.title}</option>)}</select>
           <button type="button" className="btn btn-small" disabled={!!act.busy || !listingId} onClick={() => create('listing', { kind: 'listing', listingId })}>Create</button></div>
