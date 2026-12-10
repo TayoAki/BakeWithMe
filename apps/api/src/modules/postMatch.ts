@@ -6,7 +6,8 @@ import { audit, emit, many, one, withWorkspace } from '../db.js';
 import { aiEnabled, completeJson } from '../lib/ai.js';
 import { HttpError } from '../lib/http.js';
 import { recordUsage } from '../lib/usage.js';
-import { postMedia } from '../providers/outstand.js';
+import { postPreview } from '../providers/outstand.js';
+import { videoFrame } from '../lib/videoFrame.js';
 import { storage } from '../lib/storage.js';
 import { config } from '../config.js';
 
@@ -46,10 +47,12 @@ export async function matchPost(ws: string, userId: string | null, ref: string, 
     const products = await many<Candidate>(db, `select l.id, l.title, r.facts->>'category' as category, r.facts->>'colors' as colors, r.facts->>'price' as price from listings l join listing_revisions r on r.id = l.current_revision_id where l.title <> '' order by l.updated_at desc limit 1500`);
     return { done: null, item, products };
   });
-  if (ctx.done) return { ref, status: ctx.done, listingId: null as string | null, confidence: 0, reason: '' };
+  if (ctx.done) return { ref, sawPicture: false, status: ctx.done, listingId: null as string | null, confidence: 0, reason: '' };
   if (!ctx.item) throw new HttpError(404, 'That post has no comments here yet.');
   const caption = (ctx.item.context as string | null) ?? '';
-  const image = ctx.item.provider === 'outstand' ? await postMedia(String(ctx.item.account_id), ref).catch(() => null) : null;
+  // The post's own picture. A reel hands over a video, so one frame is taken from it. Nothing else on the post record (the account's avatar, say) is ever used.
+  const media = ctx.item.provider === 'outstand' ? await postPreview(String(ctx.item.account_id), ref).catch(() => null) : null;
+  const image = media?.mediaUrl ? (media.video ? await videoFrame(media.mediaUrl) : media.mediaUrl) : null;
   // What the post shows, in plain words. The picture matters most for clothes: captions rarely name the product.
   let saw = '';
   if (aiEnabled() && (image || caption)) {
@@ -88,7 +91,7 @@ export async function matchPost(ws: string, userId: string | null, ref: string, 
     await audit(db, ws, userId ? { type: 'user', id: userId } : { type: 'system' }, 'post.matched', ref, { listingId: choice.id, confidence: choice.confidence, tied: sure });
     await emit(db, ws, 'inbox.updated', {});
   });
-  return { ref, status: sure ? 'tied' as const : choice.id ? 'suggested' as const : 'none' as const, listingId: choice.id, confidence: choice.confidence, reason: choice.reason, saw, product: short.find((p) => p.id === choice.id)?.title ?? null };
+  return { ref, sawPicture: Boolean(image), status: sure ? 'tied' as const : choice.id ? 'suggested' as const : 'none' as const, listingId: choice.id, confidence: choice.confidence, reason: choice.reason, saw, product: short.find((p) => p.id === choice.id)?.title ?? null };
 }
 
 /** Posts with comments that nobody has tied to a product and that have not been looked at yet: a few per run. */
