@@ -45,8 +45,8 @@ export async function assertPublicUrl(raw: string): Promise<URL> {
   if (!addrs.length || addrs.some((a) => priv(a.address))) throw new HttpError(400, 'That link cannot be reached from here.');
   return url;
 }
-export async function fetchCapped(url: URL, maxBytes: number, accept: string): Promise<{ body: Buffer; type: string }> {
-  const res = await fetch(url, { headers: { accept, 'user-agent': 'Mozilla/5.0 (compatible; listing-import)' }, redirect: 'follow', signal: AbortSignal.timeout(15000) });
+export async function fetchCapped(url: URL, maxBytes: number, accept: string, agent = 'Mozilla/5.0 (compatible; listing-import)'): Promise<{ body: Buffer; type: string }> {
+  const res = await fetch(url, { headers: { accept, 'user-agent': agent }, redirect: 'follow', signal: AbortSignal.timeout(20000) });
   if (!res.ok) throw new HttpError(422, `The page answered with ${res.status}. Upload the facts and photos instead.`);
   const buf = Buffer.from(await res.arrayBuffer());
   if (buf.length > maxBytes) throw new HttpError(422, 'The page is too large to import.');

@@ -132,18 +132,29 @@ export async function browsePages(ws: string, storeId: string, maxPages: number)
 }
 
 /** Brings one store product in as a product record with its photos. Picking it again returns the same record. */
+/** The store's own photos, asked for under this product's own name: the owner connected the store, and some hosts turn away clients that pose as a browser. */
+async function storePhotos(images: string[]): Promise<Buffer[]> {
+  const out: Buffer[] = [], agent = `${pack().name.replace(/[^A-Za-z0-9]+/g, '')}-StoreSync/1.0 (+${config.publicBaseUrl})`;
+  for (const src of images.slice(0, 8)) { try { out.push((await fetchCapped(await assertPublicUrl(src), 15 * 1024 * 1024, 'image/*', agent)).body); } catch { /* one photo that fails is skipped */ } }
+  return out;
+}
 export async function importFromStore(ws: string, userId: string, storeId: string, externalId: string) {
   const s = await open(ws, storeId), key = storeKey(s.c, externalId);
-  const known = await withWorkspace(ws, (db) => one(db, 'select id from listings where source_key = $1', [key]));
-  if (known) return { listingId: known.id as string, created: false, photos: 0 };
+  const known = await withWorkspace(ws, (db) => one(db, `select l.id, (select count(*)::int from assets a where a.listing_id = l.id and a.kind = 'photo') as photos from listings l where l.source_key = $1`, [key]));
+  if (known && known.photos > 0) return { listingId: known.id as string, created: false, photos: 0 };
   const p = await guarded(ws, storeId, () => s.adapter.get(s.creds, externalId));
-  if (!p || !p.name) throw new HttpError(404, 'That product is no longer in your store.');
+  if (!p || !p.name) { if (known) return { listingId: known.id as string, created: false, photos: 0 }; throw new HttpError(404, 'That product is no longer in your store.'); }
+  // A product that came in without its photos gets them on the next import.
+  if (known) {
+    const got = await storePhotos(p.images);
+    const n = await withWorkspace(ws, async (db) => { let n = 0; for (const body of got) { try { await addPhoto(db, ws, known.id, body); n++; } catch { /* unusable image */ } } if (n) await emit(db, ws, 'listing.updated', { listingId: known.id }); return n; });
+    return { listingId: known.id as string, created: false, photos: n };
+  }
   const from = `your ${LABEL[s.c.platform as Platform]} store`;
   const facts: Facts = { name: p.name, price: p.price, compareAtPrice: p.compareAt, sizes: p.sizes, colors: p.colors, materials: p.materials, category: p.category, availability: p.availability, productUrl: p.url, sku: p.sku, description: p.description };
   for (const k of Object.keys(facts) as (keyof Facts)[]) if (facts[k] === undefined) delete facts[k];
   // Photos are fetched before the record is written, so the slow part never holds a transaction open.
-  const photos: Buffer[] = [];
-  for (const src of p.images.slice(0, 8)) { try { photos.push((await fetchCapped(await assertPublicUrl(src), 15 * 1024 * 1024, 'image/*')).body); } catch { /* one photo that fails is skipped */ } }
+  const photos = await storePhotos(p.images);
   return withWorkspace(ws, async (db) => {
     const { id, created } = await saveFromStore(db, ws, key, facts, Object.fromEntries(Object.keys(facts).map((k) => [k, from])), p.url ?? null);
     let n = 0;
