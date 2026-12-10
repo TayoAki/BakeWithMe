@@ -1,12 +1,12 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { closePools, ownerPool, withWorkspace } from '../db.js';
-import { DAILY, FILLER, act, commentOk, engageList, refresh, savePlan } from '../modules/engage.js';
+import { DAILY, FILLER, act, commentOk, engageList, liftOf, refresh, savePlan } from '../modules/engage.js';
 import { syncWorkspaceInbox } from '../modules/inbox.js';
 import { setDiscovery, type FoundPost } from '../providers/discovery.js';
 import { makeWorkspace } from './helpers.js';
 
 afterAll(async () => { setDiscovery(null); await closePools(); });
-const post = (shortcode: string, handle: string, caption: string, extra: Partial<FoundPost> = {}): FoundPost => ({ shortcode, url: `https://www.instagram.com/p/${shortcode}/`, handle, caption, postedAt: new Date(Date.now() - 86400_000).toISOString(), likes: 40, comments: 6, ad: false, video: false, ...extra });
+const post = (shortcode: string, handle: string, caption: string, extra: Partial<FoundPost> = {}): FoundPost => ({ shortcode, url: `https://www.instagram.com/p/${shortcode}/`, handle, caption, postedAt: new Date(Date.now() - 86400_000).toISOString(), likes: 40, comments: 6, plays: null, ad: false, video: false, ...extra });
 
 describe('engage: where to take part', () => {
   it('keeps a drafted comment only when it is about their post and says something', () => {
@@ -15,6 +15,42 @@ describe('engage: where to take part', () => {
       expect(commentOk(bad, 'nyonicouture')).toBe(false);
     expect(FILLER.test('Love this, truly stunning work')).toBe(true);
     expect(FILLER.test('Is the canvas hand-padded or fused on this one?')).toBe(false);
+  });
+
+  it('marks a post as going viral only when it runs well ahead of the posts beside it, has real numbers and is recent', () => {
+    const quiet = [1, 2, 3, 4].map((n) => post(`QUIET${n}`, `maker${n}`, 'An ordinary post about cloth and thread.', { likes: 100 + n, comments: 2 }));
+    const hit = post('HITHIT1', 'bigmaker', 'Three mistakes with a first suit.', { likes: 2400, comments: 90 });
+    const old = post('OLDOLD1', 'oldmaker', 'An old hit from last year.', { likes: 5000, comments: 200, postedAt: new Date(Date.now() - 200 * 86400_000).toISOString() });
+    const small = [post('SMALL01', 'a', 'x', { likes: 2, comments: 0 }), post('SMALL02', 'b', 'x', { likes: 3, comments: 0 }), post('SMALL03', 'c', 'x', { likes: 2, comments: 0 }), post('SMALL04', 'd', 'x', { likes: 30, comments: 1 })];
+    const l = liftOf([...quiet, hit, old]);
+    expect(l.get('HITHIT1')).toMatchObject({ viral: true });
+    expect(l.get('HITHIT1')!.lift).toBeGreaterThan(10);
+    expect(l.get('OLDOLD1')!.viral).toBe(false);
+    expect(l.get('QUIET1')!.viral).toBe(false);
+    // Ten times a tiny number is still a tiny number, and views alone count for little.
+    expect(liftOf(small).get('SMALL04')!.viral).toBe(false);
+    expect(liftOf([...quiet, post('VIEWS01', 'v', 'x', { likes: 10, comments: 0, plays: 60000 })]).get('VIEWS01')!.viral).toBe(true);
+  });
+
+  it('lists what is going viral from accounts and searches apart from the daily list, and records what was done with it', async () => {
+    const w = await makeWorkspace();
+    const batch = (h: string) => [...[1, 2, 3, 4].map((n) => post(`${h.slice(0, 3).toUpperCase()}Q${n}x`, h, 'An ordinary post about a fitting day at the workshop.', { likes: 90 + n })), post(`${h.slice(0, 3).toUpperCase()}HITx`, h, 'The one mistake everyone makes with a first suit, shown on the form.', { likes: 4000, comments: 300, plays: 90000, video: true })];
+    const asked: string[] = [];
+    setDiscovery({ async account(h) { return batch(h); }, async hashtag() { return []; }, async reels(q) { asked.push(q); return batch('searched').map((p, i) => ({ ...p, handle: `found${i}` })); } });
+    await withWorkspace(w.ws, (db) => savePlan(db, w.ws, w.userId, { accounts: ['tailor.friend'], searches: ['Wedding Suit'], community: false }));
+    const r = await refresh(w.ws, w.userId);
+    expect(asked).toEqual(['wedding suit']);
+    // With no model, only the followed account is listed: two ordinary posts at most, and its hit. Search finds are left for a judge.
+    expect(r.added).toBe(2);
+    const list = await withWorkspace(w.ws, (db) => engageList(db, w.ws));
+    expect(list.trending.map((t) => [t.handle, t.viral])).toEqual([['tailor.friend', true]]);
+    expect(list.trending[0].lift).toBeGreaterThan(10);
+    expect(list.queue.every((q) => !q.viral)).toBe(true);
+    await withWorkspace(w.ws, (db) => act(db, w.ws, w.userId, list.trending[0].id, { status: 'new', did: 'reposted' }));
+    await withWorkspace(w.ws, (db) => act(db, w.ws, w.userId, list.trending[0].id, { status: 'done', did: 'reposted', said: 'How do you mark the balance on the form before the first fitting?' }));
+    const after = await withWorkspace(w.ws, (db) => engageList(db, w.ws));
+    expect(after.trending).toEqual([]);
+    expect(after.recent[0]).toMatchObject({ handle: 'tailor.friend', did: ['reposted'] });
   });
 
   it('lists posts from the brand\'s community and the accounts it follows, never its own, never twice, and tracks what was done', async () => {

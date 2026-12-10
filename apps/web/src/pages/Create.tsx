@@ -25,7 +25,7 @@ function Carousel({ o, products, listingId, setListingId }: { o: Options; produc
   const act = useAction();
   const announce = useAnnounce();
   const navigate = useNavigate();
-  const [angle, setAngle] = useState('');
+  const [angle, setAngle] = useState(() => new URLSearchParams(window.location.search).get('angle')?.slice(0, 200) ?? '');
   const [concepts, setConcepts] = useState<Concept[] | null>(null);
   const [picked, setPicked] = useState<Concept | null>(null);
   const [slides, setSlides] = useState<Slide[]>([]);
@@ -94,7 +94,7 @@ function Video({ o, products, listingId, setListingId }: { o: Options; products:
   const [format, setFormat] = useState(o.videoFormats[0].id);
   const [speaker, setSpeaker] = useState(o.speakers[0].id);
   const [seconds, setSeconds] = useState(15);
-  const [angle, setAngle] = useState('');
+  const [angle, setAngle] = useState(() => new URLSearchParams(window.location.search).get('angle')?.slice(0, 200) ?? '');
   const [plan, setPlan] = useState<Plan | null>(null);
   const make = () => void act.run('plan', async () => { setPlan(await api<Plan>('/api/create/video/plan', { body: { listingId, format, speaker, seconds, angle: angle || undefined } })); });
   const recheck = (segments: Segment[]) => { if (!plan) return; void api<{ checks: Check[] }>('/api/create/video/check', { body: { listingId, speaker: plan.speaker, seconds: plan.seconds, segments } }).then((r) => setPlan((p) => (p ? { ...p, checks: r.checks } : p)), () => {}); };
