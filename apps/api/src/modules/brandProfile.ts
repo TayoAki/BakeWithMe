@@ -52,7 +52,7 @@ export function forPrompt(p: BrandProfile | null) {
     p.never.length ? `Never sound like: ${p.never.map((k) => NEVER_TEXT[k]).join('; ')}.` : '',
   ].filter(Boolean).join(' ');
   if (!p.about && !Object.keys(policies).length && !v.summary && !p.completedAt) return null;
-  return { about: p.about || undefined, audience: p.audience || undefined, voice, policies };
+  return { about: p.about || undefined, audience: p.audience || undefined, voice, policies, ...(v.samples.length ? { examples: v.samples.slice(0, 4).map((x) => x.slice(0, 300)) } : {}) };
 }
 /** The policies as one text, for checking that a reply's promise is something the brand actually said. */
 export const policyText = (p: BrandProfile | null) => (p ? POLICY_KEYS.map((k) => p.policies[k]).filter(Boolean).join(' \n ') : '');
