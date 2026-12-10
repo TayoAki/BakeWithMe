@@ -341,6 +341,12 @@ describe('what a reply may say', () => {
     expect(guardReply('We do not carry that size.', 'dm', facts)).toMatch(/not offered/);
     expect(guardReply('It would be so slimming on you!', 'dm', facts)).toMatch(/body or looks/);
     expect(guardReply('We will hold one for you.', 'dm', facts)).toMatch(/holding an item/);
+    // A comment on a post is an opinion about what is shown. Nobody is treated as a customer unless they say they bought.
+    const gary = 'Sleeves are too short! Constantly tugging will not help!';
+    expect(guardReply('We are so sorry to hear you are unhappy with the sleeve length of your suit. Could you send us a DM with your order details?', 'comment', facts, '', gary)).toMatch(/treated the person as a customer/);
+    expect(guardReply('Thanks for the note. Sleeve length is set to each person.', 'comment', facts, '', gary)).toBeNull();
+    expect(guardReply('So sorry about that. Could you send us your order number so we can look into it?', 'dm', facts, '', 'My order arrived and the sleeves are too short')).toBeNull();
+    expect(guardReply('You can place your order on the product page.', 'dm', facts, '', 'How do I buy this?')).toBeNull();
     expect(SENSITIVE.test('I had an allergic rash from this, I want a refund')).toBe(true);
     // What the brand's own policies say, a reply may say.
     const policies = 'Free shipping in the US. Orders arrive in 3 to 5 business days. Exchanges within 14 days; we do not offer refunds.';

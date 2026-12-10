@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import { useAction, useAnnounce, useQuery } from '../hooks';
 import { Avatar, Empty, ErrorNote, Icon, PageHeader, PageState, Tabs, relTime } from '../ui';
-import { INBOX_EVENTS, intentOf, type Inbox, type InboxItem } from './Inbox';
+import { INBOX_EVENTS, OriginalPost, intentOf, type Inbox, type InboxItem } from './Inbox';
 import { w } from '../product';
 
 const TOPIC: Record<string, string> = { showing: 'Showing request', price: 'Price question', details: w('Question about the home'), availability: 'Availability', praise: 'Kind words', other: 'General message', spam: 'Spam' };
@@ -33,7 +33,8 @@ function DraftCard({ item, canDm, onChanged, onNext }: { item: InboxItem; canDm?
         <div className="convo-who"><h2>@{item.from || 'unknown'}</h2><p className="muted">{item.kind === 'dm' ? 'Instagram DM' : 'Instagram comment'} · {intent.label}</p></div>
         <span className="pill pill-warm pill-l">Needs review</span>
       </header>
-      <div className="draft-part"><h3>Their message</h3><p className="their-msg">{item.body}</p></div>
+      {item.kind === 'comment' && item.postRef && <div className="draft-part"><h3>The post they commented on</h3><OriginalPost key={item.postRef} postRef={item.postRef} fallback={item.context} /></div>}
+      <div className="draft-part"><h3>Their message</h3><p className="their-msg">{item.body}</p><p className="muted small">{new Date(item.receivedAt).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })}</p></div>
       <div className="draft-part">
         <label htmlFor={id} className="h3-label">Your reply</label>
         <textarea id={id} rows={5} maxLength={limit} value={text} onChange={(e) => { setText(e.target.value); setSaved(false); }} placeholder="Write a reply, or ask for a new suggestion." />

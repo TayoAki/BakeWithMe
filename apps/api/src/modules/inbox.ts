@@ -93,7 +93,7 @@ Never describe who a home or neighbourhood is suited to in terms of race, religi
 "simple": true only when the reply is a thank-you or states facts taken directly from the listing data and commits the agent to nothing.
 "listingId": the id of the listing the message is about, or null. For spam, "reply" is an empty string.
 "why": one plain sentence telling the agent why this reply fits (what was asked, which facts were used, what was deliberately not promised).
-"postCaption" is the caption of the post a comment was left on, and "postIsAbout" names the listing that post was made for when that is known. When "postIsAbout" is given, the comment is about that listing. When the post is clearly about something that is not in the listing data, or you cannot tell which listing is meant, set "listingId" to null, quote no facts, and ask which listing they mean or say you will follow up.\n"pastReplies" are replies this owner wrote by hand. Match their tone, length, greeting and emoji habits. They are examples of voice only: never reuse a fact, price or promise from them.\nWrite the reply in the language the person wrote in. Product names stay as they are.\n"brand" describes the brand: follow "brand.voice" for how to write. "brand.policies" are the brand's own policies (shipping, returns, sizing, payment, discounts, locations, contact): state them only as written there, and when a question is about something they do not cover, say you will check.`;
+"postCaption" is the caption of the post a comment was left on, and "postIsAbout" names the listing that post was made for when that is known. When "postIsAbout" is given, the comment is about that listing. When the post is clearly about something that is not in the listing data, or you cannot tell which listing is meant, set "listingId" to null, quote no facts, and ask which listing they mean or say you will follow up.\n"pastReplies" are replies this owner wrote by hand. Match their tone, length, greeting and emoji habits. They are examples of voice only: never reuse a fact, price or promise from them.\nWrite the reply in the language the person wrote in. Product names stay as they are.\nNever assume the person is a customer. Someone commenting on a post is reacting to what the post shows: a remark that the sleeves look too short is an opinion about the look in the picture, not a complaint about something they bought. Unless they say they ordered, bought or received something, do not mention their order, their purchase or their own garment, do not apologise for a problem with something they own, and do not ask for order details. Answer the opinion itself: thank them, and say briefly how the piece is cut or that fit is made to each person's measurements, if the facts support it.\n"brand" describes the brand: follow "brand.voice" for how to write. "brand.policies" are the brand's own policies (shipping, returns, sizing, payment, discounts, locations, contact): state them only as written there, and when a question is about something they do not cover, say you will check.`;
 
 const URL_RE = /https?:\/\/[^\s)]+/g;
 /**
@@ -143,7 +143,12 @@ export const SENSITIVE = /\b(lawyer|attorney|sue|suing|legal action|scam(med)?|f
  * What stops a drafted reply from going out as written. Returns the reason, or null when it is fine.
  * A reply may only state what the product's confirmed details state; it may not promise, deny, or comment on the person.
  */
-export function guardReply(reply: string, kind: string, facts: Record<string, unknown> | null, policies = ''): string | null {
+/** Wording that only fits someone who has bought, and what a person says when they have. A comment on a post is an opinion about what is shown, not an order. */
+const AS_CUSTOMER = /\b(your (recent |last )?(order|purchase|suit|shirt|tux|tuxedo|jacket|blazer|pants|trousers|garment|item|piece|package|delivery|fitting|measurements)|order (details|number|#)|you (bought|ordered|purchased|received)|unhappy with (the|your)|your experience with (us|your))\b/i;
+const NOT_OWNING = /\b(place|placing|start|complete|with) your order\b/gi;
+export const SAYS_BOUGHT = /\b(my (order|suit|shirt|tux|tuxedo|jacket|blazer|pants|trousers|package|purchase|delivery|fitting|measurements|refund)|i (bought|ordered|purchased|received|paid|returned)|mine (arrived|came|is|was)|order ?(#|number|no\.?)|refund|exchange|returning|i got (it|mine))\b/i;
+export function guardReply(reply: string, kind: string, facts: Record<string, unknown> | null, policies = '', message?: string): string | null {
+  if (message !== undefined && AS_CUSTOMER.test(reply.replace(NOT_OWNING, '')) && !SAYS_BOUGHT.test(message)) return 'it treated the person as a customer, which their message does not say';
   // What the brand has said itself, in its product details or its policies, is what a reply may repeat.
   const known = `${JSON.stringify(facts ?? {})} ${policies}`.toLowerCase();
   const pol = policies.toLowerCase();
@@ -206,7 +211,7 @@ async function triage(ws: string, item: { kind: string; body: string; context: s
   const known = new Set(listings.map((l) => Number(l.facts.price)).filter(Boolean));
   if (prices.some((p) => !known.has(p))) return { ...rules, intent: d.intent, priority: d.priority, listingId, reason: `${WHY[d.intent]} A first draft mentioned a price that is not on the listing, so it was replaced.` };
   // Guardrails: a draft that promises, denies or strays is not kept. The plain rule-based reply takes its place and a person decides.
-  const problem = d.intent === 'spam' ? null : guardReply(d.reply, item.kind, (listings.find((l) => l.id === listingId)?.facts as Record<string, unknown>) ?? null, policyText(profile));
+  const problem = d.intent === 'spam' ? null : guardReply(d.reply, item.kind, (listings.find((l) => l.id === listingId)?.facts as Record<string, unknown>) ?? null, policyText(profile), item.body);
   if (problem) return { ...rules, intent: d.intent, priority: d.priority, simple: false, listingId, reason: `A first draft was replaced because ${problem}.` };
   // A message with real stakes is never answered automatically, whatever the draft says.
   if (SENSITIVE.test(item.body)) { d.simple = false; d.priority = 0; (d as any).why = `${(d as any).why ?? ''} This one is sensitive, so it always waits for you.`.trim(); }
@@ -216,7 +221,7 @@ async function triage(ws: string, item: { kind: string; body: string; context: s
   const okPrice = (text: string) => [...text.matchAll(/\$\s?([\d,]+(?:\.\d+)?)\s*([kKmM])?/g)].every((m) => known2.has(Number(m[1].replace(/,/g, '')) * (m[2] ? (/[kK]/.test(m[2]) ? 1e3 : 1e6) : 1)));
   const known2 = new Set(listings.map((l) => Number(l.facts.price)).filter(Boolean));
   const alternatives = d.intent === 'spam' ? [] : (d.alternatives ?? []).map((x) => withLink(String(x), item.kind, product?.facts?.productUrl as string | undefined, urls, ['price', 'details', 'availability'].includes(d.intent)).trim())
-    .filter((x) => x && x !== d.reply.trim() && okPrice(x) && !guardReply(x, item.kind, (product?.facts as Record<string, unknown>) ?? null, policyText(profile))).slice(0, 2);
+    .filter((x) => x && x !== d.reply.trim() && okPrice(x) && !guardReply(x, item.kind, (product?.facts as Record<string, unknown>) ?? null, policyText(profile), item.body)).slice(0, 2);
   return { ...mood, alternatives, intent: d.intent, priority: tags.includes('buying_interest') ? Math.min(d.priority, 1) : d.priority, simple: d.simple && d.intent !== 'showing', listingId, reply: d.intent === 'spam' ? '' : d.reply.trim() || rules.reply, reason: (d as any).why?.trim() || (isFashion() ? FASHION_WHY : WHY)[d.intent] };
 }
 

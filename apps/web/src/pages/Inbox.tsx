@@ -21,8 +21,11 @@ const STORE_INTENT: typeof INTENT = { showing: { label: 'Wants to buy', long: 'W
 export const intentOf = (i: InboxItem) => (i.templateKind === 'guide' ? { label: 'Guide request', long: 'Asked for your guide', tone: 'amber' as const } : (isStore() ? STORE_INTENT[i.intent] : undefined) ?? INTENT[i.intent] ?? INTENT.other);
 export const TAG_LABEL: Record<string, string> = { buying_interest: 'Wants to buy', price: 'Price', sizing: 'Sizing', shipping: 'Shipping', order_issue: 'Order problem', complaint: 'Complaint', feedback: 'Feedback', praise: 'Kind words', question: 'Question', contest: 'Contest', collab: 'Collaboration', emoji_only: 'Emoji only', spam: 'Spam' };
 const wantsToBuy = (i: InboxItem) => !!i.tags?.includes('buying_interest');
-const ASKS = ['question', 'price', 'sizing', 'shipping'], PROBLEMS = ['complaint', 'order_issue', 'feedback'], PRAISE = ['praise', 'emoji_only'];
+const ASKS = ['question', 'price', 'sizing', 'shipping'], PRAISE = ['praise', 'emoji_only'];
 const hasTag = (i: InboxItem, tags: string[]) => !!i.tags?.some((t) => tags.includes(t));
+// A problem is a complaint, an order gone wrong, or anything said in an unhappy tone. Feedback that is kind is not a problem.
+const isProblem = (i: InboxItem) => hasTag(i, ['complaint', 'order_issue']) || i.sentiment === 'negative';
+const isPraise = (i: InboxItem) => !isProblem(i) && !hasTag(i, [...ASKS, 'buying_interest']) && (hasTag(i, PRAISE) || i.sentiment === 'positive');
 export const isOpen = (i: InboxItem) => ['new', 'drafted', 'failed', 'sending'].includes(i.status);
 export const INBOX_EVENTS = ['inbox.updated', 'lead.created'] as const;
 const clock = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
@@ -39,7 +42,32 @@ export function ListingMini({ listing }: { listing: NonNullable<InboxItem['listi
 
 /** A post that was not made here can be tied to a product, so comments on it are answered about that product. */
 /** The post the comment was left on: its picture or video, its words and a way to open it on Instagram. */
-function OriginalPost({ postRef, fallback }: { postRef: string; fallback: string | null }) {
+/** Brings in posts from before the account was connected, with their comments. A deliberate step: the publishing service charges for each post it imports. */
+function ImportOlder({ onDone }: { onDone: () => Promise<unknown> }) {
+  const [open, setOpen] = useState(false);
+  const [days, setDays] = useState(90);
+  const act = useAction();
+  const announce = useAnnounce();
+  const run = () => void act.run('import', async () => {
+    const r = await api<{ imported: { imported: number } | null; comments: number; added: number; postsRead: number }>('/api/inbox/import-history', { body: { days, posts: days > 90 ? 100 : 50 } });
+    announce(`${r.imported?.imported ?? 0} posts imported, ${r.postsRead} read, ${r.added} new comments that still need a reply.`); setOpen(false); await onDone();
+  });
+  return (
+    <div className="imp-older">
+      <button type="button" className="btn" aria-expanded={open} onClick={() => setOpen((x) => !x)}><Icon name="plan" size={18} />Earlier posts</button>
+      {open && <div className="imp-pop card stack-s" role="group" aria-label="Import earlier posts">
+        <p className="small"><strong>Bring in earlier posts and their comments.</strong> Only comments you have not answered are added. Each post imported is charged by the publishing service, so choose how far back you need.</p>
+        <div className="row wrap"><label htmlFor="imp-days" className="sr-only">How far back</label>
+          <select id="imp-days" value={days} onChange={(e) => setDays(Number(e.target.value))}><option value={30}>Last 30 days</option><option value={90}>Last 90 days</option><option value={180}>Last 6 months</option><option value={365}>Last 12 months</option><option value={730}>Last 2 years</option></select>
+          <button type="button" className="btn btn-primary btn-small" disabled={!!act.busy} onClick={run}>{act.busy ? 'Importing… this can take a few minutes' : 'Import'}</button></div>
+        <p className="muted small">Up to {days > 90 ? 100 : 50} posts per run, newest first.</p>
+        <ErrorNote error={act.error} />
+      </div>}
+    </div>
+  );
+}
+
+export function OriginalPost({ postRef, fallback }: { postRef: string; fallback: string | null }) {
   const q = useQuery<{ caption: string | null; mediaUrl: string | null; video: boolean; permalink: string | null; publishedAt: string | null; product: string | null }>(`/api/inbox/posts/${encodeURIComponent(postRef)}/preview`);
   const [broken, setBroken] = useState(false);
   const p = q.data, caption = p?.caption ?? fallback;
@@ -191,15 +219,15 @@ export function InboxPage() {
   const items = q.data?.items;
   const shown = useMemo(() => {
     const words = text.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    return (items ?? []).filter((i) => (tab === 'open' ? isOpen(i) : !isOpen(i)) && (kind === 'all' || (kind === 'buy' ? wantsToBuy(i) : kind === 'ask' ? hasTag(i, ASKS) : kind === 'problem' ? hasTag(i, PROBLEMS) : kind === 'praise' ? hasTag(i, PRAISE) && !hasTag(i, [...ASKS, ...PROBLEMS, 'buying_interest']) : i.kind === kind)) && words.every((w) => `${i.from} ${i.body} ${i.listing?.title ?? ''}`.toLowerCase().includes(w)));
+    return (items ?? []).filter((i) => (tab === 'open' ? isOpen(i) : !isOpen(i)) && (kind === 'all' || (kind === 'buy' ? wantsToBuy(i) : kind === 'ask' ? hasTag(i, ASKS) : kind === 'problem' ? isProblem(i) : kind === 'praise' ? isPraise(i) : i.kind === kind)) && words.every((w) => `${i.from} ${i.body} ${i.listing?.title ?? ''}`.toLowerCase().includes(w)));
   }, [items, tab, kind, text]);
-  const countOf = (k: 'buy' | 'ask' | 'problem' | 'praise') => (items ?? []).filter((i) => (tab === 'open' ? isOpen(i) : !isOpen(i)) && (k === 'buy' ? wantsToBuy(i) : k === 'ask' ? hasTag(i, ASKS) : k === 'problem' ? hasTag(i, PROBLEMS) : hasTag(i, PRAISE) && !hasTag(i, [...ASKS, ...PROBLEMS, 'buying_interest']))).length;
+  const countOf = (k: 'buy' | 'ask' | 'problem' | 'praise') => (items ?? []).filter((i) => (tab === 'open' ? isOpen(i) : !isOpen(i)) && (k === 'buy' ? wantsToBuy(i) : k === 'ask' ? hasTag(i, ASKS) : k === 'problem' ? isProblem(i) : isPraise(i))).length;
   const current = (items ?? []).find((i) => i.id === selected) ?? null;
   const select = (id: string | null) => setParams(id ? { item: id } : {}, { replace: true });
   return (
     <div className="page page-xl">
       <BrandNudge />
-      <PageHeader title="Instagram inbox" actions={<><Link className="btn" to="/engage"><Icon name="comment" size={18} />Engage</Link><Link className="btn" to="/insights"><Icon name="reports" size={18} />Insights</Link><button type="button" className="btn" disabled={!!act.busy} onClick={() => sync('/api/inbox/sync')}><Icon name="refresh" size={18} />{act.busy === '/api/inbox/sync' ? 'Checking…' : 'Check for new'}</button></>}>
+      <PageHeader title="Instagram inbox" actions={<><ImportOlder onDone={q.reload} /><Link className="btn" to="/engage"><Icon name="comment" size={18} />Engage</Link><Link className="btn" to="/insights"><Icon name="reports" size={18} />Insights</Link><button type="button" className="btn" disabled={!!act.busy} onClick={() => sync('/api/inbox/sync')}><Icon name="refresh" size={18} />{act.busy === '/api/inbox/sync' ? 'Checking…' : 'Check for new'}</button></>}>
         <Handle handle={q.data?.connection?.handle} />
       </PageHeader>
       <ErrorNote error={act.error} />

@@ -53,12 +53,12 @@ export function registerGrowthRoutes(app: FastifyInstance, { W, tx, id }: Helper
   // Earlier comments: bring the account's recent Instagram posts in, then read the comments on them into the inbox.
   app.post('/api/inbox/import-history', W, async (req) => {
     if (req.role !== 'owner') throw new HttpError(403, 'Only the workspace owner can bring in earlier posts.');
-    const b = z.object({ days: z.number().int().min(1).max(90).default(30), posts: z.number().int().min(1).max(50).default(25), importPosts: z.boolean().default(true) }).parse(req.body ?? {});
+    const b = z.object({ days: z.number().int().min(1).max(730).default(30), posts: z.number().int().min(1).max(100).default(25), importPosts: z.boolean().default(true) }).parse(req.body ?? {});
     const conn = await tx(req, (db) => one(db, `select * from connections where state = 'active' and provider = 'outstand' order by created_at limit 1`));
     if (!conn) throw new HttpError(422, 'Connect Instagram first.');
     const pc = { accountId: String(conn.account_id), handle: String(conn.handle) } as any;
     const imported = b.importPosts ? await importAccountPosts(pc.accountId, b.days, b.posts) : null;
-    const found = await commentsSince(pc, Date.now() - b.days * 86400_000, 50);
+    const found = await commentsSince(pc, Date.now() - b.days * 86400_000, Math.max(50, b.posts));
     const added = await ingestInbound(req.ws, conn.id, found.items);
     await tx(req, (db) => audit(db, req.ws, { type: 'user', id: req.userId }, 'inbox.history_imported', conn.id, { days: b.days, imported: imported?.imported ?? 0, comments: added }));
     return { imported, posts: found.posts, postsRead: found.read, statuses: found.statuses, captions: found.captions, shape: found.shape, comments: found.items.length, added };
