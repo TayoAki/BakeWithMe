@@ -133,7 +133,7 @@ const POLICY_TOPICS: Record<string, RegExp> = {
   'free shipping or returns': /free (shipping|delivery|returns?)/i, 'a discount': /discount|% off|code/i, 'a refund or guarantee': /refund|guarantee|warranty|money[- ]back/i,
   'a delivery or ready-by time': /\b(days?|weeks?|hours?)\b/i, 'holding an item': /\b(hold|reserve)/i, 'a restock date': /restock/i,
 };
-const DENIALS = /\b(we|i)('re| are)? (do not|don't|cannot|can't|no longer|not)( \w+){0,2} (carry|offer|have|make|sell|ship|stock|do|set up|able)\b([^.!?]*)/i;
+const DENIALS = /\b(we|i)('re| are)? (do not|don't|cannot|can't|no longer|not)( \w+){0,2} (carry|offer|have|make|sell|ship|stock|do|set up|able|planning|coming|visiting|travell?ing|opening)\b([^.!?]*)/i;
 const PERSONAL = /\b(slimming|flatter(s|ing)? (your|on you)|your (body|figure|shape|weight|size is)|look(s)? (thinner|slimmer|younger))\b/i;
 const OFF_LIMITS = /\b(diagnos\w*|medical advice|lawsuit|legal advice|politic\w*|election|religio\w*|damn|hell\b|shit|fuck\w*|stupid|idiot)\b/i;
 /** Messages a person should always answer themselves: complaints with stakes, health, law, threats. */
@@ -183,7 +183,8 @@ async function triage(ws: string, item: { kind: string; body: string; context: s
   const base = tagsByRules(item.body, rules.intent);
   Object.assign(rules, base);
   const r = await completeJson({
-    tier: 'fast', system: isFashion() ? FASHION_TRIAGE_SYSTEM : SYSTEM, task: `Reply with {"intent":"...","priority":2,"simple":false,"listingId":null,"reply":"...","alternatives":["...","..."],"tags":[],"sentiment":"neutral","why":"..."}. `
+    // Plain praise is quick work. Anything that asks, wants or complains gets the stronger model.
+    tier: base.tags.every((t) => t === 'praise' || t === 'emoji_only') && base.tags.length > 0 ? 'fast' : 'escalation', system: isFashion() ? FASHION_TRIAGE_SYSTEM : SYSTEM, task: `Reply with {"intent":"...","priority":2,"simple":false,"listingId":null,"reply":"...","alternatives":["...","..."],"tags":[],"sentiment":"neutral","why":"..."}. `
       + `"alternatives": two other ways to answer, under the same rules as "reply" and stating the same facts, each with a different angle (for example shorter, warmer, or ending with a question). `
       + `"tags": every one that fits from ${TAGS.join(', ')}; "buying_interest" means the person shows they want to buy, order or book. "sentiment": how the person feels.`,
     data: { channel: item.kind === 'dm' ? 'direct message' : 'public comment', from: item.from_handle, message: item.body, postCaption: item.context, postIsAbout: item.pinned ? listings.find((l) => l.id === item.pinned)?.title ?? null : null, agentName: agent, pastReplies: voice, brand: forPrompt(profile), listings: listings.slice(0, 12) },
@@ -583,7 +584,7 @@ export async function listInbox(db: Db, filter: 'open' | 'done' | 'all') {
       (select ld.id from leads ld where ld.inbox_item_id = i.id limit 1) as "leadId",
       (select c.id from contacts c where i.from_handle <> '' and lower(c.ig_handle) = lower(i.from_handle) limit 1) as "contactId"
     from inbox_items i left join listings l on l.id = i.listing_id left join listing_revisions r on r.id = l.current_revision_id left join auto_templates t on t.id = i.template_id
-    where ${where} order by (i.status in ('replied','dismissed')), i.priority, ('buying_interest' = any(i.tags)) desc, i.received_at desc limit 100`);
+    where ${where} order by (i.status in ('replied','dismissed')), i.priority, ('buying_interest' = any(i.tags)) desc, i.received_at desc limit 400`);
   const signed = new Map<string, string>();
   for (const k of new Set(rows.map((x) => x.cover_key).filter(Boolean))) signed.set(k, await storage.signedUrl(k, 3600));
   const cap: Capture = await getCapture(db, (await one(db, 'select id from workspaces limit 1'))?.id ?? ''), pages = cap.link === 'page' ? await enquiryLinks(db) : new Map<string, string>();
