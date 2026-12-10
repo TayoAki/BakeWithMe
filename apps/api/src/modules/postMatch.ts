@@ -7,6 +7,7 @@ import { aiEnabled, completeJson } from '../lib/ai.js';
 import { HttpError } from '../lib/http.js';
 import { recordUsage } from '../lib/usage.js';
 import { postMedia } from '../providers/outstand.js';
+import { storage } from '../lib/storage.js';
 
 export const SURE = 0.8;
 const STOP = new Set(['the', 'and', 'with', 'for', 'from', 'this', 'that', 'your', 'our', 'made', 'new', 'set', 'piece', 'copy', 'mens', 'men', 'luxury', 'custom', 'classic']);
@@ -50,10 +51,18 @@ export async function matchPost(ws: string, userId: string | null, ref: string, 
   }
   const short = shortlist(`${caption} ${saw}`, ctx.products!);
   let choice: { id: string | null; confidence: number; reason: string } = { id: null, confidence: 0, reason: short.length ? '' : 'Nothing in the catalogue fits what this post says or shows.' };
+  // The picker is shown the post's picture beside each candidate's own photo. Without both, it can only suggest.
+  const top = short.slice(0, 4), covers: { id: string; url: string }[] = [];
+  if (image && aiEnabled()) {
+    const keys = await withWorkspace(ws, (db) => many(db, `select distinct on (listing_id) listing_id, object_key from assets where kind = 'photo' and listing_id = any($1) order by listing_id, position`, [top.map((p) => p.id)]));
+    for (const p of top) { const k = keys.find((x) => x.listing_id === p.id); if (k) covers.push({ id: p.id, url: await storage.signedUrl(k.object_key as string, 600) }); }
+  }
+  const visual = Boolean(image) && covers.length > 0;
   if (short.length) {
-    const r = aiEnabled() ? await completeJson({ tier: 'fast', system: 'You decide which product from a short list an Instagram post is about. Choose only when the caption or the description of the picture fits one product clearly better than the others: the same kind of garment and the same colour. If two fit equally, or none fits, answer null. "confidence" is 0 to 1: above 0.8 only when the garment type and colour both match and no other product on the list does.',
-      task: 'Reply with {"id":"<product id or null>","confidence":0-1,"reason":"one short sentence for the owner"}.', data: { caption: caption.slice(0, 600), picture: saw || null, products: short.map((p) => ({ id: p.id, name: p.title, category: p.category, colors: p.colors })) }, schema: picked as unknown as z.ZodType<Record<string, unknown>>, maxTokens: 250 }).catch(() => null) : null;
-    if (r) { const d = r.data as z.infer<typeof picked>; choice = short.some((p) => p.id === d.id) ? { id: d.id, confidence: d.confidence, reason: d.reason } : { id: null, confidence: 0, reason: d.reason || 'No product on the list fits clearly.' }; await withWorkspace(ws, (db) => recordUsage(db, ws, { stage: 'post_match_pick', kind: `model_${r.tier}`, units: r.inTokens + r.outTokens, costUsd: r.costUsd })); }
+    const r = aiEnabled() ? await completeJson({ tier: 'fast', system: `You decide which product from a short list an Instagram post is about.${visual ? ' The first picture is the Instagram post. Each picture after it is one product\'s own photo, in the order given under "photos". Choose a product only when its photo shows the same garment as the post: the same kind of piece, the same colour and the same pattern or fabric. A similar style in another colour or pattern is not a match.' : ' You have no product photos, only names, so you can never be sure: keep "confidence" at 0.7 or below.'} If two fit equally, or none fits, answer null. "confidence" is 0 to 1: above 0.8 only when garment, colour and pattern all match and no other product on the list does. A caption that only talks about the brand in general is about no product in particular.`,
+      task: 'Reply with {"id":"<product id or null>","confidence":0-1,"reason":"one short sentence for the owner"}.', data: { caption: caption.slice(0, 600), picture: saw || null, products: short.map((p) => ({ id: p.id, name: p.title, category: p.category, colors: p.colors })), ...(visual ? { photos: covers.map((c) => c.id) } : {}) },
+      schema: picked as unknown as z.ZodType<Record<string, unknown>>, maxTokens: 250, ...(visual ? { images: [image!, ...covers.map((c) => c.url)] } : {}) }).catch(() => null) : null;
+    if (r) { const d = r.data as z.infer<typeof picked>; choice = short.some((p) => p.id === d.id) ? { id: d.id, confidence: visual && covers.some((c) => c.id === d.id) ? d.confidence : Math.min(d.confidence, 0.7), reason: d.reason } : { id: null, confidence: 0, reason: d.reason || 'No product on the list fits clearly.' }; await withWorkspace(ws, (db) => recordUsage(db, ws, { stage: 'post_match_pick', kind: `model_${r.tier}`, units: r.inTokens + r.outTokens, costUsd: r.costUsd })); }
     // With no model, only a caption that names one product outright counts, and never as a sure match.
     else if (short[0].score >= 3 && (short.length === 1 || short[0].score > short[1].score)) choice = { id: short[0].id, confidence: 0.6, reason: 'The caption uses this product\'s name.' };
   }
