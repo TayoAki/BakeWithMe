@@ -12,11 +12,13 @@ export const LEAD_STATUSES = ['new', 'contacted', 'qualified', 'won', 'lost'] as
 export async function listLeads(db: Db) {
   const leads = await many(db, `select ld.id, ld.source, ld.name, ld.email, ld.phone, ld.handle, ld.message, ld.answers, ld.status, ld.notes, ld.consent,
       ld.follow_up_at as "followUpAt", ld.follow_up_draft as "followUpDraft", ld.created_at as "createdAt", ld.listing_id as "listingId", l.title as "listingTitle",
-      p.title as "pageTitle", ld.inbox_item_id as "inboxItemId"
+      p.title as "pageTitle", ld.inbox_item_id as "inboxItemId", ld.value::float as value, ld.value_basis as "valueBasis", ld.auto
     from leads ld left join listings l on l.id = ld.listing_id left join pages p on p.id = ld.page_id
     order by (ld.status in ('won','lost')), ld.created_at desc limit 200`);
   const counts = await one(db, `select count(*) filter (where status = 'new')::int as new, count(*) filter (where status in ('contacted','qualified'))::int as active,
-    count(*) filter (where status = 'won')::int as won, count(*) filter (where follow_up_at <= now() and status in ('new','contacted','qualified'))::int as due from leads`);
+    count(*) filter (where status = 'won')::int as won, count(*) filter (where follow_up_at <= now() and status in ('new','contacted','qualified'))::int as due,
+    coalesce(sum(value) filter (where status in ('new','contacted','qualified')), 0)::float as "openValue", coalesce(sum(value) filter (where status = 'won'), 0)::float as "wonValue",
+    count(*) filter (where status in ('new','contacted','qualified') and value is not null)::int as valued from leads`);
   return { leads, counts };
 }
 

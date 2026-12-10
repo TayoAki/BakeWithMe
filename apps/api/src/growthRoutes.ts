@@ -6,7 +6,7 @@ import { config } from './config.js';
 import { audit, many, one, withWorkspace, type Db } from './db.js';
 import { HttpError } from './lib/http.js';
 import { storage } from './lib/storage.js';
-import { commentsSince, importAccountPosts } from './providers/outstand.js';
+import { commentsSince, importAccountPosts, postPreview } from './providers/outstand.js';
 import { adapterFor, toProviderConnection } from './providers/index.js';
 import { analyzeVoice, captionSamples, getProfile, saveProfile } from './modules/brandProfile.js';
 import { getCapture, saveCapture } from './modules/capture.js';
@@ -74,6 +74,17 @@ export function registerGrowthRoutes(app: FastifyInstance, { W, tx, id }: Helper
     const ref = z.string().min(1).max(120).parse((req.params as any).ref);
     return linkPost(req.ws, req.userId, ref, z.object({ listingId: z.string().uuid().nullable() }).parse(req.body).listingId);
   });
+  // The original post a comment was left on: its picture or video, its words and its Instagram link.
+  app.get('/api/inbox/posts/:ref/preview', W, async (req) => {
+    const ref = z.string().min(1).max(120).parse((req.params as any).ref);
+    const row = await tx(req, (db) => one(db, `select i.context as caption, c.provider, c.account_id, (select l.title from post_links pl join listings l on l.id = pl.listing_id where pl.external_ref = $1) as product
+      from inbox_items i join connections c on c.id = i.connection_id where i.external_ref = $1 and i.kind = 'comment' order by (i.context is not null) desc, i.received_at desc limit 1`, [ref]));
+    if (!row?.provider) throw new HttpError(404, 'That post is not known here.');
+    const live = row.provider === 'outstand' ? await postPreview(String(row.account_id), ref).catch(() => null) : null;
+    return { ref, caption: live?.caption ?? row.caption ?? null, mediaUrl: live?.mediaUrl ?? null, video: live?.video ?? false, permalink: live?.permalink ?? null, publishedAt: live?.publishedAt ?? null, product: row.product ?? null };
+  });
+  // Interested comments and messages become leads, each with what the sale could be worth.
+  app.post('/api/leads/from-engagement', W, async (req) => { const { autoLeads } = await import('./modules/leadValue.js'); return autoLeads(req.ws); });
   // Look at a post (its caption and picture) and find the product it shows; accept or dismiss what was found.
   app.post('/api/inbox/posts/:ref/match', W, (req) => matchPost(req.ws, req.userId, z.string().min(1).max(120).parse((req.params as any).ref), { force: true }));
   app.post('/api/inbox/posts/match-new', W, (req) => matchNewPosts(req.ws, 8));

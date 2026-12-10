@@ -7,7 +7,7 @@ import { ErrorNote, relTime } from '../ui';
 
 interface Suggestion { listingId: string | null; product: string | null; confidence: number; reason: string; saw: string }
 interface Post { matchedBy: 'auto' | 'you' | 'post' | null; suggestion: Suggestion | null; ref: string; caption: string | null; listingId: string | null; product: string | null; price: number | null; comments: number; people: number; interested: number; ready: number; waiting: number; potential: number | null; estimate: number | null; sold: number; orders: number }
-interface Value { days: number; rate: number; currency: string; store: { platform: string; orders: boolean; syncedAt: string | null } | null; totals: { estimate: number; potential: number; sold: number; orders: number; byLink: number; byCoupon: number; otherInstagram: number; unmatched: number }; posts: Post[] }
+interface Value { pipeline: { open: number; leads: number; won: number }; days: number; rate: number; currency: string; store: { platform: string; orders: boolean; syncedAt: string | null } | null; totals: { estimate: number; potential: number; sold: number; orders: number; byLink: number; byCoupon: number; otherInstagram: number; unmatched: number }; posts: Post[] }
 
 export function PostValue({ days }: { days: number }) {
   const q = useQuery<Value>(`/api/community/post-value?days=${days}`, ['inbox.updated']);
@@ -27,6 +27,7 @@ export function PostValue({ days }: { days: number }) {
         <p className="muted small">Estimate: people who asked about price, size or buying under a post, times the price of the product it is about, times the share you expect to buy. Sold: real orders from your store that came from a link sent in a reply to that post.</p></div>
       <div className="ins-tiles">
         <div className="ins-tile"><p className="ins-tile-label">Estimated sales</p><p className="ins-tile-value">{money(d.totals.estimate)}</p><p className="muted small">If {d.rate}% of interested people buy. If all did: {money(d.totals.potential)}.</p></div>
+        <div className="ins-tile"><p className="ins-tile-label">Open leads from Instagram</p><p className="ins-tile-value">{money(d.pipeline.open)}</p><p className="muted small">{d.pipeline.leads} {d.pipeline.leads === 1 ? 'person' : 'people'} who asked to buy, each valued at the product's price or the average for what they named. <Link to="/leads?tab=leads">See them</Link></p></div>
         <div className="ins-tile"><p className="ins-tile-label">Sold from Instagram</p><p className="ins-tile-value">{d.store?.orders ? money(d.totals.sold) : 'Not connected'}</p>
           <p className="muted small">{d.store?.orders ? `${d.totals.orders} ${d.totals.orders === 1 ? 'order' : 'orders'}: ${money(d.totals.byLink)} by reply links, ${money(d.totals.byCoupon)} by your coupon, ${money(d.totals.otherInstagram)} other Instagram visits.` : d.store ? 'Orders are read from WooCommerce stores only for now.' : 'Connect your store to see real orders.'}</p></div>
         <div className="ins-tile"><p className="ins-tile-label">Share who buy</p>

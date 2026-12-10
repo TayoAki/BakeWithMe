@@ -210,6 +210,16 @@ export async function postCaption(accountId: string, postId: string): Promise<st
   return post ? captionOf(post, mine(post, accountId)) : null;
 }
 
+/** The post itself, for showing beside a comment: its words, its picture or video, when it went up and where it lives on Instagram. */
+export async function postPreview(accountId: string, postId: string): Promise<{ caption: string | null; mediaUrl: string | null; video: boolean; permalink: string | null; publishedAt: string | null } | null> {
+  const post = postOf(await http('GET', `/v1/posts/${encodeURIComponent(postId)}`).catch(() => null));
+  if (!post) return null;
+  const a = mine(post, accountId), media = post.containers?.[0]?.media?.[0];
+  const url = typeof media?.url === 'string' && /^https:\/\//.test(media.url) ? media.url : null;
+  const link = typeof a?.platformPostUrl === 'string' && /^https:\/\/(www\.)?instagram\.com\//.test(a.platformPostUrl) ? a.platformPostUrl : null;
+  return { caption: captionOf(post, a), mediaUrl: url, video: Boolean(url && (/\.(mp4|mov)(\?|$)/i.test(url) || /video/i.test(String(media?.type ?? media?.mimeType ?? '')))), permalink: link, publishedAt: (a?.publishedAt ?? post.publishedAt ?? null) as string | null };
+}
+
 /** A picture of the post, when Outstand holds one: the first image address found on the post. Videos give their cover when there is one. */
 export async function postMedia(accountId: string, postId: string): Promise<string | null> {
   const post = postOf(await http('GET', `/v1/posts/${encodeURIComponent(postId)}`).catch(() => null));

@@ -1364,6 +1364,11 @@ table.rows tbody tr.is-bar th:first-child { border-left: 4px solid #b9661c; bord
 .eg-caption { margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--surface-2); overflow-wrap: anywhere; } .eg-why { margin: 0; }
 .eg-chips { display: flex; flex-wrap: wrap; gap: 6px; } .eg-chips li { display: inline-flex; align-items: center; gap: 4px; padding: 4px 6px 4px 12px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--line); font-size: 14.5px; }
 .eg-chips button { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; border: 0; background: transparent; color: var(--muted); cursor: pointer; } .eg-chips button:hover { background: var(--line); color: var(--text); }
+.lead-value { font-weight: 650; padding: 2px 10px; border-radius: 999px; background: #dcefdc; color: #24663a; white-space: nowrap; }
+.og-post { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 12px; margin: 0; padding: 10px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-2); align-items: start; }
+.og-media { width: 112px; height: 140px; object-fit: cover; border-radius: 10px; background: var(--line); display: block; } .og-empty { display: grid; place-items: center; color: var(--muted); }
+.og-label { margin: 0 0 4px; font-size: 13px; color: var(--muted); } .og-caption { margin: 0 0 8px; font-size: 14.5px; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+@media (max-width: 520px) { .og-post { grid-template-columns: 84px minmax(0, 1fr); } .og-media { width: 84px; height: 105px; } }
 .pv-scroll { overflow-x: auto; } .pv-table td, .pv-table th { vertical-align: top; } .pv-sub { display: block; } .pv-wait { margin-left: 8px; } .pv-rate { width: 84px; }
 .pill-hot { background: #fde4d3; color: #8a3a0c; }
 .eg-more { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; padding-top: 10px; border-top: 1px solid var(--line); } .eg-more h4 { margin: 0 0 2px; font-size: 14.5px; } .eg-more p { margin: 0 0 8px; } .eg-take { font-size: 14.5px; }

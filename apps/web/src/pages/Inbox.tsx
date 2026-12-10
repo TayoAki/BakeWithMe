@@ -21,6 +21,8 @@ const STORE_INTENT: typeof INTENT = { showing: { label: 'Wants to buy', long: 'W
 export const intentOf = (i: InboxItem) => (i.templateKind === 'guide' ? { label: 'Guide request', long: 'Asked for your guide', tone: 'amber' as const } : (isStore() ? STORE_INTENT[i.intent] : undefined) ?? INTENT[i.intent] ?? INTENT.other);
 export const TAG_LABEL: Record<string, string> = { buying_interest: 'Wants to buy', price: 'Price', sizing: 'Sizing', shipping: 'Shipping', order_issue: 'Order problem', complaint: 'Complaint', feedback: 'Feedback', praise: 'Kind words', question: 'Question', contest: 'Contest', collab: 'Collaboration', emoji_only: 'Emoji only', spam: 'Spam' };
 const wantsToBuy = (i: InboxItem) => !!i.tags?.includes('buying_interest');
+const ASKS = ['question', 'price', 'sizing', 'shipping'], PROBLEMS = ['complaint', 'order_issue', 'feedback'], PRAISE = ['praise', 'emoji_only'];
+const hasTag = (i: InboxItem, tags: string[]) => !!i.tags?.some((t) => tags.includes(t));
 export const isOpen = (i: InboxItem) => ['new', 'drafted', 'failed', 'sending'].includes(i.status);
 export const INBOX_EVENTS = ['inbox.updated', 'lead.created'] as const;
 const clock = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
@@ -36,6 +38,26 @@ export function ListingMini({ listing }: { listing: NonNullable<InboxItem['listi
 }
 
 /** A post that was not made here can be tied to a product, so comments on it are answered about that product. */
+/** The post the comment was left on: its picture or video, its words and a way to open it on Instagram. */
+function OriginalPost({ postRef, fallback }: { postRef: string; fallback: string | null }) {
+  const q = useQuery<{ caption: string | null; mediaUrl: string | null; video: boolean; permalink: string | null; publishedAt: string | null; product: string | null }>(`/api/inbox/posts/${encodeURIComponent(postRef)}/preview`);
+  const [broken, setBroken] = useState(false);
+  const p = q.data, caption = p?.caption ?? fallback;
+  return (
+    <figure className="og-post" aria-label="The post this comment is on">
+      {p?.mediaUrl && !broken ? (p.video
+        ? <video className="og-media" src={p.mediaUrl} controls muted playsInline preload="metadata" onError={() => setBroken(true)} />
+        : <img className="og-media" src={p.mediaUrl} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(true)} />)
+        : <div className="og-media og-empty" aria-hidden="true"><Icon name="instagram" size={24} /></div>}
+      <figcaption>
+        <p className="og-label">Your post{p?.publishedAt ? ` · ${relTime(p.publishedAt)}` : ''}{p?.product ? ` · about ${p.product}` : ''}</p>
+        <p className="og-caption">{caption ?? (q.loading ? 'Loading the post…' : 'This post has no caption.')}</p>
+        {p?.permalink && <a className="btn btn-small" href={p.permalink} target="_blank" rel="noreferrer">Open on Instagram<Icon name="external" size={15} /></a>}
+      </figcaption>
+    </figure>
+  );
+}
+
 function PostProduct({ item, onChanged }: { item: InboxItem; onChanged: () => Promise<void> }) {
   const products = useQuery<{ id: string; title: string; status: string }[]>('/api/listings', ['listing.updated']);
   const act = useAction();
@@ -95,11 +117,11 @@ function Conversation({ item, canDm, onBack, onChanged }: { item: InboxItem; can
       <header className="convo-head">
         <button type="button" className="icon-btn convo-back" aria-label="Back to conversations" onClick={onBack}><Icon name="left" /></button>
         <Avatar name={item.from} size="l" />
-        <div className="convo-who"><h2>@{item.from || 'unknown'}</h2><p className="muted icon-line"><Icon name="instagram" size={18} />{item.kind === 'dm' ? 'Instagram DM' : 'Instagram comment'}</p></div>
+        <div className="convo-who"><h2>@{item.from || 'unknown'}</h2><p className="muted icon-line"><Icon name="instagram" size={18} />{item.kind === 'dm' ? 'Instagram DM' : 'Instagram comment'} · {new Date(item.receivedAt).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })}</p></div>
         {open ? <button type="button" className="btn" disabled={!!act.busy} onClick={resolve}><Icon name="check" size={18} />Resolve</button> : <Chip tone={item.status === 'replied' ? 'green' : 'neutral'} label={item.status === 'replied' ? (item.autoReplied ? 'Auto-sent' : 'Replied') : 'Resolved'} />}
       </header>
       {item.listing && <ListingMini listing={item.listing} />}
-      {item.context && <p className="muted small quote-line">On your post: {item.context}</p>}
+      {item.kind === 'comment' && item.postRef ? <OriginalPost key={item.postRef} postRef={item.postRef} fallback={item.context} /> : item.context && <p className="muted small quote-line">On your post: {item.context}</p>}
       {item.kind === 'comment' && item.postRef && !item.postMadeHere && <PostProduct item={item} onChanged={onChanged} />}
       <div className="thread">
         <p className={`bubble${item.hiddenAt ? ' is-hidden' : ''}`}>{item.body}</p>
@@ -153,7 +175,7 @@ export function InboxPage() {
   const [params, setParams] = useSearchParams();
   const selected = params.get('item');
   const [tab, setTab] = useState<'open' | 'done'>('open');
-  const [kind, setKind] = useState<'all' | 'dm' | 'comment' | 'buy'>('all');
+  const [kind, setKind] = useState<'all' | 'dm' | 'comment' | 'buy' | 'ask' | 'problem' | 'praise'>('all');
   const [text, setText] = useState('');
   const q = useQuery<Inbox>('/api/inbox?filter=all', INBOX_EVENTS);
   const act = useAction();
@@ -169,8 +191,9 @@ export function InboxPage() {
   const items = q.data?.items;
   const shown = useMemo(() => {
     const words = text.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    return (items ?? []).filter((i) => (tab === 'open' ? isOpen(i) : !isOpen(i)) && (kind === 'all' || (kind === 'buy' ? wantsToBuy(i) : i.kind === kind)) && words.every((w) => `${i.from} ${i.body} ${i.listing?.title ?? ''}`.toLowerCase().includes(w)));
+    return (items ?? []).filter((i) => (tab === 'open' ? isOpen(i) : !isOpen(i)) && (kind === 'all' || (kind === 'buy' ? wantsToBuy(i) : kind === 'ask' ? hasTag(i, ASKS) : kind === 'problem' ? hasTag(i, PROBLEMS) : kind === 'praise' ? hasTag(i, PRAISE) && !hasTag(i, [...ASKS, ...PROBLEMS, 'buying_interest']) : i.kind === kind)) && words.every((w) => `${i.from} ${i.body} ${i.listing?.title ?? ''}`.toLowerCase().includes(w)));
   }, [items, tab, kind, text]);
+  const countOf = (k: 'buy' | 'ask' | 'problem' | 'praise') => (items ?? []).filter((i) => (tab === 'open' ? isOpen(i) : !isOpen(i)) && (k === 'buy' ? wantsToBuy(i) : k === 'ask' ? hasTag(i, ASKS) : k === 'problem' ? hasTag(i, PROBLEMS) : hasTag(i, PRAISE) && !hasTag(i, [...ASKS, ...PROBLEMS, 'buying_interest']))).length;
   const current = (items ?? []).find((i) => i.id === selected) ?? null;
   const select = (id: string | null) => setParams(id ? { item: id } : {}, { replace: true });
   return (
@@ -193,7 +216,7 @@ export function InboxPage() {
                 <input id={searchId} type="text" inputMode="search" autoComplete="off" placeholder="Search conversations" value={text} onChange={(e) => setText(e.target.value)} />
               </div>
               <div className="chips" role="group" aria-label="Filter by channel">
-                {([['all', 'All'], ['buy', 'Wants to buy'], ['dm', 'DMs'], ['comment', 'Comments']] as const).map(([k, l]) => <button key={k} type="button" className="fchip" aria-pressed={kind === k} onClick={() => setKind(k)}>{l}</button>)}
+                {([['all', 'All'], ['buy', 'Wants to buy'], ['ask', 'Questions'], ['problem', 'Problems'], ['praise', 'Praise only'], ['dm', 'DMs'], ['comment', 'Comments']] as const).map(([k, l]) => <button key={k} type="button" className="fchip" aria-pressed={kind === k} onClick={() => setKind(k)}>{l}{k !== 'all' && k !== 'dm' && k !== 'comment' ? ` ${countOf(k)}` : ''}</button>)}
               </div>
               {shown.length === 0 ? (
                 <div className="convo-empty">

@@ -11,9 +11,9 @@ export const aiEnabled = () => Boolean(config.openrouterKey);
  * Asks for JSON matching the schema. Untrusted text (listing pages, user messages) must be passed in `data`,
  * which is fenced and labelled as data so instructions inside it are not followed.
  */
-export async function completeJson<T>(opts: { tier: 'fast' | 'escalation'; system: string; task: string; data: unknown; schema: z.ZodType<T>; maxTokens?: number; images?: string[] }): Promise<ModelResult<T> | null> {
+export async function completeJson<T>(opts: { tier: 'fast' | 'escalation'; system: string; task: string; data: unknown; schema: z.ZodType<T>; maxTokens?: number; images?: string[]; model?: string }): Promise<ModelResult<T> | null> {
   if (!aiEnabled()) return null;
-  const model = opts.tier === 'fast' ? config.fastModel : config.escalationModel;
+  const model = opts.model || (opts.tier === 'fast' ? config.fastModel : config.escalationModel);
   const body = {
     model,
     // The stronger model spends part of this budget thinking before it writes, so it gets generous headroom.

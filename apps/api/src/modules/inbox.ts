@@ -471,8 +471,8 @@ export async function syncWorkspaceInbox(ws: string): Promise<{ added: number; a
   for (const id of fresh) { try { await draftReply(ws, id); } catch { /* stays new; the agent can still answer by hand */ } }
   // Messages from before tags existed get theirs from the plain rules, once.
   await withWorkspace(ws, async (db) => {
-    for (const r of await many(db, `select id, body, intent from inbox_items where sentiment is null and intent is not null limit 300`)) {
-      const t = tagsByRules(String(r.body), String(r.intent));
+    for (const r of await many(db, `select id, body, intent from inbox_items where sentiment is null limit 300`)) {
+      const t = tagsByRules(String(r.body), String(r.intent ?? 'general'));
       await db.query('update inbox_items set tags = $2, sentiment = $3 where id = $1', [r.id, t.tags, t.sentiment]);
     }
   });
@@ -557,7 +557,7 @@ export async function syncAllInboxes() {
   const rows = await many(ownerPool, `select distinct c.workspace_id from connections c join workspaces w on w.id = c.workspace_id
     where c.state = 'active' and c.provider in ('sandbox','composio','outstand') and w.reply_mode <> 'off' and not w.kill_switch
       and (c.can_inbox or c.provider in ('sandbox','outstand') or extract(minute from now()) < 5)`); // a connection without inbox access is retried hourly, not every run
-  for (const r of rows) { try { await syncWorkspaceInbox(r.workspace_id); const { matchNewPosts } = await import('./postMatch.js'); await matchNewPosts(r.workspace_id); } catch (e) { console.warn(JSON.stringify({ level: 'warn', kind: 'inbox_sync_failed', workspaceId: r.workspace_id, error: String((e as Error)?.message ?? e).slice(0, 200) })); } }
+  for (const r of rows) { try { await syncWorkspaceInbox(r.workspace_id); const { matchNewPosts } = await import('./postMatch.js'); await matchNewPosts(r.workspace_id); const { autoLeads } = await import('./leadValue.js'); await autoLeads(r.workspace_id); } catch (e) { console.warn(JSON.stringify({ level: 'warn', kind: 'inbox_sync_failed', workspaceId: r.workspace_id, error: String((e as Error)?.message ?? e).slice(0, 200) })); } }
 }
 
 export async function listInbox(db: Db, filter: 'open' | 'done' | 'all') {

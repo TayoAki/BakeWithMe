@@ -107,7 +107,9 @@ export async function postValue(db: Db, ws: string, days: number) {
     potential: price === null ? null : Math.round(p.interested * price), estimate: price === null ? null : Math.round(p.interested * price * rate) / 100, sold: Number(p.sold), orders: p.orders as number }; });
   const o = await one(db, `select coalesce(sum(total), 0)::float as total, count(*)::int as n, coalesce(sum(total) filter (where source = 'link'), 0)::float as link, coalesce(sum(total) filter (where source = 'coupon'), 0)::float as coupon,
     coalesce(sum(total) filter (where source = 'instagram'), 0)::float as other from store_orders where placed_at > now() - make_interval(days => $1)`, [d]);
-  return { days: d, rate, currency: (store?.currency as string) ?? 'USD', store: store ? { platform: store.platform as string, orders: store.platform === 'woocommerce', syncedAt: store.syncedAt as string | null } : null,
+  const pipe = await one(db, `select coalesce(sum(value) filter (where status in ('new','contacted','qualified')), 0)::float as open, count(*) filter (where status in ('new','contacted','qualified'))::int as n, coalesce(sum(value) filter (where status = 'won'), 0)::float as won
+    from leads where source in ('dm','comment') and created_at > now() - make_interval(days => $1)`, [d]);
+  return { days: d, rate, pipeline: { open: pipe.open as number, leads: pipe.n as number, won: pipe.won as number }, currency: (store?.currency as string) ?? 'USD', store: store ? { platform: store.platform as string, orders: store.platform === 'woocommerce', syncedAt: store.syncedAt as string | null } : null,
     totals: { estimate: Math.round(posts.reduce((a, p) => a + (p.estimate ?? 0), 0)), potential: posts.reduce((a, p) => a + (p.potential ?? 0), 0), sold: o.total as number, orders: o.n as number, byLink: o.link as number, byCoupon: o.coupon as number, otherInstagram: o.other as number,
       unmatched: posts.filter((p) => !p.listingId).length }, posts };
 }

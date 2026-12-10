@@ -38,6 +38,8 @@ export const config = {
   internalBaseUrl: env('INTERNAL_BASE_URL', `http://127.0.0.1:${env('PORT', '4000')}`),
   fastModel: env('FAST_MODEL', 'google/gemini-2.5-flash-lite'),
   escalationModel: env('ESCALATION_MODEL', 'google/gemini-3.8-flash'),
+  // The model that decides which product a post shows. Empty uses the escalation model.
+  matchModel: env('MATCH_MODEL', ''),
   storageDriver: env('STORAGE_DRIVER', 'local') as 'local' | 's3',
   s3: { endpoint: env('S3_ENDPOINT'), bucket: env('S3_BUCKET'), key: env('S3_ACCESS_KEY_ID'), secret: env('S3_SECRET_ACCESS_KEY') },
   dataDir: resolve(ROOT, env('DATA_DIR', '.data')),

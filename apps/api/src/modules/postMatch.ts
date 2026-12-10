@@ -8,6 +8,7 @@ import { HttpError } from '../lib/http.js';
 import { recordUsage } from '../lib/usage.js';
 import { postMedia } from '../providers/outstand.js';
 import { storage } from '../lib/storage.js';
+import { config } from '../config.js';
 
 export const SURE = 0.8;
 const STOP = new Set(['the', 'and', 'with', 'for', 'from', 'this', 'that', 'your', 'our', 'made', 'new', 'set', 'piece', 'copy', 'mens', 'men', 'luxury', 'custom', 'classic']);
@@ -24,6 +25,13 @@ export function shortlist(text: string, products: Candidate[], take = 12): (Cand
     .filter((p) => p.score > 0).sort((a, b) => b.score - a.score).slice(0, take);
 }
 
+const COLOURS: Record<string, string> = { black: 'black', noir: 'black', jet: 'black', obsidian: 'black', white: 'white', ivory: 'white', cream: 'white', bianco: 'white', blue: 'blue', navy: 'blue', midnight: 'blue', cobalt: 'blue', azure: 'blue', sapphire: 'blue', royal: 'blue', sky: 'blue',
+  brown: 'brown', mocha: 'brown', espresso: 'brown', chocolate: 'brown', camel: 'brown', tan: 'brown', beige: 'brown', khaki: 'brown', sand: 'brown', taupe: 'brown', walnut: 'brown', bronze: 'brown',
+  red: 'red', crimson: 'red', scarlet: 'red', burgundy: 'red', maroon: 'red', wine: 'red', ruby: 'red', green: 'green', olive: 'green', emerald: 'green', forest: 'green', sage: 'green', grey: 'grey', gray: 'grey', charcoal: 'grey', graphite: 'grey', silver: 'grey', slate: 'grey',
+  purple: 'purple', plum: 'purple', mauve: 'purple', amethyst: 'purple', pink: 'pink', rose: 'pink', gold: 'gold', golden: 'gold', yellow: 'gold', orange: 'orange', rust: 'orange' };
+const colours = (s: string) => new Set(s.toLowerCase().split(/[^a-z]+/).map((w) => COLOURS[w]).filter(Boolean));
+/** Both name colours and share none. Silence on either side is not a clash. */
+export function clash(post: string, product: string) { const a = colours(post), b = colours(product); return a.size > 0 && b.size > 0 && ![...a].some((c) => b.has(c)); }
 const seen = z.object({ garment: z.string().max(120).catch(''), colors: z.array(z.string().max(30)).max(6).catch([]), details: z.array(z.string().max(40)).max(8).catch([]) });
 const picked = z.object({ id: z.string().nullable().catch(null), confidence: z.number().min(0).max(1).catch(0), reason: z.string().max(200).catch('') });
 
@@ -59,17 +67,22 @@ export async function matchPost(ws: string, userId: string | null, ref: string, 
   }
   const visual = Boolean(image) && covers.length > 0;
   if (short.length) {
-    const r = aiEnabled() ? await completeJson({ tier: 'fast', system: `You decide which product from a short list an Instagram post is about.${visual ? ' The first picture is the Instagram post. Each picture after it is one product\'s own photo, in the order given under "photos". Choose a product only when its photo shows the same garment as the post: the same kind of piece, the same colour and the same pattern or fabric. A similar style in another colour or pattern is not a match.' : ' You have no product photos, only names, so you can never be sure: keep "confidence" at 0.7 or below.'} If two fit equally, or none fits, answer null. "confidence" is 0 to 1: above 0.8 only when garment, colour and pattern all match and no other product on the list does. A caption that only talks about the brand in general is about no product in particular.`,
+    const r = aiEnabled() ? await completeJson({ tier: 'escalation', system: `You decide which product from a short list an Instagram post is about.${visual ? ' The first picture is the Instagram post. Each picture after it is one product\'s own photo, in the order given under "photos". Choose a product only when its photo shows the same garment as the post: the same kind of piece, the same colour and the same pattern or fabric. A similar style in another colour or pattern is not a match, and neither is a different cut: single-breasted is not double-breasted, two-piece is not three-piece. When the caption names a colour or a cut, the product must agree with it.' : ' You have no product photos, only names, so you can never be sure: keep "confidence" at 0.7 or below.'} If two fit equally, or none fits, answer null. "confidence" is 0 to 1: above 0.8 only when garment, colour and pattern all match and no other product on the list does. A caption that only talks about the brand in general is about no product in particular.`,
       task: 'Reply with {"id":"<product id or null>","confidence":0-1,"reason":"one short sentence for the owner"}.', data: { caption: caption.slice(0, 600), picture: saw || null, products: short.map((p) => ({ id: p.id, name: p.title, category: p.category, colors: p.colors })), ...(visual ? { photos: covers.map((c) => c.id) } : {}) },
-      schema: picked as unknown as z.ZodType<Record<string, unknown>>, maxTokens: 250, ...(visual ? { images: [image!, ...covers.map((c) => c.url)] } : {}) }).catch(() => null) : null;
+      schema: picked as unknown as z.ZodType<Record<string, unknown>>, maxTokens: 250, ...(config.matchModel ? { model: config.matchModel } : {}), ...(visual ? { images: [image!, ...covers.map((c) => c.url)] } : {}) }).catch(() => null) : null;
     if (r) { const d = r.data as z.infer<typeof picked>; choice = short.some((p) => p.id === d.id) ? { id: d.id, confidence: visual && covers.some((c) => c.id === d.id) ? d.confidence : Math.min(d.confidence, 0.7), reason: d.reason } : { id: null, confidence: 0, reason: d.reason || 'No product on the list fits clearly.' }; await withWorkspace(ws, (db) => recordUsage(db, ws, { stage: 'post_match_pick', kind: `model_${r.tier}`, units: r.inTokens + r.outTokens, costUsd: r.costUsd })); }
     // With no model, only a caption that names one product outright counts, and never as a sure match.
     else if (short[0].score >= 3 && (short.length === 1 || short[0].score > short[1].score)) choice = { id: short[0].id, confidence: 0.6, reason: 'The caption uses this product\'s name.' };
   }
+  // A caption or picture that names one colour cannot be tied to a product named for another.
+  const chosen = short.find((p) => p.id === choice.id);
+  if (chosen && clash(`${caption} ${saw}`, `${chosen.title} ${chosen.colors ?? ''}`)) choice = { ...choice, confidence: Math.min(choice.confidence, 0.6), reason: `${choice.reason} The colours named do not agree, so check it.`.trim() };
   const sure = Boolean(choice.id) && choice.confidence >= SURE;
   await withWorkspace(ws, async (db) => {
     await db.query(`insert into post_suggestions(workspace_id, external_ref, listing_id, confidence, reason, saw) values ($1,$2,$3,$4,$5,$6)
       on conflict (workspace_id, external_ref) do update set listing_id = excluded.listing_id, confidence = excluded.confidence, reason = excluded.reason, saw = excluded.saw, created_at = now()`, [ws, ref, choice.id, choice.confidence, choice.reason.slice(0, 200), saw]);
+    // A tie made by an earlier look does not outlive a look that is no longer sure.
+    if (!sure) await db.query('delete from post_links where external_ref = $1 and auto', [ref]);
     if (sure) await db.query(`insert into post_links(workspace_id, external_ref, listing_id, created_by, auto, confidence, reason) values ($1,$2,$3,$4,true,$5,$6)
       on conflict (workspace_id, external_ref) do update set listing_id = excluded.listing_id, auto = true, confidence = excluded.confidence, reason = excluded.reason`, [ws, ref, choice.id, userId, choice.confidence, choice.reason.slice(0, 200)]);
     await audit(db, ws, userId ? { type: 'user', id: userId } : { type: 'system' }, 'post.matched', ref, { listingId: choice.id, confidence: choice.confidence, tied: sure });

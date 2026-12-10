@@ -5,12 +5,13 @@ import { useAction, useAnnounce, useQuery } from '../hooks';
 import { Chip, Empty, ErrorNote, Field, Icon, PageHeader, PageState, Tabs, relTime } from '../ui';
 import { w, isStore } from '../product';
 
+const usd = (n: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(n);
 interface Lead {
   id: string; source: string; name: string; email: string | null; phone: string | null; handle: string | null; message: string; answers: Record<string, string>;
   status: 'new' | 'contacted' | 'qualified' | 'won' | 'lost'; notes: string; followUpAt: string | null; followUpDraft: string | null; createdAt: string;
-  listingId: string | null; listingTitle: string | null; pageTitle: string | null; inboxItemId: string | null;
+  listingId: string | null; listingTitle: string | null; pageTitle: string | null; inboxItemId: string | null; value: number | null; valueBasis: string | null; auto?: boolean;
 }
-interface Leads { leads: Lead[]; counts: { new: number; active: number; won: number; due: number } }
+interface Leads { leads: Lead[]; counts: { new: number; active: number; won: number; due: number; openValue: number; wonValue: number; valued: number } }
 interface PagesData { pages: PageRow[]; origin: string; quizzes: { plan: string; planLabel: string; limit: number; used: number; guides: { limit: number; used: number } } }
 interface PageRow { id: string; slug: string; kind: 'bio' | 'listing' | 'quiz' | 'guide'; title: string; published: boolean; views: number; leads: number; listingId: string | null; listingTitle: string | null; listingStatus: string | null }
 interface Content { optIn: boolean; headline: string; intro: string; cta: string; links: { label: string; url: string }[]; showListings: boolean; questions: { id: string; label: string; options: string[] }[]; sections: { heading: string; body: string }[] }
@@ -45,12 +46,14 @@ function LeadCard({ lead, focus, onChanged }: { lead: Lead; focus: boolean; onCh
       <button type="button" className="lead-head" aria-expanded={openState} onClick={() => setOpen((o) => !o)}>
         <span className="inbox-avatar" aria-hidden="true">{who.replace('@', '').slice(0, 1).toUpperCase()}</span>
         <span className="lead-who"><strong>{who}</strong><span className="muted small">{SOURCE[lead.source] ?? lead.source}{lead.listingTitle ? ` · ${lead.listingTitle}` : ''} · {relTime(lead.createdAt)}</span></span>
+        {lead.value !== null && <span className="lead-value" title={lead.valueBasis ?? undefined}>{usd(lead.value)}</span>}
         {due && <Chip tone="red" label={lead.status === 'new' ? 'Contact today' : 'Follow up'} />}
         <Chip tone={STATUS[lead.status].tone} label={STATUS[lead.status].label} />
         <span className={`chev ${openState ? 'is-open' : ''}`}><Icon name="right" size={18} /></span>
       </button>
       {openState && (
         <div className="lead-body">
+          {lead.value !== null && <p className="muted small">Could be worth {usd(lead.value)}. {lead.valueBasis}.{lead.auto ? ' Added by itself from a comment or message that showed buying interest.' : ''}</p>}
           <div className="row wrap">
             {lead.email && <a className="btn btn-small" href={`mailto:${lead.email}${draft ? `?body=${encodeURIComponent(draft)}` : ''}`}>Email {lead.email}</a>}
             {lead.phone && <a className="btn btn-small" href={`tel:${lead.phone.replace(/[^0-9+]/g, '')}`}>Call {lead.phone}</a>}
@@ -111,7 +114,8 @@ function LeadsTab({ focus }: { focus: string | null }) {
           <div className="kpi"><span className="kpi-n">{d.counts.due}</span><span className="muted small">to contact today</span></div>
           <div className="kpi"><span className="kpi-n">{d.counts.new}</span><span className="muted small">new</span></div>
           <div className="kpi"><span className="kpi-n">{d.counts.active}</span><span className="muted small">in progress</span></div>
-          <div className="kpi"><span className="kpi-n">{d.counts.won}</span><span className="muted small">won</span></div>
+          <div className="kpi"><span className="kpi-n">{d.counts.won}</span><span className="muted small">won{d.counts.wonValue > 0 ? ` · ${usd(d.counts.wonValue)}` : ''}</span></div>
+          <div className="kpi"><span className="kpi-n">{usd(d.counts.openValue)}</span><span className="muted small">could be worth, across {d.counts.valued} open</span></div>
         </div>
         {adding ? <AddLead onDone={async () => { setAdding(false); await q.reload(); }} /> : <div className="row"><button type="button" className="btn" onClick={() => setAdding(true)}><Icon name="plus" size={16} />{w('Add a lead')}</button></div>}
         {d.leads.length === 0 ? (

@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { closePools, ownerPool, withWorkspace } from '../db.js';
 import { syncWorkspaceInbox } from '../modules/inbox.js';
-import { answerSuggestion, matchNewPosts, matchPost, shortlist, suggestions, type Candidate } from '../modules/postMatch.js';
+import { answerSuggestion, clash, matchNewPosts, matchPost, shortlist, suggestions, type Candidate } from '../modules/postMatch.js';
 import { postValue } from '../modules/revenue.js';
 import { makeListing, makeWorkspace } from './helpers.js';
 
@@ -17,6 +17,11 @@ describe('matching a post to the product it shows', () => {
     // "Nyoni" and "tuxedo" are on nearly everything, so a caption with only those fits nothing in particular.
     expect(shortlist('A Nyoni tuxedo moment', cat)).toEqual([]);
     expect(shortlist('', cat)).toEqual([]);
+    // A post about blue is never tied to a burgundy product; saying nothing about colour is not a disagreement.
+    expect(clash('Make your entrance in blue. Bold plaid.', 'Nyoni Plaid Burgundy DB Suit')).toBe(true);
+    expect(clash('Rich brown. Sharp pinstripes.', 'Nyoni Silk Brown Double Breast Suit')).toBe(false);
+    expect(clash('suit, navy, peak lapel', 'Nyoni Midnight Executive Suit')).toBe(false);
+    expect(clash('The perfect fit starts here.', 'Nyoni Gold Noir Tuxedo')).toBe(false);
   });
 
   it('without a model only suggests, lets a person accept, and then the post has a value', async () => {
