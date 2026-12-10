@@ -3,10 +3,9 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import { useAction, useAnnounce, useQuery } from '../hooks';
 import { Avatar, Empty, ErrorNote, Icon, PageHeader, PageState, Tabs, relTime } from '../ui';
-import { INBOX_EVENTS, OriginalPost, intentOf, type Inbox, type InboxItem } from './Inbox';
+import { CATEGORIES, INBOX_EVENTS, OriginalPost, TAG_LABEL, categoryOf, type Inbox, type InboxItem } from './Inbox';
 import { w } from '../product';
 
-const TOPIC: Record<string, string> = { showing: 'Showing request', price: 'Price question', details: w('Question about the home'), availability: 'Availability', praise: 'Kind words', other: 'General message', spam: 'Spam' };
 
 function DraftCard({ item, canDm, onChanged, onNext }: { item: InboxItem; canDm?: boolean; onChanged: () => Promise<void>; onNext: () => void }) {
   const [text, setText] = useState(item.draftReply ?? '');
@@ -25,12 +24,11 @@ function DraftCard({ item, canDm, onChanged, onNext }: { item: InboxItem; canDm?
   const save = () => void act.run('save', async () => { await api(`/api/inbox/${item.id}`, { method: 'PATCH', body: { draftReply: text } }); setSaved(true); await onChanged(); });
   const send = () => void act.run('send', async () => { await api(`/api/inbox/${item.id}/reply`, { body: { text, via: dmOk ? via : 'public' } }); announce(`Reply sent to ${item.from}.`); onNext(); await onChanged(); });
   const discard = () => void act.run('discard', async () => { await api(`/api/inbox/${item.id}/dismiss`, { body: {} }); announce('Draft discarded. The conversation is marked resolved.'); onNext(); await onChanged(); });
-  const intent = intentOf(item);
   return (
     <section className="card draft" aria-label={`Reply draft for ${item.from}`}>
       <header className="draft-head">
         <Avatar name={item.from} size="l" />
-        <div className="convo-who"><h2>@{item.from || 'unknown'}</h2><p className="muted">{item.kind === 'dm' ? 'Instagram DM' : 'Instagram comment'} · {intent.label}</p></div>
+        <div className="convo-who"><h2>@{item.from || 'unknown'}</h2><p className="muted">{item.kind === 'dm' ? 'Instagram DM' : 'Instagram comment'} · {categoryOf(item)}</p></div>
         <span className="pill pill-warm pill-l">Needs review</span>
       </header>
       {item.kind === 'comment' && item.postRef && <div className="draft-part"><h3>The post they commented on</h3><OriginalPost key={item.postRef} postRef={item.postRef} fallback={item.context} /></div>}
@@ -74,18 +72,24 @@ function DraftCard({ item, canDm, onChanged, onNext }: { item: InboxItem; canDm?
 export function DraftsPage() {
   const [params, setParams] = useSearchParams();
   const [tab, setTab] = useState<'review' | 'sent'>('review');
+  const [cat, setCat] = useState<'all' | 'buy' | 'ask' | 'problem' | 'praise' | 'other'>('all');
   const q = useQuery<Inbox>('/api/inbox?filter=all', INBOX_EVENTS);
   return (
     <div className="page page-xl">
       <PageHeader title="Reply drafts"><p className="muted lead-line">Review responses before sending.</p></PageHeader>
       <PageState q={q}>{(d) => {
-        const drafts = d.items.filter((i) => ['new', 'drafted', 'failed'].includes(i.status));
+        const waiting = d.items.filter((i) => ['new', 'drafted', 'failed'].includes(i.status));
+        const inCat = (i: InboxItem, c: typeof cat) => c === 'all' || (c === 'other' ? !CATEGORIES.some((x) => x.is(i)) : CATEGORIES.find((x) => x.id === c)!.is(i));
+        const drafts = waiting.filter((i) => inCat(i, cat));
         const sent = d.items.filter((i) => i.status === 'replied');
         const current = drafts.find((i) => i.id === params.get('item')) ?? drafts[0];
         const pick = (id: string | null) => setParams(id ? { item: id } : {}, { replace: true });
         return (
           <>
-            <Tabs label="Draft sections" value={tab} onChange={setTab} tabs={[{ id: 'review', label: 'Needs review', count: drafts.length }, { id: 'sent', label: 'Sent' }]} />
+            <Tabs label="Draft sections" value={tab} onChange={setTab} tabs={[{ id: 'review', label: 'Needs review', count: waiting.length }, { id: 'sent', label: 'Sent' }]} />
+            {tab === 'review' && waiting.length > 0 && <div className="chips draft-cats" role="group" aria-label="Filter drafts by what the message is">
+              {([['all', 'All'], ...CATEGORIES.map((c) => [c.id, c.label]), ['other', 'Other']] as [typeof cat, string][]).map(([k, l]) => <button key={k} type="button" className="fchip" aria-pressed={cat === k} onClick={() => { setCat(k); pick(null); }}>{l} {waiting.filter((i) => inCat(i, k)).length}</button>)}
+            </div>}
             {tab === 'sent' ? (
               sent.length === 0 ? <Empty title="Nothing sent yet"><p className="muted">Replies you approve, and replies sent by your auto-send templates, are listed here.</p></Empty> : (
                 <ul className="card list">
@@ -99,7 +103,7 @@ export function DraftsPage() {
                 </ul>
               )
             ) : !current ? (
-              <Empty title="No drafts to review"><p className="muted">When a message or comment comes in, Shebly drafts a reply and it waits here for you.</p><div className="row center"><Link className="btn" to="/inbox">Open the inbox</Link></div></Empty>
+              <Empty title={cat === 'all' ? 'No drafts to review' : 'Nothing in this group'}><p className="muted">{cat === 'all' ? 'When a message or comment comes in, Shebly drafts a reply and it waits here for you.' : 'No waiting drafts fit this filter. Choose another group above.'}</p><div className="row center"><Link className="btn" to="/inbox">Open the inbox</Link></div></Empty>
             ) : (
               <div className="split split-drafts">
                 <DraftCard key={current.id} item={current} canDm={d.connection?.canPrivateReply} onChanged={q.reload} onNext={() => pick(null)} />
@@ -108,7 +112,8 @@ export function DraftsPage() {
                     <h2 id="ctx-title">Conversation context</h2>
                     {current.listing && <Link to={`/listings/${current.listing.id}`} className="ctx-listing">{current.listing.cover ? <img src={current.listing.cover} alt="" /> : <span className="listing-mini-ph" aria-hidden="true"><Icon name="listings" size={24} /></span>}<strong>{current.listing.title}</strong></Link>}
                     <dl className="kv2">
-                      <div><dt>Topic</dt><dd>{TOPIC[current.intent] ?? 'General message'}</dd></div>
+                      <div><dt>Category</dt><dd>{categoryOf(current)}</dd></div>
+                      {!!current.tags?.length && <div><dt>About</dt><dd>{current.tags.filter((t) => t !== 'emoji_only').map((t) => TAG_LABEL[t] ?? t).join(', ') || 'Emoji only'}</dd></div>}
                       <div><dt>Channel</dt><dd>{current.kind === 'dm' ? 'Instagram DM' : 'Instagram comment'}</dd></div>
                       <div><dt>Received</dt><dd>{relTime(current.receivedAt)}</dd></div>
                       {current.leadId && <div><dt>{w('Lead')}</dt><dd><Link to={`/leads?tab=leads&lead=${current.leadId}`}>{w('Open in leads')}</Link></dd></div>}
@@ -117,8 +122,8 @@ export function DraftsPage() {
                   <section className="card" aria-labelledby="rel-title">
                     <h2 id="rel-title">Other drafts</h2>
                     {drafts.length <= 1 ? <p className="muted">This is the only draft waiting.</p> : (
-                      <ul className="rel-list">{drafts.filter((i) => i.id !== current.id).slice(0, 8).map((i) => (
-                        <li key={i.id}><button type="button" className="rel-row" onClick={() => pick(i.id)}><Avatar name={i.from} /><span className="rel-main"><strong>@{i.from}</strong><span className="muted small">{TOPIC[i.intent] ?? 'General message'}</span></span><span className="pill">Draft</span><Icon name="right" size={18} /></button></li>
+                      <ul className="rel-list rel-scroll">{drafts.filter((i) => i.id !== current.id).slice(0, 60).map((i) => (
+                        <li key={i.id}><button type="button" className="rel-row" onClick={() => pick(i.id)}><Avatar name={i.from} /><span className="rel-main"><strong>@{i.from}</strong><span className="muted small rel-snip">{i.body}</span></span><span className={`pill${categoryOf(i) === 'Wants to buy' ? ' pill-green' : categoryOf(i) === 'Problems' ? ' pill-hot' : ''}`}>{categoryOf(i)}</span><Icon name="right" size={18} /></button></li>
                       ))}</ul>
                     )}
                   </section>

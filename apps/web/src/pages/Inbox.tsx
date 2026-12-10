@@ -25,6 +25,11 @@ const ASKS = ['question', 'price', 'sizing', 'shipping'], PRAISE = ['praise', 'e
 const hasTag = (i: InboxItem, tags: string[]) => !!i.tags?.some((t) => tags.includes(t));
 // A problem is a complaint, an order gone wrong, or anything said in an unhappy tone. Feedback that is kind is not a problem.
 const isProblem = (i: InboxItem) => hasTag(i, ['complaint', 'order_issue']) || i.sentiment === 'negative';
+/** What a message is, for sorting through many at once. The first that fits names it. */
+export const CATEGORIES: { id: 'buy' | 'ask' | 'problem' | 'praise'; label: string; is: (i: InboxItem) => boolean }[] = [
+  { id: 'buy', label: 'Wants to buy', is: (i) => wantsToBuy(i) }, { id: 'problem', label: 'Problems', is: (i) => isProblem(i) }, { id: 'ask', label: 'Questions', is: (i) => hasTag(i, ASKS) }, { id: 'praise', label: 'Praise only', is: (i) => isPraise(i) },
+];
+export const categoryOf = (i: InboxItem) => CATEGORIES.find((c) => c.is(i))?.label ?? 'Other';
 const isPraise = (i: InboxItem) => !isProblem(i) && !hasTag(i, [...ASKS, 'buying_interest']) && (hasTag(i, PRAISE) || i.sentiment === 'positive');
 export const isOpen = (i: InboxItem) => ['new', 'drafted', 'failed', 'sending'].includes(i.status);
 export const INBOX_EVENTS = ['inbox.updated', 'lead.created'] as const;
