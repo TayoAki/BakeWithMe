@@ -191,12 +191,14 @@ async function triage(ws: string, item: { kind: string; body: string; context: s
   const rules = triageByRules(item, listings, agent);
   const base = tagsByRules(item.body, rules.intent);
   Object.assign(rules, base);
+  // Keywords the owner has switched on, so a public reply can point a buyer at one.
+  const flows = (await withWorkspace(ws, (db) => many(db, `select t.name, t.keywords from auto_templates t join workspaces w on w.id = t.workspace_id where t.kind = 'flow' and t.enabled and w.auto_send`))).map((f) => ({ about: f.name as string, keyword: String(f.keywords).split(',')[0].trim().toUpperCase() }));
   const r = await completeJson({
     // Plain praise is quick work. Anything that asks, wants or complains gets the stronger model.
     tier: base.tags.every((t) => t === 'praise' || t === 'emoji_only') && base.tags.length > 0 ? 'fast' : 'escalation', system: isFashion() ? FASHION_TRIAGE_SYSTEM : SYSTEM, task: `Reply with {"intent":"...","priority":2,"simple":false,"listingId":null,"reply":"...","alternatives":["...","..."],"tags":[],"sentiment":"neutral","why":"..."}. `
       + `"alternatives": two other ways to answer, under the same rules as "reply" and stating the same facts, each with a different angle (for example shorter, warmer, or ending with a question). `
       + `"tags": every one that fits from ${TAGS.join(', ')}; "buying_interest" means the person shows they want to buy, order or book. "sentiment": how the person feels.`,
-    data: { channel: item.kind === 'dm' ? 'direct message' : 'public comment', from: item.from_handle, message: item.body, postCaption: item.context, postIsAbout: item.pinned ? listings.find((l) => l.id === item.pinned)?.title ?? null : null, agentName: agent, pastReplies: voice, brand: forPrompt(profile), listings: listings.slice(0, 12) },
+    data: { channel: item.kind === 'dm' ? 'direct message' : 'public comment', from: item.from_handle, message: item.body, postCaption: item.context, postIsAbout: item.pinned ? listings.find((l) => l.id === item.pinned)?.title ?? null : null, agentName: agent, pastReplies: voice, brand: forPrompt(profile), flows, listings: listings.slice(0, 12) },
     schema: triageSchema, maxTokens: 900,
   });
   if (!r) return { ...rules, reason: WHY[rules.intent] };
@@ -259,8 +261,20 @@ export async function draftReply(ws: string, itemId: string, force = false) {
   const { item, ctx } = await withWorkspace(ws, async (db) => ({ item: await one(db, 'select * from inbox_items where id = $1', [itemId]), ctx: await context(db) }));
   if (!item) throw new HttpError(404, 'Message not found.');
   if (['replied', 'sending'].includes(item.status)) return item;
-  if (item.status === 'new') {
+  // Templates and flows answer what has just arrived. A comment brought in from weeks ago, or one being redrafted, is never answered by itself.
+  const recent = Date.now() - new Date(item.received_at).getTime() < 3 * 86400_000;
+  if (item.status === 'new' && !force && recent) {
     const auto = await withWorkspace(ws, (db) => autoReplyFor(db, ws, item));
+    if (auto && 'flow' in auto && auto.flow && item.kind === 'comment') {
+      const provider = String((await withWorkspace(ws, (db) => one(db, 'select provider from connections where id = $1', [item.connection_id])))?.provider ?? '');
+      const canDm = Boolean(item.author_ref) && Boolean(inboxFor(provider)?.privateReply);
+      await withWorkspace(ws, (db) => db.query(`update inbox_items set template_id = $2, draft_reply = $3, intent = 'details', priority = 1, status = 'drafted', reason = 'Matched one of your keyword flows.' where id = $1`, [itemId, auto.templateId, canDm ? auto.flow!.dm : auto.flow!.publicOnly]));
+      if (canDm) {
+        try { const done = await sendReply(ws, null, itemId, auto.flow.dm, 'dm'); await acknowledge(ws, itemId, auto.flow.note).catch(() => {}); return done; }
+        catch { await withWorkspace(ws, (db) => db.query(`update inbox_items set status = 'drafted', last_error = null, draft_reply = $2 where id = $1 and status = 'failed'`, [itemId, auto.flow!.publicOnly])); }
+      }
+      try { return await sendReply(ws, null, itemId, auto.flow.publicOnly, 'public'); } catch { return withWorkspace(ws, (db) => one(db, 'select * from inbox_items where id = $1', [itemId])); }
+    }
     if (auto) {
       await withWorkspace(ws, (db) => db.query(`update inbox_items set template_id = $2, draft_reply = $3, intent = $4, priority = 2, status = 'drafted', reason = 'Matched one of your auto-send templates.' where id = $1`,
         [itemId, auto.templateId, auto.text, auto.kind === 'thanks' ? 'praise' : 'details']));
@@ -403,11 +417,11 @@ async function autoSend(ws: string, itemId: string, text: string, simple: boolea
 }
 
 /** After a comment was answered by private message: a short public note, so the commenter and others know to look. */
-async function acknowledge(ws: string, itemId: string) {
+async function acknowledge(ws: string, itemId: string, note = 'Thanks for asking! We just sent you a message with the details.') {
   const r = await withWorkspace(ws, (db) => one(db, 'select i.kind, i.external_id, i.external_ref, c.* from inbox_items i join connections c on c.id = i.connection_id where i.id = $1', [itemId]));
   const adapter = r ? inboxFor(r.provider) : null;
   if (!adapter || !r.external_ref) return;
-  await adapter.reply(toProviderConnection(r), { kind: 'comment', externalId: r.external_id, externalRef: r.external_ref }, 'Thanks for asking! We just sent you a message with the details.');
+  await adapter.reply(toProviderConnection(r), { kind: 'comment', externalId: r.external_id, externalRef: r.external_ref }, note.slice(0, 300));
 }
 
 /** Sends a reply to Instagram. The row is claimed first, so two clicks or two workers cannot send twice. */

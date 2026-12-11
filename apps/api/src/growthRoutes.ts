@@ -16,7 +16,7 @@ import { communityInsights } from './modules/insights.js';
 import { postDetail, postValue, setSaleRate, syncWorkspaceOrders } from './modules/revenue.js';
 import { answerSuggestion, matchNewPosts, matchPost, suggestions as postSuggestions } from './modules/postMatch.js';
 import { ingestHistory, ingestInbound, hideComment, linkPost, contactFromItem, dismissItem, draftReply, leadFromItem, listInbox, rewriteReply, saveDraft, sendReply, syncWorkspaceInbox } from './modules/inbox.js';
-import { getAutomations, testTemplate, updateAutomations, updateTemplate } from './modules/automations.js';
+import { createFlow, deleteFlow, getAutomations, saveFlow, testTemplate, updateAutomations, updateTemplate } from './modules/automations.js';
 import { LEAD_STATUSES, createLead, deleteLead, draftFollowUp, listLeads, updateLead } from './modules/leads.js';
 import { PAGE_KINDS, createPage, deletePage, getPage, listPages, PLAN_LIMITS, loadPreviewPage, loadPublicPage, publicPhotoKey, publicQuizMatches, quizUsage, renderPublicPage, submitPublicLead, updatePage } from './modules/pages.js';
 import { checkAllListings, checkListing, dailyPlan, deleteSeries, generateReport, getRecurring, listChanges, listReports, listSeries, openChange, redraftForChange, resolveChange, saveRecurring, setPlanDone } from './modules/routines.js';
@@ -167,6 +167,10 @@ export function registerGrowthRoutes(app: FastifyInstance, { W, tx, id }: Helper
     const b = z.object({ enabled: z.boolean().optional(), keywords: z.string().max(300).optional(), reply: z.string().max(400).optional(), pageId: z.string().uuid().nullable().optional(), appliesTo: z.enum(['both', 'dm', 'comment']).optional() }).parse(req.body);
     return tx(req, async (db) => { await updateTemplate(db, req.ws, req.userId, id(req), b); return getAutomations(db, req.ws); });
   });
+  // Keyword flows: a comment or message with a keyword gets the owner's own private message and a public note.
+  app.post('/api/automations/flows', W, (req) => tx(req, async (db) => { await createFlow(db, req.ws, req.userId, req.body); return getAutomations(db, req.ws); }));
+  app.put('/api/automations/flows/:id', W, (req) => tx(req, async (db) => { await saveFlow(db, req.ws, req.userId, id(req), req.body); return getAutomations(db, req.ws); }));
+  app.delete('/api/automations/flows/:id', W, (req) => tx(req, async (db) => { await deleteFlow(db, req.ws, req.userId, id(req)); return getAutomations(db, req.ws); }));
   app.post('/api/automations/templates/:id/test', W, (req) => tx(req, (db) => testTemplate(db, req.ws, id(req), z.object({ message: z.string().max(500) }).parse(req.body).message)));
 
   // ---------- leads ----------

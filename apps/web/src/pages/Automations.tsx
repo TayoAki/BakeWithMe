@@ -1,16 +1,17 @@
 import { useEffect, useId, useState } from 'react';
+import { Flows, type Flow } from './Flows';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { useAction, useAnnounce, useQuery } from '../hooks';
 import { Avatar, Empty, ErrorNote, Handle, Icon, PageHeader, PageState, Tabs, relTime } from '../ui';
 
-interface Template { id: string; kind: 'guide' | 'quiz' | 'hours' | 'thanks'; name: string; keywords: string; reply: string; pageId: string | null; enabled: boolean; appliesTo: 'both' | 'dm' | 'comment'; preview: string | null; ready: boolean; when: string; link: string | null }
+interface Template { dmText?: string | null; publicOnly?: string | null; id: string; kind: 'guide' | 'quiz' | 'hours' | 'thanks' | 'flow'; name: string; keywords: string; reply: string; pageId: string | null; enabled: boolean; appliesTo: 'both' | 'dm' | 'comment'; preview: string | null; ready: boolean; when: string; link: string | null }
 interface Auto {
   enabled: boolean; matching: 'exact' | 'contains'; frequency: 'once' | 'always'; draftOthers: boolean;
   connection: { handle: string; canInbox: boolean } | null; guides: { id: string; title: string; slug: string; published: boolean; kind: string }[];
   log: { id: string; from: string; kind: string; body: string; reply: string; sentAt: string; template: string | null }[]; templates: Template[];
 }
-const ICON: Record<Template['kind'], string> = { guide: 'book', quiz: 'history', hours: 'clock', thanks: 'heart' };
+const ICON: Record<Template['kind'], string> = { guide: 'book', quiz: 'history', hours: 'clock', thanks: 'heart', flow: 'comment' };
 
 function Preview({ t, auto, onSaved }: { t: Template; auto: Auto; onSaved: (a: Auto) => void }) {
   const [keywords, setKeywords] = useState(t.keywords);
@@ -97,8 +98,10 @@ export function AutomationsPage() {
       <ErrorNote error={act.error} />
       <PageState q={q}>{() => {
         if (!d) return null;
-        const current = d.templates.find((t) => t.id === sel) ?? d.templates.find((t) => t.enabled) ?? d.templates[0];
-        const n = d.templates.filter((t) => t.enabled).length;
+        const flows = d.templates.filter((t) => t.kind === 'flow'), plain = d.templates.filter((t) => t.kind !== 'flow');
+        const current = plain.find((t) => t.id === sel) ?? plain.find((t) => t.enabled) ?? plain[0];
+        const n = plain.filter((t) => t.enabled).length;
+        const toggleFlow = (f: Flow) => void act.run(`f-${f.id}`, async () => { setLocal(await api<Auto>(`/api/automations/flows/${f.id}`, { method: 'PUT', body: { name: f.name, keywords: f.keywords, dmText: f.dmText ?? '', publicNote: f.reply, publicOnly: f.publicOnly ?? f.reply, appliesTo: f.appliesTo, enabled: !f.enabled } })); });
         return (
           <>
             {d.connection && !d.connection.canInbox && <p className="note note-amber"><span>Instagram has not granted this connection access to messages and comments, so nothing can be sent yet.</span><Link className="btn btn-small" to="/settings#instagram">Turn on inbox access</Link></p>}
@@ -110,12 +113,13 @@ export function AutomationsPage() {
                 ))}</ul>
               )
             ) : (
+              <><Flows flows={flows as Flow[]} busy={!!act.busy} onToggle={toggleFlow} onSaved={(a) => setLocal(a as Auto)} />
               <div className="split split-even">
                 <div className="stack-l">
                   <section className="card" aria-labelledby="choose-title">
                     <h2 id="choose-title">Choose templates</h2>
                     <ul className="tpl-list">
-                      {d.templates.map((t) => (
+                      {plain.map((t) => (
                         <li key={t.id} className={`tpl ${t.enabled ? 'is-on' : ''} ${current?.id === t.id ? 'is-current' : ''}`}>
                           <input type="checkbox" checked={t.enabled} disabled={!!act.busy} aria-label={`Use the template: ${t.name}`} onChange={() => toggle(t)} />
                           <button type="button" className="tpl-main" onClick={() => setSel(t.id)}>
@@ -141,7 +145,7 @@ export function AutomationsPage() {
                   </section>
                 </div>
                 {current && <Preview t={current} auto={d} onSaved={setLocal} />}
-              </div>
+              </div></>
             )}
           </>
         );

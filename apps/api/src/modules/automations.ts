@@ -2,20 +2,28 @@
 // keywords, so what goes out without review is always text the agent approved in advance.
 import { config } from '../config.js';
 import { audit, many, one, type Db } from '../db.js';
+import { z } from 'zod';
 import { HttpError } from '../lib/http.js';
+import { isFashion } from '../vertical/index.js';
 
-export interface Template { id: string; kind: 'guide' | 'quiz' | 'hours' | 'thanks'; name: string; keywords: string; reply: string; page_id: string | null; enabled: boolean; applies_to: 'both' | 'dm' | 'comment' }
+export interface Template { id: string; kind: 'guide' | 'quiz' | 'hours' | 'thanks' | 'flow'; name: string; keywords: string; reply: string; page_id: string | null; enabled: boolean; applies_to: 'both' | 'dm' | 'comment'; dm_text: string | null; public_only: string | null }
+const STORE_DEFAULTS: { kind: Template['kind']; name: string; keywords: string; reply: string }[] = [
+  { kind: 'guide', name: 'Send the requested guide', keywords: 'GUIDE', reply: 'Here is the guide you asked for: {link}' },
+  { kind: 'quiz', name: 'Send the quiz link', keywords: 'QUIZ', reply: 'Here is the quick style quiz: {link}' },
+  { kind: 'hours', name: 'Share opening hours', keywords: 'opening hours, what are your hours, when are you open', reply: 'Thanks for asking! Our hours are on our profile, and fittings are by appointment.' },
+  { kind: 'thanks', name: 'Acknowledge a thank-you', keywords: 'thanks, thank you', reply: 'You are very welcome! Let us know if there is anything else we can help with.' },
+];
 const DEFAULTS: { kind: Template['kind']; name: string; keywords: string; reply: string }[] = [
   { kind: 'guide', name: 'Send requested buyer guide', keywords: 'GUIDE', reply: 'Here is the buyer guide you asked for. You can get it here: {link}' },
   { kind: 'quiz', name: 'Send the quiz link', keywords: 'QUIZ', reply: 'Here is the quick quiz to find homes that fit you: {link}' },
   { kind: 'hours', name: 'Share office hours', keywords: 'office hours, what are your hours, when are you open', reply: 'Thanks for asking! I am available Monday to Friday, 9 AM to 6 PM, and on weekends by appointment.' },
   { kind: 'thanks', name: 'Acknowledge a thank-you', keywords: 'thanks, thank you, thanks for the information', reply: 'You are very welcome! Let me know if there is anything else I can help with.' },
 ];
-const DESCRIBE: Record<Template['kind'], string> = { guide: 'When a message says', quiz: 'When a message or comment says', hours: 'When someone asks', thanks: 'A short reply to' };
+const DESCRIBE: Record<Template['kind'], string> = { guide: 'When a message says', quiz: 'When a message or comment says', hours: 'When someone asks', thanks: 'A short reply to', flow: 'When someone comments or messages' };
 
 export async function ensureTemplates(db: Db, ws: string): Promise<Template[]> {
-  for (const d of DEFAULTS) await db.query(`insert into auto_templates(workspace_id, kind, name, keywords, reply) values ($1,$2,$3,$4,$5) on conflict (workspace_id, kind) do nothing`, [ws, d.kind, d.name, d.keywords, d.reply]);
-  return many<Template>(db, `select * from auto_templates order by array_position(array['guide','quiz','hours','thanks'], kind)`);
+  for (const d of isFashion() ? STORE_DEFAULTS : DEFAULTS) await db.query(`insert into auto_templates(workspace_id, kind, name, keywords, reply) values ($1,$2,$3,$4,$5) on conflict (workspace_id, kind) where kind <> 'flow' do nothing`, [ws, d.kind, d.name, d.keywords, d.reply]);
+  return many<Template>(db, `select * from auto_templates order by array_position(array['flow','guide','quiz','hours','thanks'], kind), created_at`);
 }
 
 const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
@@ -49,8 +57,8 @@ export async function getAutomations(db: Db, ws: string) {
     connection: conn ? { handle: conn.handle, canInbox: conn.can_inbox || conn.provider === 'sandbox' } : null, guides, log,
     templates: await Promise.all(templates.map(async (t) => {
       const text = await replyText(db, t);
-      return { id: t.id, kind: t.kind, name: t.name, keywords: t.keywords, reply: t.reply, pageId: t.page_id, enabled: t.enabled, appliesTo: t.applies_to, preview: text, ready: text !== null,
-        when: `${DESCRIBE[t.kind]} ${keywordList(t.keywords).slice(0, 2).map((k) => (t.kind === 'guide' || t.kind === 'quiz' ? k.toUpperCase() : `"${k}"`)).join(' or ')}`, link: t.kind === 'guide' || t.kind === 'quiz' ? await guideLink(db, t) : null };
+      return { id: t.id, kind: t.kind, name: t.name, keywords: t.keywords, reply: t.reply, dmText: t.dm_text, publicOnly: t.public_only, pageId: t.page_id, enabled: t.enabled, appliesTo: t.applies_to, preview: text, ready: text !== null,
+        when: `${DESCRIBE[t.kind]} ${keywordList(t.keywords).slice(0, 2).map((k) => (t.kind === 'guide' || t.kind === 'quiz' || t.kind === 'flow' ? k.toUpperCase() : `"${k}"`)).join(' or ')}`, link: t.kind === 'guide' || t.kind === 'quiz' ? await guideLink(db, t) : null };
     })),
   };
 }
@@ -63,6 +71,35 @@ export async function updateAutomations(db: Db, ws: string, userId: string, inpu
   await db.query(`update workspaces set auto_send = coalesce($2, auto_send), auto_matching = coalesce($3, auto_matching), auto_frequency = coalesce($4, auto_frequency), draft_others = coalesce($5, draft_others) where id = $1`,
     [ws, input.enabled ?? null, input.matching ?? null, input.frequency ?? null, input.draftOthers ?? null]);
   if (input.enabled !== undefined) await audit(db, ws, { type: 'user', id: userId }, input.enabled ? 'auto_send.enabled' : 'auto_send.disabled');
+}
+
+/** A keyword flow: the owner's own words, sent when someone comments or messages one of its keywords. */
+const flowInput = z.object({ name: z.string().trim().min(2).max(60), keywords: z.string().trim().min(3).max(300), dmText: z.string().trim().min(5).max(900), publicNote: z.string().trim().min(5).max(280), publicOnly: z.string().trim().min(5).max(280), appliesTo: z.enum(['both', 'dm', 'comment']).default('both') });
+function checkFlowWords(keywords: string) {
+  if (!keywordList(keywords).length) throw new HttpError(422, 'Add at least one trigger word or phrase.');
+  if (keywordList(keywords).some((k) => k.length < 3)) throw new HttpError(422, 'Trigger words need at least three letters, so short everyday words do not set off a reply.');
+}
+export async function createFlow(db: Db, ws: string, userId: string, raw: unknown) {
+  const b = flowInput.parse(raw);
+  checkFlowWords(b.keywords);
+  if ((await one(db, `select count(*)::int as n from auto_templates where kind = 'flow'`)).n >= 20) throw new HttpError(422, 'Twenty flows is the most a workspace can have. Remove one first.');
+  const t = await one(db, `insert into auto_templates(workspace_id, kind, name, keywords, reply, dm_text, public_only, applies_to, enabled) values ($1,'flow',$2,$3,$4,$5,$6,$7,false) returning id`, [ws, b.name, b.keywords, b.publicNote, b.dmText, b.publicOnly, b.appliesTo]);
+  await audit(db, ws, { type: 'user', id: userId }, 'auto_flow.created', t.id, { name: b.name });
+  return { id: t.id as string };
+}
+export async function saveFlow(db: Db, ws: string, userId: string, id: string, raw: unknown) {
+  const b = flowInput.extend({ enabled: z.boolean().optional() }).parse(raw);
+  checkFlowWords(b.keywords);
+  const r = await one(db, `update auto_templates set name = $2, keywords = $3, reply = $4, dm_text = $5, public_only = $6, applies_to = $7, enabled = coalesce($8, enabled) where id = $1 and kind = 'flow' returning id`, [id, b.name, b.keywords, b.publicNote, b.dmText, b.publicOnly, b.appliesTo, b.enabled ?? null]);
+  if (!r) throw new HttpError(404, 'Flow not found.');
+  if (b.enabled === false && !(await one(db, 'select 1 from auto_templates where enabled'))) await db.query('update workspaces set auto_send = false where id = $1', [ws]);
+  await audit(db, ws, { type: 'user', id: userId }, 'auto_flow.saved', id, { enabled: b.enabled });
+}
+export async function deleteFlow(db: Db, ws: string, userId: string, id: string) {
+  const r = await one(db, `delete from auto_templates where id = $1 and kind = 'flow' returning name`, [id]);
+  if (!r) throw new HttpError(404, 'Flow not found.');
+  if (!(await one(db, 'select 1 from auto_templates where enabled'))) await db.query('update workspaces set auto_send = false where id = $1', [ws]);
+  await audit(db, ws, { type: 'user', id: userId }, 'auto_flow.deleted', id, { name: r.name });
 }
 
 export async function updateTemplate(db: Db, ws: string, userId: string, id: string, input: { enabled?: boolean; keywords?: string; reply?: string; pageId?: string | null; appliesTo?: 'both' | 'dm' | 'comment' }) {
@@ -91,11 +128,13 @@ export async function testTemplate(db: Db, ws: string, id: string, message: stri
 export async function autoReplyFor(db: Db, ws: string, item: { id: string; body: string; from_handle: string; kind: string }) {
   const w = await one(db, 'select auto_send, auto_matching, auto_frequency from workspaces where id = $1', [ws]);
   if (!w?.auto_send) return null;
-  for (const t of await many<Template>(db, `select * from auto_templates where enabled order by array_position(array['guide','quiz','hours','thanks'], kind)`)) {
+  for (const t of await many<Template>(db, `select * from auto_templates where enabled order by array_position(array['flow','guide','quiz','hours','thanks'], kind), created_at`)) {
     // A template set to listen only in DMs, or only in comments, ignores the other.
     if (t.applies_to !== 'both' && t.applies_to !== item.kind) continue;
     if (!matches(item.body, t.keywords, w.auto_matching)) continue;
     if (w.auto_frequency === 'once' && item.from_handle && (await one(db, `select 1 from inbox_items where template_id = $1 and from_handle = $2 and auto_replied and id <> $3`, [t.id, item.from_handle, item.id]))) return null;
+    // A flow answers a message with its private text; under a post it sends that text privately with a public note, or a public reply when it cannot.
+    if (t.kind === 'flow') return t.dm_text ? { templateId: t.id, kind: t.kind, text: item.kind === 'dm' ? t.dm_text : t.public_only ?? t.reply, flow: { dm: t.dm_text, note: t.reply, publicOnly: t.public_only ?? t.reply } } : null;
     const text = await replyText(db, t);
     return text ? { templateId: t.id, kind: t.kind, text } : null;
   }
