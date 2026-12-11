@@ -347,6 +347,9 @@ describe('what a reply may say', () => {
     expect(guardReply('Thanks for the note. Sleeve length is set to each person.', 'comment', facts, '', gary)).toBeNull();
     expect(guardReply('So sorry about that. Could you send us your order number so we can look into it?', 'dm', facts, '', 'My order arrived and the sleeves are too short')).toBeNull();
     expect(guardReply('You can place your order on the product page.', 'dm', facts, '', 'How do I buy this?')).toBeNull();
+    // The private version of a reply keeps its sentences whole.
+    expect(dmVersion('How do I get couples', 'Send us a DM or visit the link in our bio to get started on your custom sets.', null, null)).toContain('visit the link in our bio to get started');
+    expect(dmVersion('Price?', 'It is lovely. The link is in our bio.', null, 'https://shop.example/p')).toBe('Hi! You commented "Price?" on our post. It is lovely. You can see it here: https://shop.example/p');
     expect(SENSITIVE.test('I had an allergic rash from this, I want a refund')).toBe(true);
     // What the brand's own policies say, a reply may say.
     const policies = 'Free shipping in the US. Orders arrive in 3 to 5 business days. Exchanges within 14 days; we do not offer refunds.';

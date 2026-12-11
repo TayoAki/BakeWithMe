@@ -124,7 +124,8 @@ export function withLink(reply: string, kind: string, productUrl: string | undef
  */
 export function dmVersion(comment: string, draft: string, title: string | null, productUrl: string | null, extra: string | null = null) {
   const said = comment.replace(/\s+/g, ' ').trim(), quoted = said.length > 80 ? `${said.slice(0, 77)}…` : said;
-  const body = draft.replace(/\s*(The link is in our bio\.|Link in (our )?bio( to shop)?\.?|Want us to message you the link\?)/gi, '').trim();
+  // Only a whole sentence that does nothing but point at the bio is dropped. A phrase inside a longer sentence stays, so the sentence still reads.
+  const body = draft.replace(/(^|(?<=[.!?])\s+)(The link is in our bio\.|Link in (our )?bio( to shop)?\.?|Want us to message you the link\?)(?=\s|$)/gi, '').trim();
   const link = productUrl && !body.includes(productUrl) ? ` You can see it here: ${productUrl}` : '';
   return `Hi! You commented "${quoted}"${title ? ` on our post about ${title}` : ' on our post'}. ${body}${link}${extra ? ` ${extra}` : ''}`.trim();
 }
@@ -231,7 +232,9 @@ async function triage(ws: string, item: { kind: string; body: string; context: s
     const facts0 = (listings.find((l) => l.id === listingId)?.facts as Record<string, unknown>) ?? null;
     const alt = (d.alternatives ?? []).map((x) => String(x).trim()).find((x) => x && !/\$\s?\d/.test(x) && !guardReply(x, item.kind, facts0, policyText(profile), item.body));
     const opinion = /treated the person as a customer/.test(problem);
-    return { ...rules, ...(alt ? { reply: alt } : opinion ? { reply: 'Thank you for the honest feedback. We appreciate you taking the time to share it.' } : {}), intent: d.intent, priority: d.priority, simple: false, listingId, reason: `A first draft was replaced because ${problem}.` };
+    // Someone who wants the piece is never thanked for feedback: they are pointed at the next step.
+    const fallback = wantsText(item.body) ? 'We would love to make this for you. Message us and we will get you started.' : opinion ? 'Thank you for the honest feedback. We appreciate you taking the time to share it.' : null;
+    return { ...rules, ...(alt ? { reply: alt } : fallback ? { reply: fallback } : {}), intent: d.intent, priority: d.priority, simple: false, listingId, reason: `A first draft was replaced because ${problem}.` };
   }
   // A message with real stakes is never answered automatically, whatever the draft says.
   if (SENSITIVE.test(item.body)) { d.simple = false; d.priority = 0; (d as any).why = `${(d as any).why ?? ''} This one is sensitive, so it always waits for you.`.trim(); }
