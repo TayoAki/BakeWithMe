@@ -27,6 +27,11 @@ type Sentiment = 'positive' | 'neutral' | 'negative';
 /** Balking at a price is an objection, not a wish to buy: "Price tag RIDICULOUS", "$795 sheeesh!". Asking the price is not balking. */
 export const PRICE_OBJECTION = /\b(ridiculous|outrageous|overpriced|over ?priced|too (much|expensive|high|pricey)|so expensive|way too|rip ?off|she+sh|crazy (price|expensive)|insane (price|prices)|who('s| is) (paying|buying)|for (that|this) price\?*$|not worth|daylight robbery|highway robbery)\b/i;
 export const balksAtPrice = (body: string) => PRICE_OBJECTION.test(body) && (/(price|cost|\$\s?\d|expensive|pricey|priced|worth|robbery|rip ?off)/i.test(body)) && !/\b(how much|what('s| is) the price|price\?)/i.test(body);
+/** Words that show someone wants the piece. A flame, a compliment or a question about something else is not a wish to buy, whatever a model made of it. */
+const WANTS = /\b(need|want|wanna|how much|price|cost|order|buy|purchase|get (one|this|these|it|that|mine)|how (do|can) i get|where (do|can) i|would love (to have|to get|to own|if you)|love to (have|get|own|buy)|custom (his|her|my|me|a|one)|make (me|one|this|mine)|size (small|medium|large|xl|xxl|\d+)|in (my|a) size|ship(ping)? to|deliver to|available|in stock|book|appointment|fitting|dm (me|sent)|inbox me|sign me up|take my money|i'?ll take|link)\b/i;
+export const showsWant = (body: string) => /[a-z]/i.test(body) && WANTS.test(body) && !balksAtPrice(body);
+/** The message itself shows a wish to buy, by these words or by the plain rules. */
+export const wantsText = (body: string): boolean => showsWant(body) || tagsByRules(body, 'general').tags.includes('buying_interest');
 /** Tags and mood from plain rules: what is used when no model answers, and the floor under what it says. */
 export function tagsByRules(body: string, intent: string): { tags: string[]; sentiment: Sentiment } {
   const t = body.toLowerCase(), tags = new Set<string>();
@@ -200,7 +205,7 @@ async function triage(ws: string, item: { kind: string; body: string; context: s
   const byRule = tagsByRules(item.body, d.intent);
   const tags = [...new Set([...(d.tags ?? []).filter((t) => (TAGS as readonly string[]).includes(t)), ...byRule.tags])].filter((t) => d.intent === 'spam' ? t === 'spam' : t !== 'spam')
     // An objection to the price is never a wish to buy, whatever the model made of it.
-    .filter((t) => !(t === 'buying_interest' && balksAtPrice(item.body)));
+    .filter((t) => !(t === 'buying_interest' && !wantsText(item.body)));
   const mood = { tags, sentiment: (byRule.sentiment === 'negative' ? 'negative' : d.sentiment ?? byRule.sentiment) as Sentiment };
   Object.assign(rules, mood);
   let listingId = d.listingId && listings.some((l) => l.id === d.listingId) ? d.listingId : rules.listingId;

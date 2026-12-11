@@ -2,7 +2,7 @@
 // interest becomes a lead without anyone pressing a button. Its value is the price of the product the post is
 // about; when the post is tied to no product, it is the average price of the kind of piece the person named.
 import { emit, many, one, withWorkspace, type Db } from '../db.js';
-import { balksAtPrice } from './inbox.js';
+import { balksAtPrice, wantsText } from './inbox.js';
 
 /** Kinds of piece a shopper names, each with the words that count as naming it. Longer names first. */
 const KINDS: [string, RegExp][] = [
@@ -23,6 +23,11 @@ export async function averagePrice(db: Db, kind: string): Promise<{ average: num
   return prices.length ? { average: Math.round((prices.reduce((a, b) => a + b, 0) / prices.length) * 100) / 100, n: prices.length } : null;
 }
 
+/** The kind of piece a post shows, from what was seen in its picture, else from its caption. */
+export async function kindShown(db: Db, ref: string): Promise<string | null> {
+  const s = await one(db, `select ps.saw, ps.reason, (select max(i.context) from inbox_items i where i.external_ref = $1) as caption from (select $1::text as ref) x left join post_suggestions ps on ps.external_ref = x.ref`, [ref]);
+  return kindNamed(String(s?.saw ?? '')) ?? kindNamed(String(s?.reason ?? '')) ?? kindNamed(String(s?.caption ?? ''));
+}
 /** What one interested comment or message could be worth, and on what basis. */
 export async function valueFor(db: Db, item: { body: string; listing_id: string | null; external_ref: string | null; kind: string }): Promise<{ listingId: string | null; value: number | null; basis: string | null }> {
   const tied = item.kind === 'comment' && item.external_ref ? await one(db, `select coalesce((select pl.listing_id from post_links pl where pl.external_ref = $1),
@@ -36,26 +41,32 @@ export async function valueFor(db: Db, item: { body: string; listing_id: string 
     if (p && num(p.price) !== null && sameKind) return { listingId, value: num(p.price), basis: `Price of ${p.title}` };
   }
   if (named) { const a = await averagePrice(db, named); if (a) return { listingId: null, value: a.average, basis: `Average of your ${a.n} ${named} ${a.n === 1 ? 'price' : 'prices'}` }; }
+  // Nothing named and no product tied: a custom piece. What the post shows says what kind it is.
+  const shown = item.kind === 'comment' && item.external_ref ? await kindShown(db, item.external_ref) : null;
+  if (shown) { const a = await averagePrice(db, shown); if (a) return { listingId: null, value: a.average, basis: `The post shows a ${shown}: average of your ${a.n} ${shown} ${a.n === 1 ? 'price' : 'prices'}` }; }
   return { listingId: listingId ?? null, value: null, basis: null };
 }
 
 /** Turns every interested comment and message without a lead into one, and refreshes the value of open leads made this way. */
 export async function autoLeads(ws: string) {
   return withWorkspace(ws, async (db) => {
-    const fresh = await many(db, `select i.* from inbox_items i where 'buying_interest' = any(i.tags) and i.intent is distinct from 'spam' and i.from_handle <> '' and i.received_at > now() - interval '90 days'
+    const fresh = await many(db, `select i.* from inbox_items i where 'buying_interest' = any(i.tags) and i.intent is distinct from 'spam' and i.from_handle <> '' and i.received_at > now() - interval '400 days'
       and not exists (select 1 from leads ld where ld.inbox_item_id = i.id)
       and not exists (select 1 from leads ld where lower(ld.handle) = lower(i.from_handle) and ld.status in ('new','contacted','qualified') and ld.created_at > now() - interval '30 days' and ld.listing_id is not distinct from i.listing_id)
       order by i.received_at limit 100`);
     // Leads made earlier from a comment that only balks at the price are withdrawn, unless someone has already worked them.
     for (const ld of await many(db, `select ld.id, i.id as item, i.body from leads ld join inbox_items i on i.id = ld.inbox_item_id where ld.auto and ld.status = 'new'`)) {
-      if (!balksAtPrice(String(ld.body))) continue;
+      if (wantsText(String(ld.body))) continue;
+      // Not a wish to buy: an objection to the price becomes a complaint, anything else simply stops counting as interest.
       await db.query('delete from leads where id = $1', [ld.id]);
-      await db.query(`update inbox_items set tags = array_append(array_remove(array_remove(tags, 'buying_interest'), 'complaint'), 'complaint'), sentiment = 'negative' where id = $1`, [ld.item]);
+      if (balksAtPrice(String(ld.body))) await db.query(`update inbox_items set tags = array_append(array_remove(array_remove(tags, 'buying_interest'), 'complaint'), 'complaint'), sentiment = 'negative' where id = $1`, [ld.item]);
+      else await db.query(`update inbox_items set tags = array_remove(tags, 'buying_interest') where id = $1`, [ld.item]);
     }
     let created = 0;
     const seen = new Set<string>();
     for (const item of fresh) {
       if (balksAtPrice(String(item.body))) { await db.query(`update inbox_items set tags = array_append(array_remove(array_remove(tags, 'buying_interest'), 'complaint'), 'complaint'), sentiment = 'negative' where id = $1`, [item.id]); continue; }
+      if (!wantsText(String(item.body))) { await db.query(`update inbox_items set tags = array_remove(tags, 'buying_interest') where id = $1`, [item.id]); continue; }
       // One person asking twice in one batch is still one lead.
       const key = `${String(item.from_handle).toLowerCase()}|${item.listing_id ?? ''}`;
       if (seen.has(key)) continue;

@@ -9,6 +9,7 @@ import { HttpError } from '../lib/http.js';
 import { wooOrders, type StoreOrder, type WooCreds } from '../providers/stores.js';
 import { getCapture } from './capture.js';
 import { storeKey } from './stores.js';
+import { averagePrice, kindShown } from './leadValue.js';
 
 export const CAMPAIGN = 'ig_replies';
 const hostOf = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, '').toLowerCase(); } catch { return ''; } };
@@ -100,7 +101,10 @@ export async function postValue(db: Db, ws: string, days: number) {
         (select ca.listing_id from deliveries dv join post_versions pv on pv.id = dv.post_version_id join campaigns ca on ca.id = pv.campaign_id where dv.provider_media_id = c.ref limit 1), c.seen_listing) as listing_id) x
       left join listings l on l.id = x.listing_id left join listing_revisions r on r.id = l.current_revision_id
     order by (c.interested * coalesce(nullif(regexp_replace(coalesce(r.facts->>'price', ''), '[^0-9.]', '', 'g'), '')::numeric, 0)) desc, c.comments desc limit 25`, [d]);
-  const posts = rows.map((p) => { const price = p.price === null ? null : Number(p.price); return { ref: p.ref as string, caption: p.caption as string | null, listingId: p.listing_id as string | null, product: p.product as string | null, price,
+  // A post tied to no product is valued by the kind of piece it shows, at the average price of that kind.
+  const kinds = new Map<string, { kind: string; average: number; n: number } | null>();
+  for (const p of rows) if (!p.listing_id || p.price === null) { const kind = await kindShown(db, p.ref as string); const a = kind ? await averagePrice(db, kind) : null; kinds.set(p.ref as string, kind && a ? { kind, ...a } : null); }
+  const posts = rows.map((p) => { const k = kinds.get(p.ref as string) ?? null; const price = p.price !== null && p.listing_id ? Number(p.price) : k ? k.average : null; return { priceBasis: p.price !== null && p.listing_id ? 'product' as const : k ? 'kind' as const : null, kind: k ? { name: k.kind, average: k.average, n: k.n } : null, ref: p.ref as string, caption: p.caption as string | null, listingId: p.listing_id as string | null, product: p.product as string | null, price,
     matchedBy: p.listing_id ? (p.auto === true ? 'auto' : p.auto === false ? 'you' : 'post') : null, suggestion: (p.suggestion ?? null) as { listingId: string | null; product: string | null; confidence: number; reason: string; saw: string } | null,
     comments: p.comments as number, people: p.people as number, interested: p.interested as number, ready: p.ready as number, waiting: p.waiting as number,
     // If everyone who showed interest bought one, and what the owner's expected share of them comes to.
@@ -111,7 +115,7 @@ export async function postValue(db: Db, ws: string, days: number) {
     from leads where source in ('dm','comment') and created_at > now() - make_interval(days => $1)`, [d]);
   return { days: d, rate, pipeline: { open: pipe.open as number, leads: pipe.n as number, won: pipe.won as number }, currency: (store?.currency as string) ?? 'USD', store: store ? { platform: store.platform as string, orders: store.platform === 'woocommerce', syncedAt: store.syncedAt as string | null } : null,
     totals: { estimate: Math.round(posts.reduce((a, p) => a + (p.estimate ?? 0), 0)), potential: posts.reduce((a, p) => a + (p.potential ?? 0), 0), sold: o.total as number, orders: o.n as number, byLink: o.link as number, byCoupon: o.coupon as number, otherInstagram: o.other as number,
-      unmatched: posts.filter((p) => !p.listingId).length }, posts };
+      unmatched: posts.filter((p) => !p.listingId).length, unvalued: posts.filter((p) => p.price === null).length }, posts };
 }
 
 /** One post, opened up: every comment on it with what it is, the leads it produced, the product it is tied to and what was sold from it. */
@@ -129,10 +133,12 @@ export async function postDetail(db: Db, ws: string, ref: string) {
   const leads = await one(db, `select count(*)::int as n, coalesce(sum(ld.value), 0)::float as value from leads ld join inbox_items i on i.id = ld.inbox_item_id where i.external_ref = $1 and ld.status in ('new','contacted','qualified')`, [ref]);
   const w = await one(db, 'select sale_rate from workspaces where id = $1', [ws]);
   const people = new Set(comments.map((c) => String(c.from).toLowerCase())), interested = new Set(comments.filter((c) => (c.tags as string[] ?? []).some((t) => ['buying_interest', 'price', 'sizing'].includes(t))).map((c) => String(c.from).toLowerCase()));
-  const price = tie?.price ?? null, rate = Number(w?.sale_rate ?? 5);
+  const shown = tie?.listingId && tie.price !== null ? null : await kindShown(db, ref), avg = shown ? await averagePrice(db, shown) : null;
+  const price = tie?.listingId && tie.price !== null ? (tie.price as number) : avg ? avg.average : null, rate = Number(w?.sale_rate ?? 5);
   const byTag: Record<string, number> = {};
   for (const c of comments) for (const t of (c.tags as string[] ?? [])) byTag[t] = (byTag[t] ?? 0) + 1;
   return { ref, caption: (comments.find((c) => c.context)?.context as string | null) ?? null, product: tie?.listingId ? { listingId: tie.listingId as string, title: tie.product as string, price, matchedBy: tie.madeHere ? 'post' : tie.auto ? 'auto' : 'you' } : null, suggestion: sg ?? null,
+    kind: shown && avg ? { name: shown, average: avg.average, n: avg.n } : null,
     numbers: { comments: comments.length, people: people.size, interested: interested.size, waiting: comments.filter((c) => ['new', 'drafted', 'failed'].includes(String(c.status))).length, rate,
       potential: price === null ? null : Math.round(interested.size * price), estimate: price === null ? null : Math.round(interested.size * price * rate) / 100, leads: leads.n as number, leadValue: leads.value as number, sold: orders.sold as number, orders: orders.n as number },
     byTag: Object.entries(byTag).map(([tag, n]) => ({ tag, n })).sort((a, b) => b.n - a.n), comments: comments.map(({ context, ...c }) => c) };

@@ -8,6 +8,7 @@ import { TAG_LABEL } from './Inbox';
 
 interface Comment { id: string; from: string; body: string; receivedAt: string; status: string; tags: string[] | null; sentiment: string | null; replyText: string | null; repliedAt: string | null; leadId: string | null; leadValue: number | null }
 interface Detail {
+  kind: { name: string; average: number; n: number } | null;
   ref: string; caption: string | null; product: { listingId: string; title: string; price: number | null; matchedBy: 'post' | 'auto' | 'you' } | null;
   suggestion: { listingId: string | null; product: string | null; confidence: number; reason: string; saw: string } | null;
   numbers: { comments: number; people: number; interested: number; waiting: number; rate: number; potential: number | null; estimate: number | null; leads: number; leadValue: number; sold: number; orders: number };
@@ -49,6 +50,7 @@ function ProductMatch({ d, reload }: { d: Detail; reload: () => Promise<unknown>
       <h2 className="ins-h" id="pd-prod">Product in this post</h2>
       {d.product ? <p className="pd-product"><Link to={`/listings/${d.product.listingId}`}><strong>{d.product.title}</strong></Link><span className="muted"> · {d.product.price !== null ? usd(d.product.price) : 'No price'}</span><span className="muted small pv-sub">{d.product.matchedBy === 'post' ? 'This post was made here for this product.' : d.product.matchedBy === 'auto' ? 'Matched from the post by itself. Change it if it is wrong.' : 'Chosen by you.'}</span></p>
         : d.suggestion?.listingId ? <p className="pd-product">Possibly <strong>{d.suggestion.product}</strong><span className="muted small pv-sub">{d.suggestion.reason}</span></p>
+        : d.kind ? <p className="pd-product">A custom {d.kind.name}, not in your catalogue.<span className="muted small pv-sub">Valued at {usd(d.kind.average)}, the average of your {d.kind.n} {d.kind.name} prices. Choose a product if one fits better.</span></p>
         : <p className="muted">{d.suggestion ? `No product was matched.${d.suggestion.reason ? ` ${d.suggestion.reason}` : ''}` : 'Not matched to a product yet.'}</p>}
       {d.suggestion?.saw && <p className="muted small">What the post shows: {d.suggestion.saw}.</p>}
       <div className="row wrap">
@@ -80,7 +82,7 @@ export function PostDetailPage() {
               <div className="ins-tiles">
                 <div className="ins-tile"><p className="ins-tile-label">Comments</p><p className="ins-tile-value">{n.comments}</p><p className="muted small">from {n.people} {n.people === 1 ? 'person' : 'people'} · {n.waiting} waiting for a reply</p></div>
                 <div className="ins-tile"><p className="ins-tile-label">Interested</p><p className="ins-tile-value">{n.interested}</p><p className="muted small">asked about price, size or buying · {n.leads} open {n.leads === 1 ? 'lead' : 'leads'}{n.leadValue ? ` worth ${usd(n.leadValue)}` : ''}</p></div>
-                <div className="ins-tile"><p className="ins-tile-label">Could be worth</p><p className="ins-tile-value">{n.estimate !== null ? usd(n.estimate) : '—'}</p><p className="muted small">{n.estimate !== null ? `If ${n.rate}% of interested people buy. Up to ${usd(n.potential ?? 0)}.` : 'Tie this post to a product to work this out.'}</p></div>
+                <div className="ins-tile"><p className="ins-tile-label">Could be worth</p><p className="ins-tile-value">{n.estimate !== null ? usd(n.estimate) : '—'}</p><p className="muted small">{n.estimate !== null ? `If ${n.rate}% of interested people buy. Up to ${usd(n.potential ?? 0)}.${d.kind ? ` Based on the average of your ${d.kind.n} ${d.kind.name} prices (${usd(d.kind.average)}).` : ''}` : 'Tie this post to a product to work this out.'}</p></div>
                 <div className="ins-tile"><p className="ins-tile-label">Sold</p><p className="ins-tile-value">{n.orders ? usd(n.sold) : '—'}</p><p className="muted small">{n.orders ? `${n.orders} ${n.orders === 1 ? 'order' : 'orders'} from links in replies` : 'No orders traced to this post yet.'}</p></div>
               </div>
               <ProductMatch d={d} reload={q.reload} />

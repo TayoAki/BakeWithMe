@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { closePools, ownerPool, withWorkspace } from '../db.js';
-import { balksAtPrice, syncWorkspaceInbox, tagsByRules } from '../modules/inbox.js';
+import { balksAtPrice, syncWorkspaceInbox, tagsByRules, wantsText } from '../modules/inbox.js';
 import { autoLeads, averagePrice, kindNamed } from '../modules/leadValue.js';
 import { listLeads } from '../modules/leads.js';
 import { makeWorkspace } from './helpers.js';
@@ -16,6 +16,9 @@ describe('leads from engagement, with what they could be worth', () => {
     for (const no of ['Price tag RIDICULOUS', '$795 sheeesh!', 'Way too expensive for a suit', 'Overpriced']) { expect(balksAtPrice(no)).toBe(true); expect(tagsByRules(no, 'general').tags).not.toContain('buying_interest'); expect(tagsByRules(no, 'general').tags).toContain('complaint'); }
     for (const yes of ['How much is this size large', 'Please how much is the sweatsuit ?', 'What is the price?', 'I need this shirt brother']) expect(balksAtPrice(yes)).toBe(false);
     expect(tagsByRules('How much is this size large', 'general').tags).toContain('buying_interest');
+    // Interest needs words that show it. A flame, a compliment or a question about something else is not a lead.
+    for (const no of ['🔥', 'Got plans for Minnesota?', 'Do you only design for men only?', 'Sharp 🔥', 'Very nice but do you have other male models']) expect(wantsText(no)).toBe(false);
+    for (const yes of ['I definitely need this one.', 'How do I get couples', 'My son is a tall guy I would love if you custom his suit', 'I want this ASAP size small🔥', 'How much that look to ship to UK']) expect(wantsText(yes)).toBe(true);
   });
 
   it('makes a lead from an interested comment and values it at the average price of what was named', async () => {
@@ -35,11 +38,17 @@ describe('leads from engagement, with what they could be worth', () => {
     expect(l.leads[0]).toMatchObject({ handle: 'jdarby', source: 'comment', value: 150, valueBasis: 'Average of your 2 shirt prices', auto: true, status: 'new' });
     expect(l.counts).toMatchObject({ openValue: 150, valued: 1 });
     expect((await autoLeads(w.ws)).created).toBe(0);
+    // Someone who wants what a post shows, without naming it, is valued by the kind of piece the post shows.
+    await ownerPool.query('insert into sandbox_inbox(id, account_id, kind, from_id, from_handle, body, context) values ($1,$2,$3,$4,$5,$6,$7)', [`k_${w.accountId}`, w.accountId, 'comment', 'x', 'iamrakim', 'I definitely need this one.', 'Black tie season. A tuxedo cut for the night.']);
+    await syncWorkspaceInbox(w.ws);
+    await ownerPool.query(`update inbox_items set external_ref = 'POSTTUX' where workspace_id = $1 and from_handle = 'iamrakim'`, [w.ws]);
+    expect((await autoLeads(w.ws)).created).toBe(1);
+    expect((await withWorkspace(w.ws, (db) => listLeads(db))).leads.find((x) => x.handle === 'iamrakim')).toMatchObject({ value: 895, valueBasis: 'The post shows a tuxedo: average of your 1 tuxedo price' });
     // A lead made earlier from a price objection is withdrawn, and the comment becomes a complaint.
     const item = (await ownerPool.query(`insert into inbox_items(workspace_id, connection_id, kind, external_id, from_handle, body, tags, received_at) values ($1,$2,'comment','old1','critic','$795 sheeesh!','{buying_interest,price}', now()) returning id`, [w.ws, w.connectionId])).rows[0].id;
     await ownerPool.query(`insert into leads(workspace_id, source, inbox_item_id, handle, name, message, auto) values ($1,'comment',$2,'critic','@critic','$795 sheeesh!',true)`, [w.ws, item]);
     await autoLeads(w.ws);
-    expect((await withWorkspace(w.ws, (db) => listLeads(db))).leads.map((x) => x.handle)).toEqual(['jdarby']);
+    expect((await withWorkspace(w.ws, (db) => listLeads(db))).leads.map((x) => x.handle).sort()).toEqual(['iamrakim', 'jdarby']);
     expect((await ownerPool.query('select tags, sentiment from inbox_items where id = $1', [item])).rows[0]).toMatchObject({ tags: ['price', 'complaint'], sentiment: 'negative' });
   });
 });
