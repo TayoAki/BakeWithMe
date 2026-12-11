@@ -7,10 +7,16 @@ import { balksAtPrice, wantsText } from './inbox.js';
 /** Kinds of piece a shopper names, each with the words that count as naming it. Longer names first. */
 const KINDS: [string, RegExp][] = [
   ['pocket square', /\bpocket\s?squares?\b/], ['tuxedo', /\b(tux|tuxedo|tuxedos)\b/], ['three-piece suit', /\b(three|3)[- ]piece\b/], ['suit', /\bsuits?\b/], ['blazer', /\bblazers?\b/], ['overcoat', /\b(overcoat|top ?coat|trench)s?\b/],
-  ['jacket', /\bjackets?\b/], ['shirt', /\bshirts?\b/], ['tie', /\b(neck-?)?ties?\b/], ['pants', /\b(pants|trousers|slacks)\b/], ['sweatsuit', /\b(sweatsuit|tracksuit)s?\b/], ['vest', /\b(vest|waistcoat)s?\b/], ['shoes', /\bshoes?\b/], ['senator set', /\b(senator|kaftan)\b/],
+  ['jacket', /\bjackets?\b/], ['shirt', /\bshirts?\b/], ['tie', /(?<!black[- ])\b(neck-?)?ties?\b/], ['pants', /\b(pants|trousers|slacks)\b/], ['sweatsuit', /\b(sweatsuit|tracksuit)s?\b/], ['vest', /\b(vest|waistcoat)s?\b/], ['shoes', /\bshoes?\b/], ['senator set', /\b(senator|kaftan)\b/],
 ];
 const NOT_A_PRODUCT = /alteration|alterations|express service|extress|membership|hem\b/i;
-export function kindNamed(text: string): string | null { const t = text.toLowerCase(); return KINDS.find(([, re]) => re.test(t))?.[0] ?? null; }
+/** The piece named first is the one meant: "sweatsuit, long sleeves, pants" is a sweatsuit, and "suit, pocket square" is a suit. At the same spot the longer name wins. */
+export function kindNamed(text: string): string | null {
+  const t = text.toLowerCase();
+  let best: { kind: string; at: number; len: number } | null = null;
+  for (const [kind, re] of KINDS) { const m = re.exec(t); if (m && (!best || m.index < best.at || (m.index === best.at && m[0].length > best.len))) best = { kind, at: m.index, len: m[0].length }; }
+  return best?.kind ?? null;
+}
 const num = (v: unknown) => { const n = Number(String(v ?? '').replace(/[^0-9.]/g, '')); return Number.isFinite(n) && n > 0 ? n : null; };
 
 /** The average price of the catalogue's pieces of one kind, leaving out services. Null when there are none. */

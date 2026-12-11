@@ -12,6 +12,15 @@ describe('leads from engagement, with what they could be worth', () => {
     expect(kindNamed('How much for the tux?')).toBe('tuxedo');
     expect(kindNamed('Do you have that pocket square in red')).toBe('pocket square');
     expect(kindNamed('Love it 🔥')).toBeNull();
+    // What a post shows is described piece first, details after: the first piece named is the one it is about.
+    expect(kindNamed('sweatsuit, purple, long sleeves, pants, button-up top')).toBe('sweatsuit');
+    expect(kindNamed('suit, brown, double-breasted, textured fabric, lapel, pocket square')).toBe('suit');
+    expect(kindNamed('suit jacket, yellow, blue, black')).toBe('suit');
+    expect(kindNamed('How much for the pants bro?')).toBe('pants');
+    // "Black tie" is a dress code, not a necktie.
+    expect(kindNamed('Black tie season. A tuxedo cut for the night.')).toBe('tuxedo');
+    expect(kindNamed('Do you have this tie in red?')).toBe('tie');
+    expect(kindNamed('a three-piece suit in charcoal')).toBe('three-piece suit');
     // Balking at the price is an objection, not interest. Asking the price is interest.
     for (const no of ['Price tag RIDICULOUS', '$795 sheeesh!', 'Way too expensive for a suit', 'Overpriced']) { expect(balksAtPrice(no)).toBe(true); expect(tagsByRules(no, 'general').tags).not.toContain('buying_interest'); expect(tagsByRules(no, 'general').tags).toContain('complaint'); }
     for (const yes of ['How much is this size large', 'Please how much is the sweatsuit ?', 'What is the price?', 'I need this shirt brother']) expect(balksAtPrice(yes)).toBe(false);
