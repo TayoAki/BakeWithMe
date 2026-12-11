@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { closePools, ownerPool, withWorkspace } from '../db.js';
-import { syncWorkspaceInbox } from '../modules/inbox.js';
+import { balksAtPrice, syncWorkspaceInbox, tagsByRules } from '../modules/inbox.js';
 import { autoLeads, averagePrice, kindNamed } from '../modules/leadValue.js';
 import { listLeads } from '../modules/leads.js';
 import { makeWorkspace } from './helpers.js';
@@ -12,6 +12,10 @@ describe('leads from engagement, with what they could be worth', () => {
     expect(kindNamed('How much for the tux?')).toBe('tuxedo');
     expect(kindNamed('Do you have that pocket square in red')).toBe('pocket square');
     expect(kindNamed('Love it 🔥')).toBeNull();
+    // Balking at the price is an objection, not interest. Asking the price is interest.
+    for (const no of ['Price tag RIDICULOUS', '$795 sheeesh!', 'Way too expensive for a suit', 'Overpriced']) { expect(balksAtPrice(no)).toBe(true); expect(tagsByRules(no, 'general').tags).not.toContain('buying_interest'); expect(tagsByRules(no, 'general').tags).toContain('complaint'); }
+    for (const yes of ['How much is this size large', 'Please how much is the sweatsuit ?', 'What is the price?', 'I need this shirt brother']) expect(balksAtPrice(yes)).toBe(false);
+    expect(tagsByRules('How much is this size large', 'general').tags).toContain('buying_interest');
   });
 
   it('makes a lead from an interested comment and values it at the average price of what was named', async () => {
@@ -31,5 +35,11 @@ describe('leads from engagement, with what they could be worth', () => {
     expect(l.leads[0]).toMatchObject({ handle: 'jdarby', source: 'comment', value: 150, valueBasis: 'Average of your 2 shirt prices', auto: true, status: 'new' });
     expect(l.counts).toMatchObject({ openValue: 150, valued: 1 });
     expect((await autoLeads(w.ws)).created).toBe(0);
+    // A lead made earlier from a price objection is withdrawn, and the comment becomes a complaint.
+    const item = (await ownerPool.query(`insert into inbox_items(workspace_id, connection_id, kind, external_id, from_handle, body, tags, received_at) values ($1,$2,'comment','old1','critic','$795 sheeesh!','{buying_interest,price}', now()) returning id`, [w.ws, w.connectionId])).rows[0].id;
+    await ownerPool.query(`insert into leads(workspace_id, source, inbox_item_id, handle, name, message, auto) values ($1,'comment',$2,'critic','@critic','$795 sheeesh!',true)`, [w.ws, item]);
+    await autoLeads(w.ws);
+    expect((await withWorkspace(w.ws, (db) => listLeads(db))).leads.map((x) => x.handle)).toEqual(['jdarby']);
+    expect((await ownerPool.query('select tags, sentiment from inbox_items where id = $1', [item])).rows[0]).toMatchObject({ tags: ['price', 'complaint'], sentiment: 'negative' });
   });
 });

@@ -17,6 +17,11 @@ describe('matching a post to the product it shows', () => {
     // "Nyoni" and "tuxedo" are on nearly everything, so a caption with only those fits nothing in particular.
     expect(shortlist('A Nyoni tuxedo moment', cat)).toEqual([]);
     expect(shortlist('', cat)).toEqual([]);
+    // Spellings and shades meet: "double-breasted" finds "Double Breast" and "DB", and a navy post finds a blue product.
+    const suits = [p('a', 'Nyoni Silk Brown Double Breast Suit'), p('b', 'Nyoni Plaid Burgundy DB Suit'), p('c', 'Nyoni Royal Blue Suit'), p('d', 'Nyoni Espresso Brown Suit'), p('e', 'Nyoni Havana Shirt'), p('f', 'Nyoni Charcoal Executive Three-Piece Suit')];
+    expect(shortlist('suit, brown, pinstripes, double-breasted jacket', suits)[0].id).toBe('a');
+    expect(shortlist('suit, navy, peak lapel', suits).map((x) => x.id)).toContain('c');
+    expect(shortlist('a grey 3 piece for the office', suits)[0].id).toBe('f');
     // A post about blue is never tied to a burgundy product; saying nothing about colour is not a disagreement.
     expect(clash('Make your entrance in blue. Bold plaid.', 'Nyoni Plaid Burgundy DB Suit')).toBe(true);
     expect(clash('Rich brown. Sharp pinstripes.', 'Nyoni Silk Brown Double Breast Suit')).toBe(false);

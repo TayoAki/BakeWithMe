@@ -2,6 +2,7 @@
 // interest becomes a lead without anyone pressing a button. Its value is the price of the product the post is
 // about; when the post is tied to no product, it is the average price of the kind of piece the person named.
 import { emit, many, one, withWorkspace, type Db } from '../db.js';
+import { balksAtPrice } from './inbox.js';
 
 /** Kinds of piece a shopper names, each with the words that count as naming it. Longer names first. */
 const KINDS: [string, RegExp][] = [
@@ -45,9 +46,16 @@ export async function autoLeads(ws: string) {
       and not exists (select 1 from leads ld where ld.inbox_item_id = i.id)
       and not exists (select 1 from leads ld where lower(ld.handle) = lower(i.from_handle) and ld.status in ('new','contacted','qualified') and ld.created_at > now() - interval '30 days' and ld.listing_id is not distinct from i.listing_id)
       order by i.received_at limit 100`);
+    // Leads made earlier from a comment that only balks at the price are withdrawn, unless someone has already worked them.
+    for (const ld of await many(db, `select ld.id, i.id as item, i.body from leads ld join inbox_items i on i.id = ld.inbox_item_id where ld.auto and ld.status = 'new'`)) {
+      if (!balksAtPrice(String(ld.body))) continue;
+      await db.query('delete from leads where id = $1', [ld.id]);
+      await db.query(`update inbox_items set tags = array_append(array_remove(array_remove(tags, 'buying_interest'), 'complaint'), 'complaint'), sentiment = 'negative' where id = $1`, [ld.item]);
+    }
     let created = 0;
     const seen = new Set<string>();
     for (const item of fresh) {
+      if (balksAtPrice(String(item.body))) { await db.query(`update inbox_items set tags = array_append(array_remove(array_remove(tags, 'buying_interest'), 'complaint'), 'complaint'), sentiment = 'negative' where id = $1`, [item.id]); continue; }
       // One person asking twice in one batch is still one lead.
       const key = `${String(item.from_handle).toLowerCase()}|${item.listing_id ?? ''}`;
       if (seen.has(key)) continue;

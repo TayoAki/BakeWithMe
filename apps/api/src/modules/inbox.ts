@@ -24,12 +24,16 @@ type Intent = (typeof INTENTS)[number];
 interface Triage { intent: Intent; priority: number; simple: boolean; listingId: string | null; reply: string; reason?: string; tags?: string[]; sentiment?: Sentiment; alternatives?: string[] }
 export const TAGS = ['buying_interest', 'price', 'sizing', 'shipping', 'order_issue', 'complaint', 'feedback', 'praise', 'question', 'contest', 'collab', 'emoji_only', 'spam'] as const;
 type Sentiment = 'positive' | 'neutral' | 'negative';
+/** Balking at a price is an objection, not a wish to buy: "Price tag RIDICULOUS", "$795 sheeesh!". Asking the price is not balking. */
+export const PRICE_OBJECTION = /\b(ridiculous|outrageous|overpriced|over ?priced|too (much|expensive|high|pricey)|so expensive|way too|rip ?off|she+sh|crazy (price|expensive)|insane (price|prices)|who('s| is) (paying|buying)|for (that|this) price\?*$|not worth|daylight robbery|highway robbery)\b/i;
+export const balksAtPrice = (body: string) => PRICE_OBJECTION.test(body) && (/(price|cost|\$\s?\d|expensive|pricey|priced|worth|robbery|rip ?off)/i.test(body)) && !/\b(how much|what('s| is) the price|price\?)/i.test(body);
 /** Tags and mood from plain rules: what is used when no model answers, and the floor under what it says. */
 export function tagsByRules(body: string, intent: string): { tags: string[]; sentiment: Sentiment } {
   const t = body.toLowerCase(), tags = new Set<string>();
   if (intent === 'spam') return { tags: ['spam'], sentiment: 'neutral' };
   if (/(how (can|do) i (buy|order|get)|where (can|do) i (buy|order|get)|i('ll| will) take|want (to buy|one|this|it)|need (this|one|it)|order(ing)? (now|one)|add to cart|link\??$|in stock\?|still available|take my money|book(ing)? (a )?(fitting|showing|appointment)|can i (see|view|come))/.test(t)) tags.add('buying_interest');
   if (/(how much|price|cost|\$\d)/.test(t)) { tags.add('price'); tags.add('buying_interest'); }
+  if (balksAtPrice(body)) { tags.delete('buying_interest'); tags.add('price'); tags.add('complaint'); }
   if (/(size|sizing|fit\b|measurement|true to size)/.test(t)) tags.add('sizing');
   if (/(ship|deliver|postage|customs)/.test(t)) tags.add('shipping');
   if (/(my order|tracking|hasn'?t arrived|refund|return|exchange|wrong (size|item)|damaged|faulty)/.test(t)) tags.add('order_issue');
@@ -194,7 +198,9 @@ async function triage(ws: string, item: { kind: string; body: string; context: s
   await withWorkspace(ws, (db) => recordUsage(db, ws, { stage: 'inbox_triage', kind: `model_${r.tier}`, units: r.inTokens + r.outTokens, costUsd: r.costUsd }));
   const d = r.data as Triage;
   const byRule = tagsByRules(item.body, d.intent);
-  const tags = [...new Set([...(d.tags ?? []).filter((t) => (TAGS as readonly string[]).includes(t)), ...byRule.tags])].filter((t) => d.intent === 'spam' ? t === 'spam' : t !== 'spam');
+  const tags = [...new Set([...(d.tags ?? []).filter((t) => (TAGS as readonly string[]).includes(t)), ...byRule.tags])].filter((t) => d.intent === 'spam' ? t === 'spam' : t !== 'spam')
+    // An objection to the price is never a wish to buy, whatever the model made of it.
+    .filter((t) => !(t === 'buying_interest' && balksAtPrice(item.body)));
   const mood = { tags, sentiment: (byRule.sentiment === 'negative' ? 'negative' : d.sentiment ?? byRule.sentiment) as Sentiment };
   Object.assign(rules, mood);
   let listingId = d.listingId && listings.some((l) => l.id === d.listingId) ? d.listingId : rules.listingId;
