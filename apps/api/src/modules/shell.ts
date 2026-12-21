@@ -337,8 +337,8 @@ export async function today(db: Db, ws: string) {
 
 // ---------- a post, in full ----------
 /** The post a set of comments is on: something to play or look at, its words, when it went up and where it lives. */
-export async function getPost(ws: string, ref: string) {
-  const media = await ensurePostMedia(ws, ref).catch(() => null);
+export async function getPost(ws: string, ref: string, fresh = false) {
+  const media = await ensurePostMedia(ws, ref, fresh).catch(() => null);
   return withWorkspace(ws, async (db) => {
     const p = await one(db, `select max(i.context) as caption, min(i.received_at) as first_at, count(*)::int as comments, count(*) filter (where i.status in ${OPEN})::int as waiting, count(distinct lower(i.from_handle)) filter (where 'buying_interest' = any(i.tags))::int as buyers,
         (select l.title from post_links pl join listings l on l.id = pl.listing_id where pl.external_ref = $1) as product from inbox_items i where i.kind = 'comment' and i.external_ref = $1 and i.intent is distinct from 'spam'`, [ref]);

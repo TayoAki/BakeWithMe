@@ -26,7 +26,7 @@ export function registerShellRoutes(app: FastifyInstance, { W, tx }: Helpers) {
   app.get('/api/shell/comments', W, (req) => tx(req, (db) => listComments(db, req.ws, z.string().max(140).optional().parse((req.query as Record<string, string>).post))));
   app.post('/api/shell/comments/:id/reply', W, (req) => replyToComment(req.ws, req.userId, p(req), req.body));
   app.post('/api/shell/comments/:id/lead', W, (req) => tx(req, (db) => commentAsLead(db, req.ws, p(req))));
-  app.get('/api/shell/posts/:id', W, (req) => getPost(req.ws, p(req)));
+  app.get('/api/shell/posts/:id', W, (req) => getPost(req.ws, p(req), (req.query as Record<string, string>).fresh === '1'));
   // Reads whole conversations from Instagram again: every message in both directions, with its media.
   app.post('/api/shell/sync', W, async (req) => { const { syncConversations } = await import('./modules/conversations.js'); const b = z.object({ thread: z.string().max(140).optional() }).parse(req.body ?? {}); return syncConversations(req.ws, b.thread ? { handle: handleOf(b.thread), max: 1 } : { max: 30 }); });
   app.get('/api/shell/tasks', W, (req) => tx(req, (db) => listTasks(db, req.ws)));

@@ -5,8 +5,16 @@ import { many, one, withWorkspace } from '../db.js';
 import { storage } from '../lib/storage.js';
 import { videoFrame } from '../lib/videoFrame.js';
 import { postPreview } from '../providers/outstand.js';
-import { assertPublicUrl, fetchCapped } from './listings.js';
+import { assertPublicUrl } from './listings.js';
 
+/** The post's own picture, from the address Instagram's API gave for it, asked for plainly. */
+async function plainImage(url: string): Promise<Buffer> {
+  const res = await fetch(await assertPublicUrl(url), { headers: { accept: 'image/*' }, redirect: 'follow', signal: AbortSignal.timeout(20000) });
+  if (!res.ok) throw new Error(`Instagram's media server answered ${res.status} for the picture.`);
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (buf.length > 20 * 1024 * 1024) throw new Error('The picture is too large to keep.');
+  return buf;
+}
 const key = (ws: string, ref: string) => `ws/${ws}/posts/${ref.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 80)}.jpg`;
 /** Reads the post from Instagram and saves a still of it. Returns what is known, fresh or kept. */
 export async function ensurePostMedia(ws: string, ref: string, force = false) {
@@ -22,7 +30,7 @@ export async function ensurePostMedia(ws: string, ref: string, force = false) {
   if (!thumb && p.mediaUrl) {
     try {
       const frame = p.video ? await videoFrame(p.mediaUrl) : null;
-      const bytes = p.video ? (frame ? Buffer.from(frame.split(',')[1], 'base64') : null) : (await fetchCapped(await assertPublicUrl(p.mediaUrl), 15 * 1024 * 1024, 'image/*', 'StoreSync/1.0')).body;
+      const bytes = p.video ? (frame ? Buffer.from(frame.split(',')[1], 'base64') : null) : await plainImage(p.mediaUrl);
       if (bytes) { const small = await sharp(bytes).rotate().resize({ width: 480, height: 600, fit: 'cover' }).jpeg({ quality: 78 }).toBuffer(); thumb = key(ws, ref); await storage.put(thumb, small, 'image/jpeg'); }
       else note = p.video ? 'no frame could be taken from the video' : 'the picture could not be read';
     } catch (e) { note = String((e as Error)?.message ?? e).slice(0, 200); }
