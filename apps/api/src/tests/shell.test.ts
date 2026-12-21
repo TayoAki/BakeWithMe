@@ -2,9 +2,30 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { closePools, ownerPool, withWorkspace } from '../db.js';
 import { syncWorkspaceInbox } from '../modules/inbox.js';
 import { bootstrap, commentAsLead, createDeal, createTask, getContact, getThread, handleOf, listComments, listContacts, listDeals, listTasks, listThreads, markRead, sendMessage, setStage, setThreadStatus, today, toggleTask, updateContact, updateDeal } from '../modules/shell.js';
+import { normalizeAttachment, normalizeMessage } from '../providers/outstand.js';
 import { makeWorkspace } from './helpers.js';
 
 afterAll(closePools);
+describe('reading Instagram messages and their media', () => {
+  it('turns whatever shape an attachment arrives in into something the screen can draw', () => {
+    expect(normalizeAttachment({ type: 'image', url: 'https://cdn.example/a.jpg', width: 1080, height: 1350 })).toMatchObject({ type: 'image', url: 'https://cdn.example/a.jpg', width: 1080 });
+    expect(normalizeAttachment({ type: 'video', payload: { url: 'https://cdn.example/v.mp4' } })).toEqual({ type: 'video', url: 'https://cdn.example/v.mp4' });
+    expect(normalizeAttachment({ type: 'audio', url: 'https://cdn.example/v.m4a', duration: 12 })).toMatchObject({ type: 'audio', duration_s: 12 });
+    expect(normalizeAttachment({ type: 'share', payload: { url: 'https://www.instagram.com/p/abc/' } })).toMatchObject({ type: 'share', url: 'https://www.instagram.com/p/abc/' });
+    expect(normalizeAttachment({ type: 'story_mention', url: 'https://cdn.example/s.jpg' })).toEqual({ type: 'story', url: 'https://cdn.example/s.jpg', mention: true });
+    // An address that is not https is never kept, and an unknown kind still says what it was.
+    expect(normalizeAttachment({ type: 'image', url: 'javascript:alert(1)' })).toMatchObject({ type: 'file', url: null });
+    expect(normalizeAttachment({ type: 'location' })).toEqual({ type: 'file', url: null, label: 'location' });
+    expect(normalizeAttachment(null)).toBeNull();
+  });
+  it('reads a message with its direction, its words and what came with it', () => {
+    expect(normalizeMessage({ id: 9, direction: 'outbound', content: ' On our way ', sentAt: '2026-12-01T10:00:00Z' })).toMatchObject({ id: '9', direction: 'out', body: 'On our way', kind: 'text' });
+    expect(normalizeMessage({ id: 'a', direction: 'inbound', content: '', createdAt: '2026-12-01T10:00:00Z', attachments: [{ type: 'image', url: 'https://cdn.example/a.jpg' }] })).toMatchObject({ direction: 'in', kind: 'media', attachments: [{ type: 'image' }] });
+    expect(normalizeMessage({ id: 'b', direction: 'inbound', content: 'Love this', sentAt: '2026-12-01T10:00:00Z', story: { url: 'https://cdn.example/s.jpg' } })).toMatchObject({ kind: 'story_reply', attachments: [{ type: 'story', mention: false }] });
+    expect(normalizeMessage({ id: 'c', content: 'no time' })).toBeNull();
+  });
+});
+
 describe('the conversation view for the new shell', () => {
   it('refuses anything that is not a person or thread id', () => {
     expect(handleOf('c_maya.k')).toBe('maya.k');
@@ -81,6 +102,23 @@ describe('the conversation view for the new shell', () => {
     expect(td).toMatchObject({ connected: true, waiting: { conversations: 0, comments: 1 } });
     expect(td.leads.open).toBe(3);
     await withWorkspace(w.ws, (db) => setThreadStatus(db, w.ws, 't_maya.k', 'done'));
+    // Once the whole conversation has been read from Instagram, the thread shows it: media, and a reply sent from the Instagram app.
+    const conv = async (id: string, dir: string, body: string, mins: number, atts: unknown[] = [], kind = 'text') => ownerPool.query(`insert into thread_messages(workspace_id, connection_id, handle, body, conversation_id, external_id, direction, attachments, kind, sent_at, created_at) values ($1,$2,'maya.k',$3,'conv1',$4,$5,$6,$7, now() - make_interval(mins => $8), now() - make_interval(mins => $8))`, [w.ws, w.connectionId, body, id, dir, JSON.stringify(atts), kind, mins]);
+    const dmIds = (await ownerPool.query(`select external_id from inbox_items where workspace_id = $1 and kind = 'dm' order by received_at`, [w.ws])).rows.map((r) => r.external_id as string);
+    await conv(dmIds[0], 'in', 'Do you have this in navy?', 2000); await conv(dmIds[1], 'in', 'And how long does it take?', 1999);
+    await conv('m_out1', 'out', 'Yes, navy is available. About three weeks.', 1990);
+    await conv('m_pic', 'in', '', 1980, [{ type: 'image', url: 'https://cdn.example/p.jpg', width: 4, height: 5, alt: 'Photo' }], 'media');
+    await conv('m_app', 'out', 'Sent from my phone: come by Saturday.', 1970);
+    const full = (await withWorkspace(w.ws, (db) => getThread(db, w.ws, 't_maya.k')))!.messages;
+    // Nothing is shown twice: the two messages and the first answer are the mirrored ones.
+    expect(full.filter((m) => m.body === 'Do you have this in navy?')).toHaveLength(1);
+    expect(full.filter((m) => m.body === 'Yes, navy is available. About three weeks.')).toHaveLength(1);
+    expect(full.find((m) => m.body === 'Yes, navy is available. About three weeks.')).toMatchObject({ source: 'crm', direction: 'out' });
+    expect(full.find((m) => m.id && m.kind === 'media')).toMatchObject({ direction: 'in', attachments: [{ type: 'image', url: 'https://cdn.example/p.jpg' }] });
+    expect(full.find((m) => m.body.startsWith('Sent from my phone'))).toMatchObject({ source: 'native_app', direction: 'out' });
+    // The follow-up sent from here, which Instagram has not handed back yet, is still shown.
+    expect(full.some((m) => m.body === 'Shall I hold one for a fitting?')).toBe(true);
+
     // Another workspace sees none of it.
     const other = await makeWorkspace();
     expect(await withWorkspace(other.ws, (db) => listThreads(db, other.ws))).toEqual([]);

@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { crm } from '../api/http';
+import { crm, syncThread } from '../api/http';
 import { replyWindow } from '../api/rules';
 import type { ThreadDetail, ThreadRow } from '../api/crm';
 import type { Activity, Attachment, Message, SavedReply } from '../api/types';
@@ -103,7 +103,7 @@ export function Inbox({ threadId }: { threadId?: string }) {
 function preview(m: Message | undefined) {
   if (!m) return '';
   const a = m.attachments[0];
-  const body = m.body || (a?.type === 'image' ? 'Sent a photo' : a?.type === 'audio' ? 'Sent a voice message' : a?.type === 'share' ? 'Shared a post' : a?.type === 'story_mention' ? 'Mentioned you in their story' : '');
+  const body = m.body || (a?.type === 'image' ? 'Sent a photo' : a?.type === 'audio' ? 'Sent a voice message' : a?.type === 'video' ? 'Sent a video' : a?.type === 'share' ? 'Shared a post' : a?.type === 'story' ? (a.mention ? 'Mentioned you in their story' : 'Replied to your story') : a ? 'Sent an attachment' : '');
   return m.direction === 'out' ? `${m.source === 'ai' ? 'AI' : m.source === 'automation' ? 'Auto' : 'You'}: ${body}` : body;
 }
 
@@ -147,6 +147,8 @@ function ThreadView({ id, narrow, onDetails, showDetailsBtn }: { id: string; nar
   const now = useNow();
   const bottom = useRef<HTMLDivElement>(null);
   useEffect(() => { if (d?.thread.unread_count) void crm.markRead(id); }, [d?.thread.unread_count, id]);
+  // Opening a conversation reads it from Instagram again, so replies sent from the Instagram app and any photos are there.
+  useEffect(() => { syncThread(id).catch(() => {}); }, [id]);
   useEffect(() => { bottom.current?.scrollIntoView({ block: 'end' }); }, [d?.messages.length, id]);
   if (d === undefined) return <div className="thread"><div className="boot">Loading…</div></div>;
   if (d === null) return <div className="thread"><Empty title="Conversation not found">It may be assigned to someone else.</Empty></div>;
@@ -217,7 +219,7 @@ function Bubble({ m, prev, contact, last }: { m: Message; prev?: Message; contac
       <div className={`brow ${mine ? 'out' : 'in'}`}>
         {!mine && <Avatar c={contact} size={28} />}
         <div className="bcol">
-          {m.kind === 'story_reply' && <span className="story-ref">Replied to your story</span>}
+          {m.kind === 'story_reply' && !m.attachments.some(a => a.type === 'story') && <span className="story-ref">Replied to your story</span>}
           {m.attachments.map((a, i) => <MediaView key={i} a={a} mine={mine} />)}
           {m.body && m.kind !== 'story_mention' && <div className={`bubble ${mine ? tone : 'recv'} ${m.status === 'failed' ? 'failed' : ''}`}>{m.body.replace(/^Replied to your story: /, '')}</div>}
           {mine && (label || m.status === 'failed' || m.status === 'sending' || last) && (

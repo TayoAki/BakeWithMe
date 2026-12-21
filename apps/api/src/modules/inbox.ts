@@ -627,7 +627,7 @@ export async function syncAllInboxes() {
   const rows = await many(ownerPool, `select distinct c.workspace_id from connections c join workspaces w on w.id = c.workspace_id
     where c.state = 'active' and c.provider in ('sandbox','composio','outstand') and w.reply_mode <> 'off' and not w.kill_switch
       and (c.can_inbox or c.provider in ('sandbox','outstand') or extract(minute from now()) < 5)`); // a connection without inbox access is retried hourly, not every run
-  for (const r of rows) { try { await syncWorkspaceInbox(r.workspace_id); await draftBacklog(r.workspace_id, 10); const { matchNewPosts } = await import('./postMatch.js'); await matchNewPosts(r.workspace_id); const { autoLeads } = await import('./leadValue.js'); await autoLeads(r.workspace_id); } catch (e) { console.warn(JSON.stringify({ level: 'warn', kind: 'inbox_sync_failed', workspaceId: r.workspace_id, error: String((e as Error)?.message ?? e).slice(0, 200) })); } }
+  for (const r of rows) { try { await syncWorkspaceInbox(r.workspace_id); await draftBacklog(r.workspace_id, 10); const { fillPostMedia } = await import('./postMedia.js'); await fillPostMedia(r.workspace_id, 3); const { matchNewPosts } = await import('./postMatch.js'); await matchNewPosts(r.workspace_id); const { autoLeads } = await import('./leadValue.js'); await autoLeads(r.workspace_id); } catch (e) { console.warn(JSON.stringify({ level: 'warn', kind: 'inbox_sync_failed', workspaceId: r.workspace_id, error: String((e as Error)?.message ?? e).slice(0, 200) })); } }
 }
 
 export async function listInbox(db: Db, filter: 'open' | 'done' | 'all') {

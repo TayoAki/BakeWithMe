@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { crm } from '../api/http';
+import { crm, getPost } from '../api/http';
 import { privateReply } from '../api/rules';
 import type { CommentRow } from '../api/crm';
 import { go, toast, useMedia, useNow, useQuery } from '../lib/hooks';
@@ -29,12 +29,13 @@ export function Comments() {
           <button className={`post ${post === '' ? 'on' : ''}`} onClick={() => setPost('')}><span className="thumb all">All</span><span className="muted small">All posts</span></button>
           {posts.map(p => (
             <button key={p.id} className={`post ${post === p.id ? 'on' : ''}`} onClick={() => setPost(p.id)}>
-              <span className="thumb" style={{ background: p.media_color }} />
-              <span className="small clamp2">{p.caption}</span>
+              {p.thumb_url ? <img className="thumb" src={p.thumb_url} alt="" loading="lazy" /> : <span className="thumb" style={{ background: p.media_color }} />}
+              <span className="post-text"><span className="small clamp2">{p.caption || 'A post with no caption'}</span>{p.comments !== undefined && <span className="small muted">{p.comments} {p.comments === 1 ? 'comment' : 'comments'}{p.waiting ? ` · ${p.waiting} waiting` : ''}</span>}</span>
             </button>
           ))}
         </nav>
         <div className="grow">
+          {post && <PostHeader id={post} key={post} />}
           <div className="chips">
             <Chip on={f === 'todo'} onClick={() => setF('todo')}>Needs action</Chip>
             <Chip on={f === 'all'} onClick={() => setF('all')}>All</Chip>
@@ -47,6 +48,35 @@ export function Comments() {
         </div>
       </div>
     </div>
+  );
+}
+
+/** The post itself, above its comments: something to play or look at, its words, when it went up and where it lives. */
+function PostHeader({ id }: { id: string }) {
+  const p = useQuery(() => getPost(id), [id]);
+  const [broken, setBroken] = useState(false);
+  const [more, setMore] = useState(false);
+  if (!p) return <section className="post-full"><div className="post-full-media empty"><span className="small muted">Loading the post…</span></div></section>;
+  const long = p.caption.length > 260;
+  return (
+    <section className="post-full" aria-label="The post these comments are on">
+      <div className="post-full-media">
+        {p.media_url && !broken ? (p.video
+          ? <video src={p.media_url} poster={p.thumb_url ?? undefined} controls playsInline preload="metadata" onError={() => setBroken(true)} />
+          : <img src={p.media_url} alt="The post" referrerPolicy="no-referrer" onError={() => setBroken(true)} />)
+          : p.thumb_url ? <img src={p.thumb_url} alt="The post" />
+          : <div className="empty"><span className="small muted">Instagram did not hand over this post's picture. Open it on Instagram to see it.</span></div>}
+      </div>
+      <div className="post-full-body">
+        <p className="small muted">{p.posted_at ? `Posted ${new Date(p.posted_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}` : 'Your post'}{p.product ? ` · about ${p.product}` : ''}</p>
+        <p className="post-full-caption">{long && !more ? `${p.caption.slice(0, 260).trimEnd()}…` : p.caption || 'This post has no caption.'} {long && <button className="link small" onClick={() => setMore(m => !m)}>{more ? 'Less' : 'More'}</button>}</p>
+        <p className="post-full-stats"><span><strong>{p.comments}</strong> {p.comments === 1 ? 'comment' : 'comments'}</span><span><strong>{p.waiting}</strong> waiting for a reply</span><span><strong>{p.buyers}</strong> want to buy</span></p>
+        <div className="row gap-sm">
+          {p.permalink && <a className="btn secondary sm" href={p.permalink} target="_blank" rel="noreferrer">Open on Instagram</a>}
+          <a className="btn ghost sm" href={`/insights/post/${encodeURIComponent(p.id)}`}>What this post is worth</a>
+        </div>
+      </div>
+    </section>
   );
 }
 

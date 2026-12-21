@@ -259,6 +259,55 @@ export async function importAccountPosts(accountId: string, days: number, limit:
   return { status: String(cur?.status ?? 'unknown'), imported: Number(cur?.imported) || 0, skipped: Number(cur?.skipped) || 0, failed: Number(cur?.failed) || 0, error: cur?.error ? String(cur.error).slice(0, 200) : null };
 }
 
+// ---------- whole conversations ----------
+export type MirrorAttachment =
+  | { type: 'image'; url: string; width: number; height: number; alt: string }
+  | { type: 'video'; url: string }
+  | { type: 'audio'; url: string; duration_s: number }
+  | { type: 'share'; url: string | null; caption: string; author: string }
+  | { type: 'story'; url: string | null; mention: boolean }
+  | { type: 'file'; url: string | null; label: string };
+export interface MirrorMessage { id: string; direction: 'in' | 'out'; body: string; attachments: MirrorAttachment[]; kind: 'text' | 'story_reply' | 'story_mention' | 'media'; at: string }
+export interface MirrorConversation { id: string; handle: string; lastAt: string | null; name: string | null; avatar: string | null }
+const httpsUrl = (v: unknown) => (typeof v === 'string' && /^https:\/\/[^\s]+$/.test(v) ? v : null);
+const firstUrl = (o: any) => httpsUrl(o?.url) ?? httpsUrl(o?.payload?.url) ?? httpsUrl(o?.mediaUrl) ?? httpsUrl(o?.media_url) ?? httpsUrl(o?.src) ?? httpsUrl(o?.link) ?? httpsUrl(o?.permalink);
+/** One attachment, whatever shape the provider gives it, as a kind the screens can draw. Unknown kinds become a file with a label. */
+export function normalizeAttachment(a: any): MirrorAttachment | null {
+  if (!a || typeof a !== 'object') return null;
+  const t = String(a.type ?? a.mediaType ?? a.media_type ?? a.mimeType ?? a.mime_type ?? a.kind ?? '').toLowerCase(), url = firstUrl(a);
+  const dims = { width: Number(a.width ?? a.payload?.width) || 4, height: Number(a.height ?? a.payload?.height) || 5 };
+  if (/story/.test(t)) return { type: 'story', url, mention: /mention/.test(t) };
+  if (/share|post|reel|template|ig_|link/.test(t) && !/^image|^video/.test(t)) return { type: 'share', url, caption: String(a.title ?? a.caption ?? a.payload?.title ?? '').slice(0, 300), author: String(a.author ?? a.username ?? a.payload?.username ?? '').slice(0, 60) };
+  if (/audio|voice/.test(t) || (url && /\.(m4a|mp3|aac|ogg|wav)(\?|$)/i.test(url))) return url ? { type: 'audio', url, duration_s: Number(a.duration ?? a.duration_s) || 0 } : { type: 'file', url, label: 'Voice message' };
+  if (/video|animated|gif/.test(t) || (url && /\.(mp4|mov|webm)(\?|$)/i.test(url))) return url ? { type: 'video', url } : { type: 'file', url, label: 'Video' };
+  if (/image|photo|sticker|like_heart/.test(t) || (url && /\.(jpe?g|png|webp|gif|heic)(\?|$)/i.test(url))) return url ? { type: 'image', url, ...dims, alt: 'Photo' } : { type: 'file', url, label: 'Photo' };
+  return { type: 'file', url, label: t ? t.replace(/[_-]+/g, ' ') : 'Attachment' };
+}
+export function normalizeMessage(m: any): MirrorMessage | null {
+  const at = m?.sentAt ?? m?.sent_at ?? m?.createdAt ?? m?.created_at ?? m?.timestamp;
+  if (!m?.id || !at || Number.isNaN(new Date(at).getTime())) return null;
+  const direction = /^(out|sent)/i.test(String(m.direction ?? (m.isFromMe || m.fromMe ? 'outbound' : 'inbound'))) ? 'out' : 'in';
+  const attachments = (Array.isArray(m.attachments) ? m.attachments : []).map(normalizeAttachment).filter(Boolean) as MirrorAttachment[];
+  const story = m.story ?? m.storyReply ?? m.story_reply ?? m.replyToStory;
+  if (story && !attachments.some((a) => a.type === 'story')) attachments.unshift({ type: 'story', url: firstUrl(story), mention: Boolean(story?.mention ?? /mention/i.test(String(story?.type ?? ''))) });
+  const mention = attachments.some((a) => a.type === 'story' && a.mention);
+  return { id: String(m.id), direction, body: String(m.content ?? m.text ?? m.body ?? '').trim().slice(0, 4000), attachments: attachments.slice(0, 10), kind: mention ? 'story_mention' : story ? 'story_reply' : attachments.length ? 'media' : 'text', at: new Date(at).toISOString() };
+}
+/** The field names of a record, never its values: enough to see where a provider keeps things. */
+const shapeOf = (o: any, prefix = ''): string[] => (o && typeof o === 'object' ? Object.entries(o).flatMap(([k, v]) => (Array.isArray(v) ? [`${prefix}${k}[]`, ...(v[0] && typeof v[0] === 'object' ? shapeOf(v[0], `${prefix}${k}[].`) : [])] : v && typeof v === 'object' ? shapeOf(v, `${prefix}${k}.`) : [`${prefix}${k}:${v === null ? 'null' : typeof v}`])).slice(0, 80) : []);
+export async function listConversations(accountId: string, limit = 50): Promise<MirrorConversation[]> {
+  const convs = (await http('GET', `/v1/conversations?social_account_id=${encodeURIComponent(accountId)}&limit=${Math.min(limit, 100)}`))?.data ?? [];
+  // A profile picture, wherever the provider keeps it: any field named for a picture or avatar that holds an address.
+  const picture = (c: any) => { for (const [k, v] of Object.entries(c ?? {})) if (/pic|avatar|photo|image/i.test(k) && httpsUrl(v)) return v as string; return null; };
+  return convs.map((c: any) => ({ id: String(c.id), handle: String(c.participantUsername ?? c.participantDisplayName ?? c.participantId ?? '').replace(/^@/, '').toLowerCase(), lastAt: (c.lastMessageAt ?? c.lastInboundAt ?? null) as string | null,
+    name: typeof c.participantDisplayName === 'string' && c.participantDisplayName.trim() ? String(c.participantDisplayName).trim().slice(0, 80) : null, avatar: picture(c) ?? picture(c?.participant) })).filter((c: MirrorConversation) => c.id && c.handle);
+}
+export async function conversationMessages(conversationId: string, limit = 30): Promise<{ messages: MirrorMessage[]; shape: string[] }> {
+  const raw = (await http('GET', `/v1/conversations/${encodeURIComponent(conversationId)}/messages?limit=${Math.min(limit, 100)}`))?.data ?? [];
+  const rich = raw.find((m: any) => (Array.isArray(m?.attachments) && m.attachments.length) || m?.story) ?? raw[0];
+  return { messages: raw.map(normalizeMessage).filter(Boolean) as MirrorMessage[], shape: shapeOf(rich) };
+}
+
 export const outstandInbox: InboxAdapter = {
   async fetch(conn, since) {
     const out: InboundItem[] = [], sinceMs = since.getTime();

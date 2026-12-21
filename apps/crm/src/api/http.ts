@@ -15,6 +15,8 @@ export interface TodayData {
   buyers: { comment: { id: string; text: string; created_at: string; post_id: string }; contact: { id: string; username: string; display_name: string; avatar_color: string }; post: { caption: string } }[];
 }
 
+export interface PostDetail { id: string; caption: string; media_url: string | null; video: boolean; thumb_url: string | null; permalink: string | null; posted_at: string | null; comments: number; waiting: number; buyers: number; product: string | null }
+
 let workspace: string | null = null;
 const listeners = new Set<() => void>();
 let pending: ReturnType<typeof setTimeout> | null = null;
@@ -61,6 +63,9 @@ const live = {
   now: () => Date.now(),
   bootstrap: () => call<Bootstrap>('/bootstrap'),
   today: () => call<TodayData>('/today'),
+  post: (id: string) => call<PostDetail>(`/posts/${e(id)}`),
+  /** Reads one conversation from Instagram again, so replies sent from the Instagram app and any media show up. */
+  syncThread: async (threadId: string) => { const r = await call<{ messages: number; answered: number }>('/sync', { body: { thread: threadId } }); if (r.messages || r.answered) changed(); },
 
   listThreads: async (accountId?: string) => { const rows = await call<Awaited<ReturnType<CrmApi['listThreads']>>>('/threads'); return accountId ? rows.filter((r) => r.thread.ig_account_id === accountId) : rows; },
   getThread: (id: string) => call<Awaited<ReturnType<CrmApi['getThread']>>>(`/threads/${e(id)}`),
@@ -119,4 +124,6 @@ const live = {
 const soon = (name: string) => () => Promise.reject(new ComingSoon(name.replace(/([A-Z])/g, ' $1').replace(/^./, (c) => c.toUpperCase()).trim()));
 const guard = <T extends object>(target: T): T => new Proxy(target, { get: (t, k) => (k in t ? (t as Record<string | symbol, unknown>)[k] : typeof k === 'string' ? (k === 'then' ? undefined : soon(k)) : undefined) });
 export const today = live.today;
+export const getPost = live.post;
+export const syncThread = live.syncThread;
 export const crm = guard({ ...live, quizzes: guard(live.quizzes), studio: guard({}), growth: guard({}), setup: guard({}) }) as unknown as CrmApi;

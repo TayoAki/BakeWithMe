@@ -76,6 +76,7 @@ export const taskList: TaskList = {
   listing_watch: async () => { await watchListings(); },
   post_check: async () => { await checkPublishedPosts(); },
   order_sync: async () => { const { syncAllOrders } = await import('./modules/revenue.js'); await syncAllOrders(); },
+  conversation_sync: async () => { const { syncAllConversations } = await import('./modules/conversations.js'); await syncAllConversations(); },
   engage_daily: async () => { const { refreshAll } = await import('./modules/engage.js'); await refreshAll(); },
   weekly_report: async () => { await weeklyReports(); },
   stats_sync: async () => { await syncAllStats(); },
@@ -83,7 +84,7 @@ export const taskList: TaskList = {
 };
 
 export function startWorker(): Promise<Runner> {
-  return run({ connectionString: config.ownerUrl, concurrency: 4, noHandleSignals: false, pollInterval: 1000, taskList, crontab: '* * * * * sweep\n0 * * * * digest\n*/5 * * * * inbox_sync\n*/15 * * * * recurring\n20 * * * * listing_watch\n5 * * * * weekly_report\n35 * * * * stats_sync\n*/30 * * * * store_sync\n50 */6 * * * post_check\n17 * * * * engage_daily\n43 * * * * order_sync' });
+  return run({ connectionString: config.ownerUrl, concurrency: 4, noHandleSignals: false, pollInterval: 1000, taskList, crontab: '* * * * * sweep\n0 * * * * digest\n*/5 * * * * inbox_sync\n*/15 * * * * recurring\n20 * * * * listing_watch\n5 * * * * weekly_report\n35 * * * * stats_sync\n*/30 * * * * store_sync\n50 */6 * * * post_check\n17 * * * * engage_daily\n43 * * * * order_sync\n*/5 * * * * conversation_sync' });
 }
 
 if (process.argv[1]?.endsWith('worker.ts')) {

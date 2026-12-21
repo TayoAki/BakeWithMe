@@ -13,7 +13,7 @@ export interface IgAccount {
 }
 export interface Contact {
   id: ID; org_id: ID; ig_account_id: ID; ig_scoped_id: string; username: string; display_name: string;
-  avatar_color: string; followers: number; bio: string; stage_id: ID | null; tags: string[];
+  avatar_color: string; avatar_url?: string | null; followers: number; bio: string; stage_id: ID | null; tags: string[];
   owner_id: ID | null; source: LeadSource;
   custom_fields: Record<string, string>; // keys are custom_field_defs.key (email, phone, notes, ...)
   unsubscribed_at?: ISO | null;           // replied STOP: excluded from broadcasts
@@ -31,9 +31,11 @@ export interface Thread {
 }
 export type Attachment =
   | { type: 'image'; url: string; width: number; height: number; alt: string }
+  | { type: 'video'; url: string }
   | { type: 'audio'; url: string; duration_s: number }
-  | { type: 'share'; post_id: string | null; caption: string; author: string; color: string }
-  | { type: 'story_mention'; color: string; expires_at: ISO };
+  | { type: 'share'; url: string | null; caption: string; author: string }
+  | { type: 'story'; url: string | null; mention: boolean }
+  | { type: 'file'; url: string | null; label: string };
 export interface Message {
   id: ID; thread_id: ID; direction: 'in' | 'out';
   source: 'contact' | 'crm' | 'native_app' | 'automation' | 'ai' | 'broadcast';
@@ -43,7 +45,7 @@ export interface Message {
   status: 'sending' | 'sent' | 'delivered' | 'read' | 'failed';
   tag: 'HUMAN_AGENT' | null; provider_message_id: string | null; created_at: ISO;
 }
-export interface Post { id: ID; ig_account_id: ID; caption: string; media_color: string; posted_at: ISO; permalink: string }
+export interface Post { id: ID; ig_account_id: ID; caption: string; media_color: string; posted_at: ISO; permalink: string; thumb_url?: string | null; video?: boolean; comments?: number; waiting?: number }
 export interface Comment {
   id: ID; post_id: ID; contact_id: ID; text: string; created_at: ISO;
   handled_by_rule: ID | null; private_reply_sent_at: ISO | null; public_reply: string | null;

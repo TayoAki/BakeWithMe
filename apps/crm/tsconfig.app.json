@@ -23,5 +23,5 @@
     "noFallthroughCasesInSwitch": true
   },
   "include": ["src"],
-  "exclude": ["src/screens/later"]
+  "exclude": ["src/screens/later", "src/api/mock.ts"]
 }

@@ -2,11 +2,13 @@ import type { ReactNode, ButtonHTMLAttributes } from 'react';
 import type { Contact, Stage } from '../api/types';
 import type { WindowState } from '../api/rules';
 
-export function Avatar({ c, size = 40, ring = false }: { c: Pick<Contact, 'display_name' | 'avatar_color'>; size?: number; ring?: boolean }) {
+export function Avatar({ c, size = 40, ring = false }: { c: Pick<Contact, 'display_name' | 'avatar_color'> & { avatar_url?: string | null }; size?: number; ring?: boolean }) {
   const initials = c.display_name.split(' ').map(w => w[0]).slice(0, 2).join('').toUpperCase();
+  // The person's own picture, when Instagram gives one. Their initials show under it, so a link that has expired leaves no gap.
   return (
     <span className={ring ? 'av ring' : 'av'} style={{ width: size, height: size, ['--c' as string]: c.avatar_color, fontSize: size * 0.36 }} aria-hidden>
       <span>{initials}</span>
+      {c.avatar_url && <img className="av-img" src={c.avatar_url} alt="" loading="lazy" referrerPolicy="no-referrer" onError={(e) => { e.currentTarget.style.display = 'none'; }} />}
     </span>
   );
 }

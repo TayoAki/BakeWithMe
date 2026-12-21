@@ -10,6 +10,7 @@ import { ProviderError, toProviderConnection } from '../providers/index.js';
 import { isFashion, pack } from '../vertical/index.js';
 import { draftReply, sendReply } from './inbox.js';
 import { valueFor } from './leadValue.js';
+import { ensurePostMedia, thumbUrl } from './postMedia.js';
 
 export const STAGES = [
   { id: 'new', name: 'New lead', position: 0, kind: 'open' }, { id: 'contacted', name: 'Contacted', position: 1, kind: 'open' }, { id: 'qualified', name: 'Qualified', position: 2, kind: 'open' },
@@ -30,7 +31,7 @@ export function handleOf(id: string): string {
   return h;
 }
 
-interface Person { handle: string; firstAt: string; lastAt: string; dms: number; comments: number; firstKind: string; connectionId: string | null; record: Record<string, any> | null; lead: Record<string, any> | null }
+interface Person { profile?: { display_name: string | null; avatar_url: string | null } | null; handle: string; firstAt: string; lastAt: string; dms: number; comments: number; firstKind: string; connectionId: string | null; record: Record<string, any> | null; lead: Record<string, any> | null }
 async function people(db: Db, only?: string): Promise<Map<string, Person>> {
   const rows = await many(db, `select lower(i.from_handle) as handle, min(i.received_at) as first_at, max(i.received_at) as last_at, count(*) filter (where i.kind = 'dm')::int as dms, count(*) filter (where i.kind = 'comment')::int as comments,
       (array_agg(i.kind order by i.received_at))[1] as first_kind, (array_agg(i.connection_id order by i.received_at desc))[1] as connection_id
@@ -41,11 +42,13 @@ async function people(db: Db, only?: string): Promise<Map<string, Person>> {
   for (const r of rows) out.set(r.handle, { handle: r.handle, firstAt: iso(r.first_at)!, lastAt: iso(r.last_at)!, dms: r.dms, comments: r.comments, firstKind: r.first_kind, connectionId: r.connection_id, record: null, lead: null });
   for (const c of records) { const p = out.get(c.handle) ?? { handle: c.handle, firstAt: iso(c.created_at)!, lastAt: iso(c.created_at)!, dms: 0, comments: 0, firstKind: 'dm', connectionId: null, record: null, lead: null }; p.record = c; out.set(c.handle, p); }
   for (const l of leads) { const p = out.get(l.handle); if (p) p.lead = l; }
+  // The name and picture Instagram gives for someone who has messaged the account.
+  for (const pr of await many(db, 'select handle, display_name, avatar_url from ig_profiles where ($1::text is null or handle = $1)', [only ?? null])) { const p = out.get(pr.handle as string); if (p) p.profile = { display_name: pr.display_name as string | null, avatar_url: pr.avatar_url as string | null }; }
   return out;
 }
 function contactView(ws: string, p: Person) {
-  const c = p.record, named = c?.name && !String(c.name).startsWith('@') ? String(c.name) : p.handle;
-  return { id: cid(p.handle), org_id: ws, ig_account_id: p.connectionId ?? '', ig_scoped_id: '', username: p.handle, display_name: named, avatar_color: colorOf(p.handle), followers: 0, bio: '',
+  const c = p.record, named = c?.name && !String(c.name).startsWith('@') ? String(c.name) : p.profile?.display_name || p.handle;
+  return { id: cid(p.handle), org_id: ws, ig_account_id: p.connectionId ?? '', ig_scoped_id: '', username: p.handle, display_name: named, avatar_url: p.profile?.avatar_url ?? null, avatar_color: colorOf(p.handle), followers: 0, bio: '',
     stage_id: (p.lead?.status as string | undefined) ?? null, tags: ((c?.profile?.tags ?? []) as string[]), owner_id: (c?.owner_user_id as string | null) ?? null, source: p.firstKind === 'comment' ? 'comment' : 'dm',
     custom_fields: { ...(c?.email ? { email: c.email } : {}), ...(c?.phone ? { phone: c.phone } : {}), ...(c?.notes ? { notes: c.notes } : {}) } as Record<string, string>, created_at: p.firstAt, last_activity_at: p.lastAt };
 }
@@ -70,32 +73,52 @@ export async function bootstrap(db: Db, ws: string, userId: string) {
   const me = users.find((u) => u.id === userId);
   if (!me) throw new HttpError(403, 'You are not a member of this workspace.');
   const accounts = await many(db, `select id, provider, account_id, handle, created_at from connections where state = 'active' order by created_at`);
-  const posts = await many(db, `select i.external_ref as ref, max(i.context) as caption, min(i.received_at) as at, (array_agg(i.connection_id))[1] as connection_id from inbox_items i where i.kind = 'comment' and i.external_ref is not null group by 1 order by 3 desc limit 300`);
+  const posts = await many(db, `select i.external_ref as ref, max(i.context) as caption, min(i.received_at) as at, (array_agg(i.connection_id))[1] as connection_id, count(*)::int as comments, count(*) filter (where i.status in ${OPEN})::int as waiting,
+      (select pm.thumb_key from post_media pm where pm.external_ref = i.external_ref) as thumb_key, (select pm.permalink from post_media pm where pm.external_ref = i.external_ref) as permalink, (select pm.published_at from post_media pm where pm.external_ref = i.external_ref) as published_at, (select pm.video from post_media pm where pm.external_ref = i.external_ref) as video
+    from inbox_items i where i.kind = 'comment' and i.external_ref is not null and i.intent is distinct from 'spam' group by 1 order by max(i.received_at) desc limit 300`);
+  const thumbs = new Map<string, string | null>();
+  for (const p of posts) thumbs.set(p.ref as string, await thumbUrl(p.thumb_key as string | null));
   return {
     org: { id: ws, name: ((w?.brand?.displayName as string) || (w?.name as string)) ?? '', plan: 'beta' }, product: { name: pack().name, store: isFashion() }, me: view(me), users: users.map(view), stages: STAGES.map((s) => ({ ...s, org_id: ws })),
     accounts: accounts.map((a) => ({ id: a.id as string, org_id: ws, provider: 'outstand', provider_account_id: String(a.account_id), username: a.handle as string, display_name: a.handle as string, followers: 0, status: 'connected', connected_at: iso(a.created_at) })),
-    posts: posts.map((p) => ({ id: p.ref as string, ig_account_id: p.connection_id as string, caption: (p.caption as string) ?? '', media_color: colorOf(String(p.ref)), posted_at: iso(p.at)!, permalink: '' })),
+    posts: posts.map((p) => ({ id: p.ref as string, ig_account_id: p.connection_id as string, caption: (p.caption as string) ?? '', media_color: colorOf(String(p.ref)), posted_at: iso(p.published_at ?? p.at)!, permalink: (p.permalink as string) ?? '', thumb_url: thumbs.get(p.ref as string) ?? null, video: Boolean(p.video), comments: p.comments as number, waiting: p.waiting as number })),
     fields: [{ id: 'f_email', org_id: ws, key: 'email', label: 'Email', type: 'email', options: [], position: 0 }, { id: 'f_phone', org_id: ws, key: 'phone', label: 'Phone', type: 'phone', options: [], position: 1 }, { id: 'f_notes', org_id: ws, key: 'notes', label: 'Notes', type: 'text', options: [], position: 2 }],
   };
 }
 
 // ---------- threads ----------
-type Msg = { id: string; thread_id: string; direction: 'in' | 'out'; source: string; kind: 'text'; body: string; attachments: never[]; sent_by: string | null; status: string; tag: null; provider_message_id: string | null; created_at: string };
+type Att = Record<string, unknown>;
+type Msg = { id: string; thread_id: string; direction: 'in' | 'out'; source: string; kind: string; body: string; attachments: Att[]; sent_by: string | null; status: string; tag: null; provider_message_id: string | null; created_at: string };
+const same = (a: string, b: string) => a.replace(/\s+/g, ' ').trim().toLowerCase() === b.replace(/\s+/g, ' ').trim().toLowerCase();
+/**
+ * One person's conversation, oldest first. Where the whole conversation has been read from Instagram, that is
+ * what is shown: every message in both directions, with its media, including replies sent from the Instagram
+ * app. Anything known only here (a message not read yet, an answer still on its way) is added around it.
+ */
 async function messagesOf(db: Db, handle: string): Promise<Msg[]> {
   const t = tid(handle), out: Msg[] = [];
-  for (const i of await many(db, `select id, body, received_at, status, reply_text, replied_at, replied_by, auto_replied, last_error from inbox_items where kind = 'dm' and lower(from_handle) = $1 order by received_at limit 500`, [handle])) {
-    out.push({ id: i.id, thread_id: t, direction: 'in', source: 'contact', kind: 'text', body: i.body, attachments: [], sent_by: null, status: 'read', tag: null, provider_message_id: null, created_at: iso(i.received_at)! });
-    if (i.status === 'replied' && i.reply_text) out.push({ id: `${i.id}:r`, thread_id: t, direction: 'out', source: i.auto_replied ? 'automation' : 'crm', kind: 'text', body: i.reply_text, attachments: [], sent_by: i.replied_by ?? null, status: 'sent', tag: null, provider_message_id: null, created_at: iso(i.replied_at ?? i.received_at)! });
+  const items = await many(db, `select id, external_id, body, received_at, status, reply_text, replied_at, replied_by, auto_replied from inbox_items where kind = 'dm' and lower(from_handle) = $1 order by received_at limit 500`, [handle]);
+  const rows = await many(db, 'select id, external_id, direction, body, attachments, kind, sent_by, status, sent_at, created_at from thread_messages where lower(handle) = $1 order by coalesce(sent_at, created_at) limit 800', [handle]);
+  const mirror = rows.filter((m) => m.external_id), own = rows.filter((m) => !m.external_id);
+  const seen = new Set(mirror.map((m) => String(m.external_id)));
+  const sentHere = [...items.filter((i) => i.status === 'replied' && i.reply_text).map((i) => ({ body: String(i.reply_text), by: (i.replied_by as string | null) ?? null, auto: Boolean(i.auto_replied) })), ...own.map((m) => ({ body: String(m.body), by: (m.sent_by as string | null) ?? null, auto: false }))];
+  for (const m of mirror) {
+    const mine = m.direction === 'out' ? sentHere.find((x) => same(x.body, String(m.body))) : undefined;
+    out.push({ id: m.id, thread_id: t, direction: m.direction, source: m.direction === 'in' ? 'contact' : mine ? (mine.auto ? 'automation' : 'crm') : 'native_app', kind: m.kind, body: m.body, attachments: (m.attachments ?? []) as Att[], sent_by: mine?.by ?? null, status: m.direction === 'in' ? 'read' : 'sent', tag: null, provider_message_id: String(m.external_id), created_at: iso(m.sent_at ?? m.created_at)! });
+  }
+  const mirroredOut = (body: string) => mirror.some((m) => m.direction === 'out' && same(String(m.body), body));
+  for (const i of items) {
+    if (!seen.has(String(i.external_id))) out.push({ id: i.id, thread_id: t, direction: 'in', source: 'contact', kind: 'text', body: i.body, attachments: [], sent_by: null, status: 'read', tag: null, provider_message_id: null, created_at: iso(i.received_at)! });
+    if (i.status === 'replied' && i.reply_text && !mirroredOut(String(i.reply_text))) out.push({ id: `${i.id}:r`, thread_id: t, direction: 'out', source: i.auto_replied ? 'automation' : 'crm', kind: 'text', body: i.reply_text, attachments: [], sent_by: i.replied_by ?? null, status: 'sent', tag: null, provider_message_id: null, created_at: iso(i.replied_at ?? i.received_at)! });
   }
   // A private answer to one of their comments opens the conversation too.
   for (const i of await many(db, `select id, reply_text, replied_at, replied_by, auto_replied from inbox_items where kind = 'comment' and reply_via = 'dm' and status = 'replied' and lower(from_handle) = $1 limit 100`, [handle]))
-    out.push({ id: `${i.id}:p`, thread_id: t, direction: 'out', source: i.auto_replied ? 'automation' : 'crm', kind: 'text', body: i.reply_text, attachments: [], sent_by: i.replied_by ?? null, status: 'sent', tag: null, provider_message_id: null, created_at: iso(i.replied_at)! });
-  for (const m of await many(db, 'select id, body, sent_by, status, created_at from thread_messages where lower(handle) = $1 order by created_at limit 500', [handle]))
-    out.push({ id: m.id, thread_id: t, direction: 'out', source: 'crm', kind: 'text', body: m.body, attachments: [], sent_by: m.sent_by ?? null, status: m.status, tag: null, provider_message_id: null, created_at: iso(m.created_at)! });
+    if (!mirroredOut(String(i.reply_text))) out.push({ id: `${i.id}:p`, thread_id: t, direction: 'out', source: i.auto_replied ? 'automation' : 'crm', kind: 'text', body: i.reply_text, attachments: [], sent_by: i.replied_by ?? null, status: 'sent', tag: null, provider_message_id: null, created_at: iso(i.replied_at)! });
+  for (const m of own) if (!mirroredOut(String(m.body))) out.push({ id: m.id, thread_id: t, direction: 'out', source: 'crm', kind: 'text', body: m.body, attachments: [], sent_by: m.sent_by ?? null, status: m.status, tag: null, provider_message_id: null, created_at: iso(m.created_at)! });
   return out.sort((a, b) => a.created_at.localeCompare(b.created_at));
 }
 function threadView(ws: string, r: Record<string, any>) {
-  return { id: tid(r.handle), org_id: ws, ig_account_id: r.connection_id as string, contact_id: cid(r.handle), provider: 'outstand', provider_thread_id: r.handle as string, last_inbound_at: iso(r.last_in)!, unread_count: r.unread as number,
+  return { id: tid(r.handle), org_id: ws, ig_account_id: r.connection_id as string, contact_id: cid(r.handle), provider: 'outstand', provider_thread_id: r.handle as string, last_inbound_at: iso(r.last_in)!, answered_elsewhere: false, unread_count: r.unread as number,
     status: r.open > 0 ? 'open' : 'done', assignee_id: null, opened_via: r.dms > 0 ? 'dm' : 'comment', ad_ref: null, ai_paused: true };
 }
 const THREADS = `select lower(i.from_handle) as handle, max(i.received_at) as last_in, count(*) filter (where i.kind = 'dm')::int as dms,
@@ -310,4 +333,17 @@ export async function today(db: Db, ws: string) {
   const conn = await one(db, `select handle from connections where state = 'active' order by created_at limit 1`);
   return { connected: Boolean(conn), handle: (conn?.handle as string) ?? null, waiting: { conversations: n.conversations as number, comments: n.comments as number, buyers: n.buyers as number, followUps: t.due as number },
     leads: { open: l.open as number, value: l.value as number, fresh: l.fresh as number, won30: l.won as number }, week: { messages: n.week as number, people: n.weekPeople as number, answered: n.answered as number }, topics, buyers };
+}
+
+// ---------- a post, in full ----------
+/** The post a set of comments is on: something to play or look at, its words, when it went up and where it lives. */
+export async function getPost(ws: string, ref: string) {
+  const media = await ensurePostMedia(ws, ref).catch(() => null);
+  return withWorkspace(ws, async (db) => {
+    const p = await one(db, `select max(i.context) as caption, min(i.received_at) as first_at, count(*)::int as comments, count(*) filter (where i.status in ${OPEN})::int as waiting, count(distinct lower(i.from_handle)) filter (where 'buying_interest' = any(i.tags))::int as buyers,
+        (select l.title from post_links pl join listings l on l.id = pl.listing_id where pl.external_ref = $1) as product from inbox_items i where i.kind = 'comment' and i.external_ref = $1 and i.intent is distinct from 'spam'`, [ref]);
+    if (!p || !p.comments) throw new HttpError(404, 'That post has no comments here.');
+    return { id: ref, caption: (p.caption as string) ?? '', media_url: (media?.media_url as string | null) ?? null, video: Boolean(media?.video), thumb_url: await thumbUrl(media?.thumb_key as string | null), permalink: (media?.permalink as string | null) ?? null,
+      posted_at: iso(media?.published_at ?? p.first_at), comments: p.comments as number, waiting: p.waiting as number, buyers: p.buyers as number, product: (p.product as string | null) ?? null };
+  });
 }
