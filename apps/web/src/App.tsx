@@ -49,6 +49,12 @@ function RunPage() {
   return <div className="page"><RunView runId={id!} /></div>;
 }
 
+/** A store's home is the new app shell, served under /crm/. Every other address still opens the screens here. */
+function NewShell() {
+  useEffect(() => { window.location.replace('/crm/'); }, []);
+  return null;
+}
+
 export function App() {
   const [me, setMe] = useState<Me | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
@@ -120,7 +126,7 @@ export function App() {
           {me.admin && <Route path="/admin" element={<AdminApp />} />}
           <Route path="/reset" element={<ResetPassword />} />
           <Route element={<Shell />}>
-            <Route index element={<DailyPlanPage />} />
+            <Route index element={isStore() ? <NewShell /> : <DailyPlanPage />} />
             <Route path="today" element={<DailyPlanPage />} />
             <Route path="chat" element={<DailyPlanPage />} />
             <Route path="listings" element={<ListingsPage />} />

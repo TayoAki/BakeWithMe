@@ -1,0 +1,4495 @@
+{
+  "_meta": {
+    "now": "2026-12-14T16:00:00Z",
+    "note": "Simulated data. Tables and columns mirror the backend plan's Postgres model."
+  },
+  "orgs": [
+    {
+      "id": "org_1",
+      "name": "Your Brand Bakery",
+      "plan": "growth"
+    }
+  ],
+  "users": [
+    {
+      "id": "u_1",
+      "org_id": "org_1",
+      "name": "Taco",
+      "email": "owner@yourbrand.example",
+      "role": "owner",
+      "status": "active",
+      "away": false
+    },
+    {
+      "id": "u_2",
+      "org_id": "org_1",
+      "name": "Maya",
+      "email": "maya@yourbrand.example",
+      "role": "agent",
+      "status": "active",
+      "away": false
+    },
+    {
+      "id": "u_3",
+      "org_id": "org_1",
+      "name": "Rio",
+      "email": "rio@yourbrand.example",
+      "role": "admin",
+      "status": "active",
+      "away": false
+    }
+  ],
+  "ig_accounts": [
+    {
+      "id": "acc_1",
+      "org_id": "org_1",
+      "provider": "outstand",
+      "provider_account_id": "17841400000000001",
+      "username": "yourbrand",
+      "display_name": "Your Brand Bakery",
+      "followers": 18400,
+      "status": "connected",
+      "connected_at": "2026-11-04T16:00:00Z"
+    },
+    {
+      "id": "acc_2",
+      "org_id": "org_1",
+      "provider": "outstand",
+      "provider_account_id": "17841400000000002",
+      "username": "yourbrand.events",
+      "display_name": "Your Brand Events",
+      "followers": 4100,
+      "status": "connected",
+      "connected_at": "2026-12-02T16:00:00Z"
+    }
+  ],
+  "contacts": [
+    {
+      "id": "c_1",
+      "org_id": "org_1",
+      "ig_account_id": "acc_1",
+      "ig_scoped_id": "IGSID_0001",
+      "username": "mia.bakes",
+      "display_name": "Mia Torres",
+      "avatar_color": "#F5317F",
+      "followers": 2310,
+      "bio": "Planning a June wedding",
+      "stage_id": "st_qual",
+      "tags": [
+        "wedding",
+        "hot"
+      ],
+      "owner_id": "u_1",
+      "source": "dm",
+      "custom_fields": {
+        "email": "mia@example.com",
+        "phone": "",
+        "notes": "",
+        "event_date": "2027-06-14",
+        "budget": "1500",
+        "event_type": "Wedding"
+      },
+      "unsubscribed_at": null,
+      "created_at": "2026-11-15T16:00:00Z",
+      "last_activity_at": "2026-12-14T14:00:00Z",
+      "triage": "accepted",
+      "follows_you": true
+    },
+    {
+      "id": "c_2",
+      "org_id": "org_1",
+      "ig_account_id": "acc_1",
+      "ig_scoped_id": "IGSID_0002",
+      "username": "jordan.fit",
+      "display_name": "Jordan Lee",
+      "avatar_color": "#3B5BFD",
+      "followers": 8120,
+      "bio": "Coach. Meal prep nerd.",
+      "stage_id": "st_new",
+      "tags": [
+        "menu-request"
+      ],
+      "owner_id": "u_2",
+      "source": "comment",
+      "custom_fields": {
+        "email": "",
+        "phone": "",
+        "notes": ""
+      },
+      "unsubscribed_at": null,
+      "created_at": "2026-11-16T16:00:00Z",
+      "last_activity_at": "2026-12-13T20:00:00Z",
+      "triage": "accepted",
+      "follows_you": true
+    },
+    {
+      "id": "c_3",
+      "org_id": "org_1",
+      "ig_account_id": "acc_2",
+      "ig_scoped_id": "IGSID_0003",
+      "username": "studio.nori",
+      "display_name": "Nori Studio",
+      "avatar_color": "#9B36E5",
+      "followers": 15400,
+      "bio": "Design studio, 30 people",
+      "stage_id": "st_prop",
+      "tags": [
+        "b2b",
+        "catering"
+      ],
+      "owner_id": "u_1",
+      "source": "dm",
+      "custom_fields": {
+        "email": "hello@nori.example",
+        "phone": "",
+        "notes": "",
+        "event_type": "Corporate",
+        "budget": "3500"
+      },
+      "unsubscribed_at": null,
+      "created_at": "2026-11-17T16:00:00Z",
+      "last_activity_at": "2026-12-11T16:00:00Z",
+      "triage": "accepted",
+      "follows_you": true
+    },
+    {
+      "id": "c_4",
+      "org_id": "org_1",
+      "ig_account_id": "acc_1",
+      "ig_scoped_id": "IGSID_0004",
+      "username": "lena.k",
+      "display_name": "Lena Kim",
+      "avatar_color": "#0B8A5B",
+      "followers": 940,
+      "bio": "",
+      "stage_id": "st_won",
+      "tags": [
+        "birthday"
+      ],
+      "owner_id": "u_2",
+      "source": "story_reply",
+      "custom_fields": {
+        "email": "",
+        "phone": "+1 917 555 0110",
+        "notes": "",
+        "event_type": "Birthday"
+      },
+      "unsubscribed_at": null,
+      "created_at": "2026-11-18T16:00:00Z",
+      "last_activity_at": "2026-12-05T16:00:00Z",
+      "triage": "accepted",
+      "follows_you": true
+    },
+    {
+      "id": "c_5",
+      "org_id": "org_1",
+      "ig_account_id": "acc_1",
+      "ig_scoped_id": "IGSID_0005",
+      "username": "dev.oliver",
+      "display_name": "Oliver Grant",
+      "avatar_color": "#E07B00",
+      "followers": 410,
+      "bio": "Dev by day, baker by night",
+      "stage_id": "st_new",
+      "tags": [],
+      "owner_id": null,
+      "source": "story_reply",
+      "custom_fields": {
+        "email": "",
+        "phone": "",
+        "notes": ""
+      },
+      "unsubscribed_at": null,
+      "created_at": "2026-11-19T16:00:00Z",
+      "last_activity_at": "2026-12-14T15:18:00Z",
+      "triage": "accepted",
+      "follows_you": true
+    },
+    {
+      "id": "c_6",
+      "org_id": "org_1",
+      "ig_account_id": "acc_1",
+      "ig_scoped_id": "IGSID_0006",
+      "username": "the.plant.shop",
+      "display_name": "The Plant Shop",
+      "avatar_color": "#2F7D32",
+      "followers": 22100,
+      "bio": "Plants and coffee",
+      "stage_id": "st_qual",
+      "tags": [
+        "b2b"
+      ],
+      "owner_id": "u_1",
+      "source": "dm",
+      "custom_fields": {
+        "email": "orders@plantshop.example",
+        "phone": "",
+        "notes": ""
+      },
+      "unsubscribed_at": null,
+      "created_at": "2026-11-20T16:00:00Z",
+      "last_activity_at": "2026-12-14T11:00:00Z",
+      "triage": "accepted",
+      "follows_you": true
+    },
+    {
+      "id": "c_7",
+      "org_id": "org_1",
+      "ig_account_id": "acc_1",
+      "ig_scoped_id": "IGSID_0007",
+      "username": "sam.rivera",
+      "display_name": "Sam Rivera",
+      "avatar_color": "#6B6B6B",
+      "followers": 1200,
+      "bio": "",
+      "stage_id": "st_lost",
+      "tags": [
+        "price"
+      ],
+      "owner_id": "u_2",
+      "source": "dm",
+      "custom_fields": {
+        "email": "",
+        "phone": "",
+        "notes": ""
+      },
+      "unsubscribed_at": null,
+      "created_at": "2026-11-21T16:00:00Z",
+      "last_activity_at": "2026-11-29T16:00:00Z",
+      "triage": "accepted",
+      "follows_you": true
+    },
+    {
+      "id": "c_8",
+      "org_id": "org_1",
+      "ig_account_id": "acc_1",
+      "ig_scoped_id": "IGSID_0008",
+      "username": "ava.creates",
+      "display_name": "Ava Chen",
+      "avatar_color": "#C81E1E",
+      "followers": 3300,
+      "bio": "Illustrator",
+      "stage_id": null,
+      "tags": [],
+      "owner_id": null,
+      "source": "comment",
+      "custom_fields": {
+        "email": "",
+        "phone": "",
+        "notes": ""
+      },
+      "unsubscribed_at": null,
+      "created_at": "2026-11-22T16:00:00Z",
+      "last_activity_at": "2026-12-14T13:00:00Z",
+      "triage": "pending",
+      "follows_you": true
+    },
+    {
+      "id": "c_9",
+      "org_id": "org_1",
+      "ig_account_id": "acc_1",
+      "ig_scoped_id": "IGSID_0009",
+      "username": "kofi.designs",
+      "display_name": "Kofi Mensah",
+      "avatar_color": "#00376B",
+      "followers": 5100,
+      "bio": "",
+      "stage_id": null,
+      "tags": [],
+      "owner_id": null,
+      "source": "comment",
+      "custom_fields": {
+        "email": "",
+        "phone": "",
+        "notes": ""
+      },
+      "unsubscribed_at": null,
+      "created_at": "2026-11-23T16:00:00Z",
+      "last_activity_at": "2026-12-13T10:00:00Z",
+      "triage": "pending",
+      "follows_you": false
+    },
+    {
+      "id": "c_10",
+      "org_id": "org_1",
+      "ig_account_id": "acc_2",
+      "ig_scoped_id": "IGSID_0010",
+      "username": "hana.style",
+      "display_name": "Hana Sato",
+      "avatar_color": "#B5179E",
+      "followers": 12800,
+      "bio": "Stylist, Tokyo and LA",
+      "stage_id": "st_prop",
+      "tags": [
+        "hot"
+      ],
+      "owner_id": "u_1",
+      "source": "dm",
+      "custom_fields": {
+        "email": "hana@example.com",
+        "phone": "",
+        "notes": "",
+        "event_type": "Other",
+        "budget": "1500",
+        "event_date": "2026-12-17"
+      },
+      "unsubscribed_at": null,
+      "created_at": "2026-11-24T16:00:00Z",
+      "last_activity_at": "2026-12-13T14:00:00Z",
+      "triage": "accepted",
+      "follows_you": true
+    },
+    {
+      "id": "c_11",
+      "org_id": "org_1",
+      "ig_account_id": "acc_1",
+      "ig_scoped_id": "IGSID_0011",
+      "username": "rae.travels",
+      "display_name": "Rae Patel",
+      "avatar_color": "#0064E0",
+      "followers": 760,
+      "bio": "",
+      "stage_id": null,
+      "tags": [],
+      "owner_id": null,
+      "source": "comment",
+      "custom_fields": {
+        "email": "",
+        "phone": "",
+        "notes": ""
+      },
+      "unsubscribed_at": null,
+      "created_at": "2026-11-25T16:00:00Z",
+      "last_activity_at": "2026-12-06T08:00:00Z",
+      "triage": "pending",
+      "follows_you": true
+    },
+    {
+      "id": "c_12",
+      "org_id": "org_1",
+      "ig_account_id": "acc_1",
+      "ig_scoped_id": "IGSID_0012",
+      "username": "june.eats",
+      "display_name": "June Park",
+      "avatar_color": "#E07B00",
+      "followers": 6400,
+      "bio": "Food blogger, NYC",
+      "stage_id": "st_new",
+      "tags": [
+        "ugc"
+      ],
+      "owner_id": null,
+      "source": "story_mention",
+      "custom_fields": {
+        "email": "",
+        "phone": "",
+        "notes": ""
+      },
+      "unsubscribed_at": null,
+      "created_at": "2026-11-26T16:00:00Z",
+      "last_activity_at": "2026-12-14T14:30:00Z",
+      "triage": "accepted",
+      "follows_you": true
+    },
+    {
+      "id": "c_13",
+      "org_id": "org_1",
+      "ig_account_id": "acc_2",
+      "ig_scoped_id": "IGSID_0013",
+      "username": "priya.weds",
+      "display_name": "Priya Shah",
+      "avatar_color": "#9B36E5",
+      "followers": 880,
+      "bio": "",
+      "stage_id": "st_new",
+      "tags": [
+        "ad-lead"
+      ],
+      "owner_id": null,
+      "source": "ad",
+      "custom_fields": {
+        "email": "",
+        "phone": "",
+        "notes": ""
+      },
+      "unsubscribed_at": null,
+      "created_at": "2026-11-27T16:00:00Z",
+      "last_activity_at": "2026-12-14T15:36:00Z",
+      "triage": "accepted",
+      "follows_you": false
+    },
+    {
+      "id": "c_15",
+      "org_id": "org_1",
+      "ig_account_id": "acc_1",
+      "ig_scoped_id": "IGSID_0014",
+      "username": "mia.t.studio",
+      "display_name": "Mia Torres",
+      "avatar_color": "#F5317F",
+      "followers": 180,
+      "bio": "Second account. Ceramics.",
+      "stage_id": null,
+      "tags": [],
+      "owner_id": null,
+      "source": "dm",
+      "custom_fields": {
+        "email": "",
+        "phone": "",
+        "notes": ""
+      },
+      "unsubscribed_at": null,
+      "created_at": "2026-11-28T16:00:00Z",
+      "last_activity_at": "2026-12-14T09:00:00Z",
+      "triage": "pending",
+      "follows_you": false
+    },
+    {
+      "id": "c_16",
+      "org_id": "org_1",
+      "ig_account_id": "acc_1",
+      "ig_scoped_id": "IGSID_0015",
+      "username": "chef.dani",
+      "display_name": "Dani Okoro",
+      "avatar_color": "#0064E0",
+      "followers": 3900,
+      "bio": "Private chef, Brooklyn",
+      "stage_id": null,
+      "tags": [],
+      "owner_id": null,
+      "source": "dm",
+      "custom_fields": {
+        "email": "",
+        "phone": "",
+        "notes": ""
+      },
+      "unsubscribed_at": null,
+      "created_at": "2026-11-29T16:00:00Z",
+      "last_activity_at": "2026-12-14T07:00:00Z",
+      "triage": "pending",
+      "follows_you": false
+    },
+    {
+      "id": "c_17",
+      "org_id": "org_1",
+      "ig_account_id": "acc_1",
+      "ig_scoped_id": "IGSID_0016",
+      "username": "hana.sato.la",
+      "display_name": "Hana S.",
+      "avatar_color": "#B5179E",
+      "followers": 640,
+      "bio": "LA account",
+      "stage_id": null,
+      "tags": [],
+      "owner_id": null,
+      "source": "dm",
+      "custom_fields": {
+        "email": "hana@example.com",
+        "phone": "",
+        "notes": ""
+      },
+      "unsubscribed_at": null,
+      "created_at": "2026-11-30T16:00:00Z",
+      "last_activity_at": "2026-12-02T04:00:00Z",
+      "triage": "accepted",
+      "follows_you": true
+    },
+    {
+      "id": "c_18",
+      "org_id": "org_1",
+      "ig_account_id": "acc_1",
+      "ig_scoped_id": "IGSID_0017",
+      "username": "lena.kim.cakes",
+      "display_name": "Lena K",
+      "avatar_color": "#0B8A5B",
+      "followers": 95,
+      "bio": "",
+      "stage_id": null,
+      "tags": [
+        "birthday"
+      ],
+      "owner_id": null,
+      "source": "comment",
+      "custom_fields": {
+        "email": "",
+        "phone": "+1 917 555 0110",
+        "notes": ""
+      },
+      "unsubscribed_at": null,
+      "created_at": "2026-12-01T16:00:00Z",
+      "last_activity_at": "2026-11-28T00:00:00Z",
+      "triage": "accepted",
+      "follows_you": true
+    },
+    {
+      "id": "c_19",
+      "org_id": "org_1",
+      "ig_account_id": "acc_1",
+      "ig_scoped_id": "IGSID_0018",
+      "username": "ava.and.leo",
+      "display_name": "Ava & Leo",
+      "avatar_color": "#DD2A7B",
+      "followers": 1120,
+      "bio": "Getting married in May",
+      "stage_id": "st_won",
+      "tags": [
+        "wedding",
+        "ad-lead"
+      ],
+      "owner_id": "u_1",
+      "source": "ad",
+      "custom_fields": {
+        "email": "avaleo@example.com",
+        "phone": "",
+        "notes": ""
+      },
+      "unsubscribed_at": null,
+      "created_at": "2026-12-02T16:00:00Z",
+      "last_activity_at": "2026-12-06T18:00:00Z",
+      "triage": "accepted",
+      "follows_you": true
+    },
+    {
+      "id": "c_14",
+      "org_id": "org_1",
+      "ig_account_id": "acc_1",
+      "ig_scoped_id": "IGSID_0019",
+      "username": "noor.plans",
+      "display_name": "Noor Haddad",
+      "avatar_color": "#2F7D32",
+      "followers": 1530,
+      "bio": "Party planner, Queens",
+      "stage_id": "st_new",
+      "tags": [
+        "link-in-bio",
+        "baby-shower"
+      ],
+      "owner_id": null,
+      "source": "link_in_bio",
+      "custom_fields": {
+        "email": "noor@example.com",
+        "phone": "+1 718 555 0142",
+        "notes": "",
+        "event_type": "Other",
+        "event_date": "2027-02-20"
+      },
+      "unsubscribed_at": null,
+      "created_at": "2026-12-03T16:00:00Z",
+      "last_activity_at": "2026-12-14T12:00:00Z",
+      "triage": "accepted",
+      "follows_you": true
+    }
+  ],
+  "threads": [
+    {
+      "id": "th_1",
+      "org_id": "org_1",
+      "ig_account_id": "acc_1",
+      "contact_id": "c_1",
+      "provider": "outstand",
+      "provider_thread_id": "t_th_1",
+      "last_inbound_at": "2026-12-14T14:00:00Z",
+      "unread_count": 2,
+      "status": "open",
+      "assignee_id": "u_1",
+      "opened_via": "dm",
+      "ad_ref": null,
+      "ai_paused": false
+    },
+    {
+      "id": "th_2",
+      "org_id": "org_1",
+      "ig_account_id": "acc_1",
+      "contact_id": "c_2",
+      "provider": "outstand",
+      "provider_thread_id": "t_th_2",
+      "last_inbound_at": "2026-12-13T20:00:00Z",
+      "unread_count": 0,
+      "status": "open",
+      "assignee_id": "u_2",
+      "opened_via": "comment",
+      "ad_ref": null,
+      "ai_paused": false
+    },
+    {
+      "id": "th_3",
+      "org_id": "org_1",
+      "ig_account_id": "acc_2",
+      "contact_id": "c_3",
+      "provider": "outstand",
+      "provider_thread_id": "t_th_3",
+      "last_inbound_at": "2026-12-11T16:00:00Z",
+      "unread_count": 0,
+      "status": "open",
+      "assignee_id": "u_1",
+      "opened_via": "dm",
+      "ad_ref": null,
+      "ai_paused": false
+    },
+    {
+      "id": "th_4",
+      "org_id": "org_1",
+      "ig_account_id": "acc_1",
+      "contact_id": "c_4",
+      "provider": "outstand",
+      "provider_thread_id": "t_th_4",
+      "last_inbound_at": "2026-12-05T16:00:00Z",
+      "unread_count": 0,
+      "status": "done",
+      "assignee_id": "u_2",
+      "opened_via": "dm",
+      "ad_ref": null,
+      "ai_paused": false
+    },
+    {
+      "id": "th_5",
+      "org_id": "org_1",
+      "ig_account_id": "acc_1",
+      "contact_id": "c_5",
+      "provider": "outstand",
+      "provider_thread_id": "t_th_5",
+      "last_inbound_at": "2026-12-14T15:18:00Z",
+      "unread_count": 1,
+      "status": "open",
+      "assignee_id": null,
+      "opened_via": "dm",
+      "ad_ref": null,
+      "ai_paused": false
+    },
+    {
+      "id": "th_6",
+      "org_id": "org_1",
+      "ig_account_id": "acc_1",
+      "contact_id": "c_6",
+      "provider": "outstand",
+      "provider_thread_id": "t_th_6",
+      "last_inbound_at": "2026-12-14T11:00:00Z",
+      "unread_count": 0,
+      "status": "open",
+      "assignee_id": "u_1",
+      "opened_via": "dm",
+      "ad_ref": null,
+      "ai_paused": false
+    },
+    {
+      "id": "th_7",
+      "org_id": "org_1",
+      "ig_account_id": "acc_1",
+      "contact_id": "c_7",
+      "provider": "outstand",
+      "provider_thread_id": "t_th_7",
+      "last_inbound_at": "2026-11-29T16:00:00Z",
+      "unread_count": 0,
+      "status": "done",
+      "assignee_id": "u_2",
+      "opened_via": "dm",
+      "ad_ref": null,
+      "ai_paused": false
+    },
+    {
+      "id": "th_10",
+      "org_id": "org_1",
+      "ig_account_id": "acc_2",
+      "contact_id": "c_10",
+      "provider": "outstand",
+      "provider_thread_id": "t_th_10",
+      "last_inbound_at": "2026-12-13T14:00:00Z",
+      "unread_count": 1,
+      "status": "open",
+      "assignee_id": "u_1",
+      "opened_via": "dm",
+      "ad_ref": null,
+      "ai_paused": false
+    },
+    {
+      "id": "th_12",
+      "org_id": "org_1",
+      "ig_account_id": "acc_1",
+      "contact_id": "c_12",
+      "provider": "outstand",
+      "provider_thread_id": "t_th_12",
+      "last_inbound_at": "2026-12-14T14:30:00Z",
+      "unread_count": 1,
+      "status": "open",
+      "assignee_id": null,
+      "opened_via": "story_mention",
+      "ad_ref": null,
+      "ai_paused": false
+    },
+    {
+      "id": "th_13",
+      "org_id": "org_1",
+      "ig_account_id": "acc_2",
+      "contact_id": "c_13",
+      "provider": "outstand",
+      "provider_thread_id": "t_th_13",
+      "last_inbound_at": "2026-12-14T15:30:00Z",
+      "unread_count": 1,
+      "status": "open",
+      "assignee_id": null,
+      "opened_via": "ad",
+      "ad_ref": "ad_wedding_2026",
+      "ai_paused": false
+    },
+    {
+      "id": "th_15",
+      "org_id": "org_1",
+      "ig_account_id": "acc_1",
+      "contact_id": "c_15",
+      "provider": "outstand",
+      "provider_thread_id": "t_th_15",
+      "last_inbound_at": "2026-12-14T09:00:00Z",
+      "unread_count": 1,
+      "status": "open",
+      "assignee_id": null,
+      "opened_via": "dm",
+      "ad_ref": null,
+      "ai_paused": false
+    },
+    {
+      "id": "th_16",
+      "org_id": "org_1",
+      "ig_account_id": "acc_1",
+      "contact_id": "c_16",
+      "provider": "outstand",
+      "provider_thread_id": "t_th_16",
+      "last_inbound_at": "2026-12-14T07:00:00Z",
+      "unread_count": 1,
+      "status": "open",
+      "assignee_id": null,
+      "opened_via": "dm",
+      "ad_ref": null,
+      "ai_paused": false
+    },
+    {
+      "id": "th_19",
+      "org_id": "org_1",
+      "ig_account_id": "acc_1",
+      "contact_id": "c_19",
+      "provider": "outstand",
+      "provider_thread_id": "t_th_19",
+      "last_inbound_at": "2026-12-06T16:00:00Z",
+      "unread_count": 0,
+      "status": "done",
+      "assignee_id": "u_1",
+      "opened_via": "ad",
+      "ad_ref": "ad_wedding_2026",
+      "ai_paused": false
+    }
+  ],
+  "messages": [
+    {
+      "id": "m_1",
+      "thread_id": "th_1",
+      "direction": "in",
+      "source": "contact",
+      "kind": "text",
+      "body": "Hi! Do you do wedding cakes for about 120 people?",
+      "attachments": [],
+      "status": "read",
+      "tag": null,
+      "provider_message_id": "pm_1",
+      "created_at": "2026-12-13T14:00:00Z",
+      "sent_by": null
+    },
+    {
+      "id": "m_2",
+      "thread_id": "th_1",
+      "direction": "out",
+      "source": "crm",
+      "kind": "text",
+      "body": "We do! Three tiers covers 120. What date are you thinking?",
+      "attachments": [],
+      "status": "read",
+      "tag": null,
+      "provider_message_id": "pm_2",
+      "created_at": "2026-12-13T14:30:00Z",
+      "sent_by": "u_1"
+    },
+    {
+      "id": "m_3",
+      "thread_id": "th_1",
+      "direction": "in",
+      "source": "contact",
+      "kind": "text",
+      "body": "June 14. Could we do a tasting first?",
+      "attachments": [],
+      "status": "read",
+      "tag": null,
+      "provider_message_id": "pm_3",
+      "created_at": "2026-12-13T16:00:00Z",
+      "sent_by": null
+    },
+    {
+      "id": "m_4",
+      "thread_id": "th_1",
+      "direction": "out",
+      "source": "native_app",
+      "kind": "text",
+      "body": "Yes, tastings are Saturdays. I'll send some dates.",
+      "attachments": [],
+      "status": "read",
+      "tag": null,
+      "provider_message_id": "pm_4",
+      "created_at": "2026-12-13T17:00:00Z",
+      "sent_by": null
+    },
+    {
+      "id": "m_5",
+      "thread_id": "th_1",
+      "direction": "in",
+      "source": "contact",
+      "kind": "media",
+      "body": "",
+      "attachments": [
+        {
+          "type": "image",
+          "url": "mock:cake-inspo",
+          "width": 800,
+          "height": 1000,
+          "alt": "Three-tier white cake with pressed flowers"
+        }
+      ],
+      "status": "read",
+      "tag": null,
+      "provider_message_id": "pm_5",
+      "created_at": "2026-12-14T13:00:00Z",
+      "sent_by": null
+    },
+    {
+      "id": "m_6",
+      "thread_id": "th_1",
+      "direction": "in",
+      "source": "contact",
+      "kind": "media",
+      "body": "",
+      "attachments": [
+        {
+          "type": "audio",
+          "url": "mock:voice-1",
+          "duration_s": 14
+        }
+      ],
+      "status": "read",
+      "tag": null,
+      "provider_message_id": "pm_6",
+      "created_at": "2026-12-14T13:24:00Z",
+      "sent_by": null
+    },
+    {
+      "id": "m_7",
+      "thread_id": "th_1",
+      "direction": "in",
+      "source": "contact",
+      "kind": "text",
+      "body": "Also is lemon elderflower an option?",
+      "attachments": [],
+      "status": "read",
+      "tag": null,
+      "provider_message_id": "pm_7",
+      "created_at": "2026-12-14T13:48:00Z",
+      "sent_by": null
+    },
+    {
+      "id": "m_8",
+      "thread_id": "th_1",
+      "direction": "in",
+      "source": "contact",
+      "kind": "text",
+      "body": "And roughly what would that cost?",
+      "attachments": [],
+      "status": "read",
+      "tag": null,
+      "provider_message_id": "pm_8",
+      "created_at": "2026-12-14T14:00:00Z",
+      "sent_by": null
+    },
+    {
+      "id": "m_9",
+      "thread_id": "th_2",
+      "direction": "out",
+      "source": "automation",
+      "kind": "text",
+      "body": "Hi Jordan, here's our holiday menu with prices: yourbrand.example/menu",
+      "attachments": [],
+      "status": "read",
+      "tag": null,
+      "provider_message_id": "pm_9",
+      "created_at": "2026-12-13T19:00:00Z",
+      "sent_by": null
+    },
+    {
+      "id": "m_10",
+      "thread_id": "th_2",
+      "direction": "in",
+      "source": "contact",
+      "kind": "text",
+      "body": "Thanks! Do you deliver to Brooklyn?",
+      "attachments": [],
+      "status": "read",
+      "tag": null,
+      "provider_message_id": "pm_10",
+      "created_at": "2026-12-13T20:00:00Z",
+      "sent_by": null
+    },
+    {
+      "id": "m_11",
+      "thread_id": "th_3",
+      "direction": "in",
+      "source": "contact",
+      "kind": "text",
+      "body": "Hi, we'd like catering for our end of year party, 30 people.",
+      "attachments": [],
+      "status": "read",
+      "tag": null,
+      "provider_message_id": "pm_11",
+      "created_at": "2026-12-11T08:00:00Z",
+      "sent_by": null
+    },
+    {
+      "id": "m_12",
+      "thread_id": "th_3",
+      "direction": "out",
+      "source": "crm",
+      "kind": "text",
+      "body": "Lovely! Pastry boxes or a dessert table?",
+      "attachments": [],
+      "status": "read",
+      "tag": null,
+      "provider_message_id": "pm_12",
+      "created_at": "2026-12-11T09:00:00Z",
+      "sent_by": "u_1"
+    },
+    {
+      "id": "m_13",
+      "thread_id": "th_3",
+      "direction": "in",
+      "source": "contact",
+      "kind": "text",
+      "body": "Dessert table. Can you send a proposal?",
+      "attachments": [],
+      "status": "read",
+      "tag": null,
+      "provider_message_id": "pm_13",
+      "created_at": "2026-12-11T16:00:00Z",
+      "sent_by": null
+    },
+    {
+      "id": "m_14",
+      "thread_id": "th_3",
+      "direction": "out",
+      "source": "crm",
+      "kind": "text",
+      "body": "Proposal sent to hello@nori.example. $3,500 all in.",
+      "attachments": [],
+      "status": "read",
+      "tag": null,
+      "provider_message_id": "pm_14",
+      "created_at": "2026-12-12T14:00:00Z",
+      "sent_by": "u_1"
+    },
+    {
+      "id": "m_15",
+      "thread_id": "th_4",
+      "direction": "in",
+      "source": "contact",
+      "kind": "story_reply",
+      "body": "Replied to your story: that cake is unreal",
+      "attachments": [],
+      "status": "read",
+      "tag": null,
+      "provider_message_id": "pm_15",
+      "created_at": "2026-12-05T12:00:00Z",
+      "sent_by": null
+    },
+    {
+      "id": "m_16",
+      "thread_id": "th_4",
+      "direction": "out",
+      "source": "crm",
+      "kind": "text",
+      "body": "Thank you! Want one for a birthday?",
+      "attachments": [],
+      "status": "read",
+      "tag": null,
+      "provider_message_id": "pm_16",
+      "created_at": "2026-12-05T13:00:00Z",
+      "sent_by": "u_2"
+    },
+    {
+      "id": "m_17",
+      "thread_id": "th_4",
+      "direction": "in",
+      "source": "contact",
+      "kind": "text",
+      "body": "Yes! Booking for the 20th.",
+      "attachments": [],
+      "status": "read",
+      "tag": null,
+      "provider_message_id": "pm_17",
+      "created_at": "2026-12-05T16:00:00Z",
+      "sent_by": null
+    },
+    {
+      "id": "m_18",
+      "thread_id": "th_4",
+      "direction": "out",
+      "source": "crm",
+      "kind": "text",
+      "body": "Booked. See you then.",
+      "attachments": [],
+      "status": "read",
+      "tag": null,
+      "provider_message_id": "pm_18",
+      "created_at": "2026-12-05T17:00:00Z",
+      "sent_by": "u_2"
+    },
+    {
+      "id": "m_19",
+      "thread_id": "th_5",
+      "direction": "in",
+      "source": "contact",
+      "kind": "story_reply",
+      "body": "Replied to your story: how do you get the crumb that even?",
+      "attachments": [],
+      "status": "read",
+      "tag": null,
+      "provider_message_id": "pm_19",
+      "created_at": "2026-12-14T15:18:00Z",
+      "sent_by": null
+    },
+    {
+      "id": "m_20",
+      "thread_id": "th_6",
+      "direction": "in",
+      "source": "contact",
+      "kind": "text",
+      "body": "Could you supply pastries for our cafe weekly?",
+      "attachments": [],
+      "status": "read",
+      "tag": null,
+      "provider_message_id": "pm_20",
+      "created_at": "2026-12-14T10:00:00Z",
+      "sent_by": null
+    },
+    {
+      "id": "m_21",
+      "thread_id": "th_6",
+      "direction": "out",
+      "source": "crm",
+      "kind": "text",
+      "body": "We'd love to. How many per day?",
+      "attachments": [],
+      "status": "read",
+      "tag": null,
+      "provider_message_id": "pm_21",
+      "created_at": "2026-12-14T10:30:00Z",
+      "sent_by": "u_1"
+    },
+    {
+      "id": "m_22",
+      "thread_id": "th_6",
+      "direction": "in",
+      "source": "contact",
+      "kind": "text",
+      "body": "About 60 on weekdays.",
+      "attachments": [],
+      "status": "read",
+      "tag": null,
+      "provider_message_id": "pm_22",
+      "created_at": "2026-12-14T11:00:00Z",
+      "sent_by": null
+    },
+    {
+      "id": "m_23",
+      "thread_id": "th_6",
+      "direction": "out",
+      "source": "crm",
+      "kind": "text",
+      "body": "Great, I'll price that up today.",
+      "attachments": [],
+      "status": "read",
+      "tag": null,
+      "provider_message_id": "pm_23",
+      "created_at": "2026-12-14T12:00:00Z",
+      "sent_by": "u_1"
+    },
+    {
+      "id": "m_24",
+      "thread_id": "th_7",
+      "direction": "in",
+      "source": "contact",
+      "kind": "text",
+      "body": "How much for 50 cupcakes?",
+      "attachments": [],
+      "status": "read",
+      "tag": null,
+      "provider_message_id": "pm_24",
+      "created_at": "2026-11-29T14:00:00Z",
+      "sent_by": null
+    },
+    {
+      "id": "m_25",
+      "thread_id": "th_7",
+      "direction": "out",
+      "source": "crm",
+      "kind": "text",
+      "body": "$180 for 50.",
+      "attachments": [],
+      "status": "read",
+      "tag": null,
+      "provider_message_id": "pm_25",
+      "created_at": "2026-11-29T15:00:00Z",
+      "sent_by": "u_2"
+    },
+    {
+      "id": "m_26",
+      "thread_id": "th_7",
+      "direction": "in",
+      "source": "contact",
+      "kind": "text",
+      "body": "Too much for us, thanks anyway.",
+      "attachments": [],
+      "status": "read",
+      "tag": null,
+      "provider_message_id": "pm_26",
+      "created_at": "2026-11-29T16:00:00Z",
+      "sent_by": null
+    },
+    {
+      "id": "m_27",
+      "thread_id": "th_10",
+      "direction": "in",
+      "source": "contact",
+      "kind": "text",
+      "body": "Hi! Shooting a campaign next week, can you do styled desserts?",
+      "attachments": [],
+      "status": "read",
+      "tag": null,
+      "provider_message_id": "pm_27",
+      "created_at": "2026-12-13T10:00:00Z",
+      "sent_by": null
+    },
+    {
+      "id": "m_28",
+      "thread_id": "th_10",
+      "direction": "out",
+      "source": "crm",
+      "kind": "text",
+      "body": "Absolutely. Send me the mood board?",
+      "attachments": [],
+      "status": "read",
+      "tag": null,
+      "provider_message_id": "pm_28",
+      "created_at": "2026-12-13T11:00:00Z",
+      "sent_by": "u_1"
+    },
+    {
+      "id": "m_29",
+      "thread_id": "th_10",
+      "direction": "in",
+      "source": "contact",
+      "kind": "media",
+      "body": "",
+      "attachments": [
+        {
+          "type": "share",
+          "post_id": null,
+          "caption": "Pastel dessert table, spring campaign",
+          "author": "studio.bloom",
+          "color": "#B5179E"
+        }
+      ],
+      "status": "read",
+      "tag": null,
+      "provider_message_id": "pm_29",
+      "created_at": "2026-12-13T13:30:00Z",
+      "sent_by": null
+    },
+    {
+      "id": "m_30",
+      "thread_id": "th_10",
+      "direction": "in",
+      "source": "contact",
+      "kind": "text",
+      "body": "Sent by email. Budget is around $1.5k.",
+      "attachments": [],
+      "status": "read",
+      "tag": null,
+      "provider_message_id": "pm_30",
+      "created_at": "2026-12-13T14:00:00Z",
+      "sent_by": null
+    },
+    {
+      "id": "m_31",
+      "thread_id": "th_12",
+      "direction": "in",
+      "source": "contact",
+      "kind": "story_mention",
+      "body": "Mentioned you in their story",
+      "attachments": [
+        {
+          "type": "story_mention",
+          "color": "#E07B00",
+          "expires_at": "2026-12-15T14:30:00Z"
+        }
+      ],
+      "status": "read",
+      "tag": null,
+      "provider_message_id": "pm_31",
+      "created_at": "2026-12-14T14:30:00Z",
+      "sent_by": null
+    },
+    {
+      "id": "m_32",
+      "thread_id": "th_15",
+      "direction": "in",
+      "source": "contact",
+      "kind": "text",
+      "body": "Hi, it's Mia again from my studio account! Can you add a gluten free tier to my wedding cake quote?",
+      "attachments": [],
+      "status": "read",
+      "tag": null,
+      "provider_message_id": "pm_32",
+      "created_at": "2026-12-14T09:00:00Z",
+      "sent_by": null
+    },
+    {
+      "id": "m_33",
+      "thread_id": "th_16",
+      "direction": "in",
+      "source": "contact",
+      "kind": "text",
+      "body": "Hey! Do you do dessert platters for private dinners? 12 people, Jan 10.",
+      "attachments": [],
+      "status": "read",
+      "tag": null,
+      "provider_message_id": "pm_33",
+      "created_at": "2026-12-14T07:00:00Z",
+      "sent_by": null
+    },
+    {
+      "id": "m_34",
+      "thread_id": "th_19",
+      "direction": "in",
+      "source": "contact",
+      "kind": "text",
+      "body": "Saw your ad! Do you still have a Saturday in May for a wedding cake?",
+      "attachments": [],
+      "status": "read",
+      "tag": null,
+      "provider_message_id": "pm_34",
+      "created_at": "2026-12-06T12:00:00Z",
+      "sent_by": null
+    },
+    {
+      "id": "m_35",
+      "thread_id": "th_19",
+      "direction": "out",
+      "source": "crm",
+      "kind": "text",
+      "body": "We do! May 16 is open. Want to come in for a tasting?",
+      "attachments": [],
+      "status": "read",
+      "tag": null,
+      "provider_message_id": "pm_35",
+      "created_at": "2026-12-06T13:00:00Z",
+      "sent_by": null
+    },
+    {
+      "id": "m_36",
+      "thread_id": "th_19",
+      "direction": "in",
+      "source": "contact",
+      "kind": "text",
+      "body": "Booked it. Deposit sent!",
+      "attachments": [],
+      "status": "read",
+      "tag": null,
+      "provider_message_id": "pm_36",
+      "created_at": "2026-12-06T16:00:00Z",
+      "sent_by": null
+    },
+    {
+      "id": "m_37",
+      "thread_id": "th_13",
+      "direction": "in",
+      "source": "contact",
+      "kind": "text",
+      "body": "Hi! I saw your ad about wedding cakes. Do you have June dates?",
+      "attachments": [],
+      "status": "read",
+      "tag": null,
+      "provider_message_id": "pm_37",
+      "created_at": "2026-12-14T15:30:00Z",
+      "sent_by": null
+    },
+    {
+      "id": "m_38",
+      "thread_id": "th_13",
+      "direction": "out",
+      "source": "automation",
+      "kind": "text",
+      "body": "Hi Priya, thanks for reaching out! We still have June dates. What's the best email for our wedding menu?",
+      "attachments": [],
+      "status": "read",
+      "tag": null,
+      "provider_message_id": "pm_38",
+      "created_at": "2026-12-14T15:30:36Z",
+      "sent_by": null
+    }
+  ],
+  "posts": [
+    {
+      "id": "p_1",
+      "ig_account_id": "acc_1",
+      "caption": "Holiday menu is live. Comment MENU and we'll DM you prices.",
+      "media_color": "#F5317F",
+      "posted_at": "2026-12-12T16:00:00Z",
+      "permalink": "#"
+    },
+    {
+      "id": "p_2",
+      "ig_account_id": "acc_1",
+      "caption": "Behind the scenes: 4am lamination",
+      "media_color": "#E07B00",
+      "posted_at": "2026-12-09T16:00:00Z",
+      "permalink": "#"
+    },
+    {
+      "id": "p_3",
+      "ig_account_id": "acc_1",
+      "caption": "Customer spotlight: Lena's birthday cake",
+      "media_color": "#9B36E5",
+      "posted_at": "2026-12-02T16:00:00Z",
+      "permalink": "#"
+    }
+  ],
+  "comments": [
+    {
+      "id": "cm_1",
+      "post_id": "p_1",
+      "contact_id": "c_2",
+      "text": "MENU",
+      "created_at": "2026-12-13T19:00:00Z",
+      "handled_by_rule": "a_1",
+      "private_reply_sent_at": "2026-12-13T19:00:00Z",
+      "public_reply": null
+    },
+    {
+      "id": "cm_2",
+      "post_id": "p_1",
+      "contact_id": "c_8",
+      "text": "price for a dozen?",
+      "created_at": "2026-12-14T13:00:00Z",
+      "handled_by_rule": null,
+      "private_reply_sent_at": null,
+      "public_reply": null
+    },
+    {
+      "id": "cm_3",
+      "post_id": "p_1",
+      "contact_id": "c_9",
+      "text": "interested! do you ship?",
+      "created_at": "2026-12-13T10:00:00Z",
+      "handled_by_rule": null,
+      "private_reply_sent_at": null,
+      "public_reply": null
+    },
+    {
+      "id": "cm_4",
+      "post_id": "p_1",
+      "contact_id": "c_1",
+      "text": "need that gingerbread",
+      "created_at": "2026-12-13T00:00:00Z",
+      "handled_by_rule": null,
+      "private_reply_sent_at": null,
+      "public_reply": "It's back till Jan 5!"
+    },
+    {
+      "id": "cm_5",
+      "post_id": "p_2",
+      "contact_id": "c_6",
+      "text": "respect the 4am grind",
+      "created_at": "2026-12-10T16:00:00Z",
+      "handled_by_rule": null,
+      "private_reply_sent_at": null,
+      "public_reply": null
+    },
+    {
+      "id": "cm_6",
+      "post_id": "p_3",
+      "contact_id": "c_11",
+      "text": "how much was this one?",
+      "created_at": "2026-12-05T16:00:00Z",
+      "handled_by_rule": null,
+      "private_reply_sent_at": null,
+      "public_reply": null
+    },
+    {
+      "id": "cm_7",
+      "post_id": "p_3",
+      "contact_id": "c_4",
+      "text": "best cake ever",
+      "created_at": "2026-12-03T16:00:00Z",
+      "handled_by_rule": null,
+      "private_reply_sent_at": null,
+      "public_reply": "Happy birthday Lena!"
+    }
+  ],
+  "pipeline_stages": [
+    {
+      "id": "st_new",
+      "org_id": "org_1",
+      "name": "New lead",
+      "position": 1,
+      "kind": "open"
+    },
+    {
+      "id": "st_qual",
+      "org_id": "org_1",
+      "name": "Qualified",
+      "position": 2,
+      "kind": "open"
+    },
+    {
+      "id": "st_prop",
+      "org_id": "org_1",
+      "name": "Proposal",
+      "position": 3,
+      "kind": "open"
+    },
+    {
+      "id": "st_won",
+      "org_id": "org_1",
+      "name": "Won",
+      "position": 4,
+      "kind": "won"
+    },
+    {
+      "id": "st_lost",
+      "org_id": "org_1",
+      "name": "Lost",
+      "position": 5,
+      "kind": "lost"
+    }
+  ],
+  "deals": [
+    {
+      "id": "d_14",
+      "org_id": "org_1",
+      "contact_id": "c_14",
+      "stage_id": "st_new",
+      "title": "Baby shower cake (bio form)",
+      "value_cents": 0,
+      "currency": "USD",
+      "owner_id": null,
+      "created_at": "2026-12-14T16:00:00Z",
+      "updated_at": "2026-12-14T16:00:00Z",
+      "closed_at": null
+    },
+    {
+      "id": "d_12",
+      "org_id": "org_1",
+      "contact_id": "c_12",
+      "stage_id": "st_new",
+      "title": "Collab with food blogger",
+      "value_cents": 0,
+      "currency": "USD",
+      "owner_id": null,
+      "created_at": "2026-12-14T16:00:00Z",
+      "updated_at": "2026-12-14T16:00:00Z",
+      "closed_at": null
+    },
+    {
+      "id": "d_13",
+      "org_id": "org_1",
+      "contact_id": "c_13",
+      "stage_id": "st_new",
+      "title": "Wedding enquiry (ad)",
+      "value_cents": 0,
+      "currency": "USD",
+      "owner_id": null,
+      "created_at": "2026-12-14T16:00:00Z",
+      "updated_at": "2026-12-14T16:00:00Z",
+      "closed_at": null
+    },
+    {
+      "id": "d_1",
+      "org_id": "org_1",
+      "contact_id": "c_1",
+      "stage_id": "st_qual",
+      "title": "Wedding cake, 120 guests",
+      "value_cents": 120000,
+      "currency": "USD",
+      "owner_id": "u_1",
+      "created_at": "2026-12-11T16:00:00Z",
+      "updated_at": "2026-12-13T16:00:00Z",
+      "closed_at": null
+    },
+    {
+      "id": "d_2",
+      "org_id": "org_1",
+      "contact_id": "c_2",
+      "stage_id": "st_new",
+      "title": "Holiday box order",
+      "value_cents": 9000,
+      "currency": "USD",
+      "owner_id": "u_2",
+      "created_at": "2026-12-13T16:00:00Z",
+      "updated_at": "2026-12-14T16:00:00Z",
+      "closed_at": null
+    },
+    {
+      "id": "d_3",
+      "org_id": "org_1",
+      "contact_id": "c_3",
+      "stage_id": "st_prop",
+      "title": "Year-end dessert table",
+      "value_cents": 350000,
+      "currency": "USD",
+      "owner_id": "u_1",
+      "created_at": "2026-12-10T16:00:00Z",
+      "updated_at": "2026-12-12T16:00:00Z",
+      "closed_at": null
+    },
+    {
+      "id": "d_4",
+      "org_id": "org_1",
+      "contact_id": "c_4",
+      "stage_id": "st_won",
+      "title": "Birthday cake",
+      "value_cents": 80000,
+      "currency": "USD",
+      "owner_id": "u_2",
+      "created_at": "2026-12-04T16:00:00Z",
+      "updated_at": "2026-12-06T16:00:00Z",
+      "closed_at": "2026-12-13T16:00:00Z"
+    },
+    {
+      "id": "d_19",
+      "org_id": "org_1",
+      "contact_id": "c_19",
+      "stage_id": "st_won",
+      "title": "Wedding cake, May 16 (ad)",
+      "value_cents": 185000,
+      "currency": "USD",
+      "owner_id": "u_1",
+      "created_at": "2026-12-05T16:00:00Z",
+      "updated_at": "2026-12-07T16:00:00Z",
+      "closed_at": "2026-12-13T16:00:00Z"
+    },
+    {
+      "id": "d_5",
+      "org_id": "org_1",
+      "contact_id": "c_5",
+      "stage_id": "st_new",
+      "title": "Story reply lead",
+      "value_cents": 0,
+      "currency": "USD",
+      "owner_id": null,
+      "created_at": "2026-12-14T16:00:00Z",
+      "updated_at": "2026-12-14T16:00:00Z",
+      "closed_at": null
+    },
+    {
+      "id": "d_6",
+      "org_id": "org_1",
+      "contact_id": "c_6",
+      "stage_id": "st_qual",
+      "title": "Weekly cafe pastries",
+      "value_cents": 220000,
+      "currency": "USD",
+      "owner_id": "u_1",
+      "created_at": "2026-12-13T16:00:00Z",
+      "updated_at": "2026-12-14T16:00:00Z",
+      "closed_at": null
+    },
+    {
+      "id": "d_7",
+      "org_id": "org_1",
+      "contact_id": "c_7",
+      "stage_id": "st_lost",
+      "title": "50 cupcakes",
+      "value_cents": 50000,
+      "currency": "USD",
+      "owner_id": "u_2",
+      "created_at": "2026-11-28T16:00:00Z",
+      "updated_at": "2026-11-30T16:00:00Z",
+      "closed_at": "2026-12-13T16:00:00Z"
+    },
+    {
+      "id": "d_8",
+      "org_id": "org_1",
+      "contact_id": "c_10",
+      "stage_id": "st_prop",
+      "title": "Campaign styled desserts",
+      "value_cents": 150000,
+      "currency": "USD",
+      "owner_id": "u_1",
+      "created_at": "2026-12-13T16:00:00Z",
+      "updated_at": "2026-12-14T16:00:00Z",
+      "closed_at": null
+    }
+  ],
+  "tasks": [
+    {
+      "id": "tk_14",
+      "org_id": "org_1",
+      "contact_id": "c_14",
+      "thread_id": null,
+      "title": "New link in bio request: call or email Noor",
+      "due_at": "2026-12-14T17:00:00Z",
+      "done_at": null,
+      "owner_id": null,
+      "source": "automation"
+    },
+    {
+      "id": "tk_1",
+      "org_id": "org_1",
+      "contact_id": "c_1",
+      "thread_id": "th_1",
+      "title": "Send tasting dates to Mia",
+      "due_at": "2026-12-13T20:00:00Z",
+      "done_at": null,
+      "owner_id": "u_1",
+      "source": "manual"
+    },
+    {
+      "id": "tk_2",
+      "org_id": "org_1",
+      "contact_id": "c_2",
+      "thread_id": "th_2",
+      "title": "Answer Jordan's delivery question before the window closes",
+      "due_at": "2026-12-14T19:00:00Z",
+      "done_at": null,
+      "owner_id": "u_2",
+      "source": "automation"
+    },
+    {
+      "id": "tk_3",
+      "org_id": "org_1",
+      "contact_id": "c_3",
+      "thread_id": "th_3",
+      "title": "Follow up on Nori proposal",
+      "due_at": "2026-12-14T21:00:00Z",
+      "done_at": null,
+      "owner_id": "u_1",
+      "source": "manual"
+    },
+    {
+      "id": "tk_4",
+      "org_id": "org_1",
+      "contact_id": "c_10",
+      "thread_id": "th_10",
+      "title": "Check mood board and quote Hana",
+      "due_at": "2026-12-16T16:00:00Z",
+      "done_at": null,
+      "owner_id": "u_1",
+      "source": "manual"
+    },
+    {
+      "id": "tk_5",
+      "org_id": "org_1",
+      "contact_id": "c_6",
+      "thread_id": "th_6",
+      "title": "Price weekly pastries for Plant Shop",
+      "due_at": "2026-12-15T16:00:00Z",
+      "done_at": null,
+      "owner_id": "u_1",
+      "source": "manual"
+    },
+    {
+      "id": "tk_7",
+      "org_id": "org_1",
+      "contact_id": "c_13",
+      "thread_id": "th_13",
+      "title": "Priya: wedding enquiry from the ad",
+      "due_at": "2026-12-14T18:00:00Z",
+      "done_at": null,
+      "owner_id": null,
+      "source": "automation"
+    },
+    {
+      "id": "tk_6",
+      "org_id": "org_1",
+      "contact_id": "c_4",
+      "thread_id": "th_4",
+      "title": "Confirm Lena's pickup time",
+      "due_at": "2026-12-06T16:00:00Z",
+      "done_at": "2026-12-06T16:00:00Z",
+      "owner_id": "u_2",
+      "source": "manual"
+    }
+  ],
+  "automations": [
+    {
+      "id": "a_1",
+      "org_id": "org_1",
+      "name": "MENU comment: DM the price list",
+      "enabled": true,
+      "trigger": {
+        "type": "comment.received",
+        "post_id": "p_1",
+        "keywords": [
+          "menu"
+        ]
+      },
+      "conditions": [],
+      "actions": [],
+      "run_count": 38,
+      "last_run_at": "2026-12-13T19:00:00Z",
+      "created_at": "2026-12-12T16:00:00Z",
+      "graph": {
+        "nodes": [
+          {
+            "id": "a_1_t",
+            "type": "trigger",
+            "x": 300,
+            "y": 40
+          },
+          {
+            "id": "a_1_n1",
+            "type": "private_reply",
+            "x": 300,
+            "y": 170,
+            "text": "Hi! Here's our holiday menu with prices: yourbrand.example/menu"
+          },
+          {
+            "id": "a_1_n2",
+            "type": "tag",
+            "x": 300,
+            "y": 300,
+            "tag": "menu-request"
+          },
+          {
+            "id": "a_1_n3",
+            "type": "deal",
+            "x": 300,
+            "y": 430,
+            "stage_id": "st_new",
+            "title": "Holiday box order"
+          }
+        ],
+        "edges": [
+          {
+            "id": "a_1_e1",
+            "from": "a_1_t",
+            "port": "next",
+            "to": "a_1_n1"
+          },
+          {
+            "id": "a_1_e2",
+            "from": "a_1_n1",
+            "port": "next",
+            "to": "a_1_n2"
+          },
+          {
+            "id": "a_1_e3",
+            "from": "a_1_n2",
+            "port": "next",
+            "to": "a_1_n3"
+          }
+        ]
+      }
+    },
+    {
+      "id": "a_2",
+      "org_id": "org_1",
+      "name": "Story reply: tag as warm lead",
+      "enabled": true,
+      "trigger": {
+        "type": "message.received",
+        "kind": "story_reply",
+        "keywords": []
+      },
+      "conditions": [],
+      "actions": [],
+      "run_count": 12,
+      "last_run_at": "2026-12-14T15:18:00Z",
+      "created_at": "2026-11-24T16:00:00Z",
+      "graph": {
+        "nodes": [
+          {
+            "id": "a_2_t",
+            "type": "trigger",
+            "x": 300,
+            "y": 40
+          },
+          {
+            "id": "a_2_n1",
+            "type": "tag",
+            "x": 300,
+            "y": 170,
+            "tag": "warm"
+          },
+          {
+            "id": "a_2_n2",
+            "type": "deal",
+            "x": 300,
+            "y": 300,
+            "stage_id": "st_new",
+            "title": "Story reply lead"
+          }
+        ],
+        "edges": [
+          {
+            "id": "a_2_e1",
+            "from": "a_2_t",
+            "port": "next",
+            "to": "a_2_n1"
+          },
+          {
+            "id": "a_2_e2",
+            "from": "a_2_n1",
+            "port": "next",
+            "to": "a_2_n2"
+          }
+        ]
+      }
+    },
+    {
+      "id": "a_3",
+      "org_id": "org_1",
+      "name": "Window closing: remind the owner",
+      "enabled": true,
+      "trigger": {
+        "type": "window.closing",
+        "hours_left": 4,
+        "keywords": []
+      },
+      "conditions": [],
+      "actions": [],
+      "run_count": 0,
+      "last_run_at": null,
+      "created_at": "2026-12-13T16:00:00Z",
+      "graph": {
+        "nodes": [
+          {
+            "id": "a_3_t",
+            "type": "trigger",
+            "x": 300,
+            "y": 40
+          },
+          {
+            "id": "a_3_n1",
+            "type": "task",
+            "x": 300,
+            "y": 170,
+            "title": "Reply before the 24h window closes",
+            "in_hours": 1
+          },
+          {
+            "id": "a_3_n2",
+            "type": "integration",
+            "x": 300,
+            "y": 300,
+            "target": "slack",
+            "note": "Reply window closing"
+          }
+        ],
+        "edges": [
+          {
+            "id": "a_3_e1",
+            "from": "a_3_t",
+            "port": "next",
+            "to": "a_3_n1"
+          },
+          {
+            "id": "a_3_e2",
+            "from": "a_3_n1",
+            "port": "next",
+            "to": "a_3_n2"
+          }
+        ]
+      }
+    },
+    {
+      "id": "a_4",
+      "org_id": "org_1",
+      "name": "Wedding ad: qualify and capture email",
+      "enabled": true,
+      "trigger": {
+        "type": "ad.click",
+        "ad_id": "ad_wedding_2026",
+        "keywords": []
+      },
+      "conditions": [],
+      "actions": [],
+      "run_count": 21,
+      "last_run_at": "2026-12-14T15:30:00Z",
+      "created_at": "2026-12-08T16:00:00Z",
+      "graph": {
+        "nodes": [
+          {
+            "id": "a_4_t",
+            "type": "trigger",
+            "x": 300,
+            "y": 40
+          },
+          {
+            "id": "a_4_n1",
+            "type": "ask",
+            "x": 300,
+            "y": 170,
+            "question": "Hi! Thanks for reaching out. We still have June dates. What's the best email for our wedding menu?",
+            "save_to": "email",
+            "validate": "email",
+            "retry_text": "That doesn't look like an email. Could you check it?",
+            "timeout_h": null
+          },
+          {
+            "id": "a_4_n2",
+            "type": "ask",
+            "x": 300,
+            "y": 300,
+            "question": "Got it! Is this for a wedding? (yes or no)",
+            "save_to": "event_type",
+            "validate": "any",
+            "retry_text": "",
+            "timeout_h": 20
+          },
+          {
+            "id": "a_4_n3",
+            "type": "condition",
+            "x": 300,
+            "y": 430,
+            "subject": "answer",
+            "field": "",
+            "op": "contains",
+            "value": "yes"
+          },
+          {
+            "id": "a_4_n4",
+            "type": "tag",
+            "x": 120,
+            "y": 560,
+            "tag": "wedding"
+          },
+          {
+            "id": "a_4_n5",
+            "type": "deal",
+            "x": 120,
+            "y": 690,
+            "stage_id": "st_qual",
+            "title": "Wedding cake (from ad)"
+          },
+          {
+            "id": "a_4_n6",
+            "type": "message",
+            "x": 120,
+            "y": 820,
+            "text": "Lovely! I'll send the menu now and someone from the team will follow up today."
+          },
+          {
+            "id": "a_4_n7",
+            "type": "message",
+            "x": 480,
+            "y": 560,
+            "text": "No problem! Here's our full menu: yourbrand.example/menu"
+          },
+          {
+            "id": "a_4_n8",
+            "type": "handoff",
+            "x": 300,
+            "y": 950,
+            "text": "Wedding lead qualified from the ad"
+          },
+          {
+            "id": "a_4_n9",
+            "type": "task",
+            "x": 620,
+            "y": 430,
+            "title": "No answer from the ad lead: follow up",
+            "in_hours": 2
+          },
+          {
+            "id": "a_4_n10",
+            "type": "integration",
+            "x": 300,
+            "y": 1080,
+            "target": "slack",
+            "note": "Post the lead to #sales"
+          }
+        ],
+        "edges": [
+          {
+            "id": "a_4_e1",
+            "from": "a_4_t",
+            "port": "next",
+            "to": "a_4_n1"
+          },
+          {
+            "id": "a_4_e2",
+            "from": "a_4_n1",
+            "port": "answered",
+            "to": "a_4_n2"
+          },
+          {
+            "id": "a_4_e3",
+            "from": "a_4_n2",
+            "port": "answered",
+            "to": "a_4_n3"
+          },
+          {
+            "id": "a_4_e4",
+            "from": "a_4_n2",
+            "port": "timeout",
+            "to": "a_4_n9"
+          },
+          {
+            "id": "a_4_e5",
+            "from": "a_4_n3",
+            "port": "yes",
+            "to": "a_4_n4"
+          },
+          {
+            "id": "a_4_e6",
+            "from": "a_4_n4",
+            "port": "next",
+            "to": "a_4_n5"
+          },
+          {
+            "id": "a_4_e7",
+            "from": "a_4_n5",
+            "port": "next",
+            "to": "a_4_n6"
+          },
+          {
+            "id": "a_4_e8",
+            "from": "a_4_n6",
+            "port": "next",
+            "to": "a_4_n8"
+          },
+          {
+            "id": "a_4_e9",
+            "from": "a_4_n3",
+            "port": "no",
+            "to": "a_4_n7"
+          },
+          {
+            "id": "a_4_e10",
+            "from": "a_4_n7",
+            "port": "next",
+            "to": "a_4_n8"
+          },
+          {
+            "id": "a_4_e11",
+            "from": "a_4_n8",
+            "port": "next",
+            "to": "a_4_n10"
+          }
+        ]
+      }
+    },
+    {
+      "id": "a_5",
+      "org_id": "org_1",
+      "name": "Story mention: say thanks",
+      "enabled": true,
+      "trigger": {
+        "type": "story.mention",
+        "keywords": []
+      },
+      "conditions": [],
+      "actions": [],
+      "run_count": 9,
+      "last_run_at": "2026-12-14T14:30:00Z",
+      "created_at": "2026-12-06T16:00:00Z",
+      "graph": {
+        "nodes": [
+          {
+            "id": "a_5_t",
+            "type": "trigger",
+            "x": 300,
+            "y": 40
+          },
+          {
+            "id": "a_5_n1",
+            "type": "message",
+            "x": 300,
+            "y": 170,
+            "text": "Thank you so much for the shout-out! Here's 10% off your next order: THANKS10"
+          },
+          {
+            "id": "a_5_n2",
+            "type": "tag",
+            "x": 300,
+            "y": 300,
+            "tag": "ugc"
+          },
+          {
+            "id": "a_5_n3",
+            "type": "deal",
+            "x": 300,
+            "y": 430,
+            "stage_id": "st_new",
+            "title": "Collab with food blogger"
+          }
+        ],
+        "edges": [
+          {
+            "id": "a_5_e1",
+            "from": "a_5_t",
+            "port": "next",
+            "to": "a_5_n1"
+          },
+          {
+            "id": "a_5_e2",
+            "from": "a_5_n1",
+            "port": "next",
+            "to": "a_5_n2"
+          },
+          {
+            "id": "a_5_e3",
+            "from": "a_5_n2",
+            "port": "next",
+            "to": "a_5_n3"
+          }
+        ]
+      }
+    },
+    {
+      "id": "a_6",
+      "org_id": "org_1",
+      "name": "Link in bio DM: book a tasting",
+      "enabled": true,
+      "trigger": {
+        "type": "bio.dm",
+        "ref": "bio_tasting",
+        "keywords": []
+      },
+      "conditions": [],
+      "actions": [],
+      "run_count": 6,
+      "last_run_at": "2026-12-13T10:00:00Z",
+      "created_at": "2026-12-10T16:00:00Z",
+      "graph": {
+        "nodes": [
+          {
+            "id": "a_6_t",
+            "type": "trigger",
+            "x": 300,
+            "y": 40
+          },
+          {
+            "id": "a_6_n1",
+            "type": "message",
+            "x": 300,
+            "y": 170,
+            "text": "Hi! Thanks for tapping through from our bio. Here's our tasting calendar:"
+          },
+          {
+            "id": "a_6_n2",
+            "type": "booking_link",
+            "x": 300,
+            "y": 300,
+            "text": "Pick any 30 minute slot"
+          },
+          {
+            "id": "a_6_n3",
+            "type": "tag",
+            "x": 300,
+            "y": 430,
+            "tag": "tasting-link-sent"
+          },
+          {
+            "id": "a_6_n4",
+            "type": "wait",
+            "x": 300,
+            "y": 560,
+            "hours": 4
+          },
+          {
+            "id": "a_6_n5",
+            "type": "condition",
+            "x": 300,
+            "y": 690,
+            "subject": "tag",
+            "field": "",
+            "op": "contains",
+            "value": "tasting-booked"
+          },
+          {
+            "id": "a_6_n6",
+            "type": "message",
+            "x": 560,
+            "y": 690,
+            "text": "Just checking: did you find a time that works? Happy to help."
+          }
+        ],
+        "edges": [
+          {
+            "id": "a_6_e1",
+            "from": "a_6_t",
+            "port": "next",
+            "to": "a_6_n1"
+          },
+          {
+            "id": "a_6_e2",
+            "from": "a_6_n1",
+            "port": "next",
+            "to": "a_6_n2"
+          },
+          {
+            "id": "a_6_e3",
+            "from": "a_6_n2",
+            "port": "next",
+            "to": "a_6_n3"
+          },
+          {
+            "id": "a_6_e4",
+            "from": "a_6_n3",
+            "port": "next",
+            "to": "a_6_n4"
+          },
+          {
+            "id": "a_6_e5",
+            "from": "a_6_n4",
+            "port": "next",
+            "to": "a_6_n5"
+          },
+          {
+            "id": "a_6_e9",
+            "from": "a_6_n5",
+            "port": "no",
+            "to": "a_6_n6"
+          }
+        ]
+      }
+    },
+    {
+      "id": "a_7",
+      "org_id": "org_1",
+      "name": "Enters Qualified: send the tasting menu",
+      "enabled": true,
+      "trigger": {
+        "type": "stage.entered",
+        "stage_id": "st_qual",
+        "keywords": []
+      },
+      "conditions": [],
+      "actions": [],
+      "run_count": 14,
+      "last_run_at": "2026-12-11T16:00:00Z",
+      "created_at": "2026-12-05T16:00:00Z",
+      "graph": {
+        "nodes": [
+          {
+            "id": "a_7_t",
+            "type": "trigger",
+            "x": 300,
+            "y": 40
+          },
+          {
+            "id": "a_7_n1",
+            "type": "message",
+            "x": 300,
+            "y": 170,
+            "text": "Great news, you're on our list! Here's the tasting menu: yourbrand.example/tasting"
+          },
+          {
+            "id": "a_7_n2",
+            "type": "booking_link",
+            "x": 300,
+            "y": 300,
+            "text": "Book a free tasting here"
+          },
+          {
+            "id": "a_7_n3",
+            "type": "task",
+            "x": 300,
+            "y": 430,
+            "title": "Check they booked a tasting",
+            "in_hours": 48
+          }
+        ],
+        "edges": [
+          {
+            "id": "a_7_e1",
+            "from": "a_7_t",
+            "port": "next",
+            "to": "a_7_n1"
+          },
+          {
+            "id": "a_7_e2",
+            "from": "a_7_n1",
+            "port": "next",
+            "to": "a_7_n2"
+          },
+          {
+            "id": "a_7_e3",
+            "from": "a_7_n2",
+            "port": "next",
+            "to": "a_7_n3"
+          }
+        ]
+      }
+    },
+    {
+      "id": "a_8",
+      "org_id": "org_1",
+      "name": "No reply in 20h: one friendly nudge",
+      "enabled": true,
+      "trigger": {
+        "type": "no_reply",
+        "hours": 20,
+        "keywords": []
+      },
+      "conditions": [],
+      "actions": [],
+      "run_count": 31,
+      "last_run_at": "2026-12-14T09:00:00Z",
+      "created_at": "2026-12-02T16:00:00Z",
+      "graph": {
+        "nodes": [
+          {
+            "id": "a_8_t",
+            "type": "trigger",
+            "x": 300,
+            "y": 40
+          },
+          {
+            "id": "a_8_n1",
+            "type": "message",
+            "x": 300,
+            "y": 170,
+            "text": "Just floating this back up in case it got buried. Happy to help whenever you're ready!"
+          },
+          {
+            "id": "a_8_n2",
+            "type": "tag",
+            "x": 300,
+            "y": 300,
+            "tag": "nudged"
+          }
+        ],
+        "edges": [
+          {
+            "id": "a_8_e1",
+            "from": "a_8_t",
+            "port": "next",
+            "to": "a_8_n1"
+          },
+          {
+            "id": "a_8_e2",
+            "from": "a_8_n1",
+            "port": "next",
+            "to": "a_8_n2"
+          }
+        ]
+      }
+    },
+    {
+      "id": "a_9",
+      "org_id": "org_1",
+      "name": "3 days before the event: confirm details",
+      "enabled": true,
+      "trigger": {
+        "type": "date.field",
+        "field": "event_date",
+        "offset_h": -72,
+        "keywords": []
+      },
+      "conditions": [],
+      "actions": [],
+      "run_count": 5,
+      "last_run_at": "2026-12-10T16:00:00Z",
+      "created_at": "2026-11-24T16:00:00Z",
+      "graph": {
+        "nodes": [
+          {
+            "id": "a_9_t",
+            "type": "trigger",
+            "x": 300,
+            "y": 40
+          },
+          {
+            "id": "a_9_n1",
+            "type": "task",
+            "x": 300,
+            "y": 170,
+            "title": "Confirm flavours, address and pickup time",
+            "in_hours": 4
+          },
+          {
+            "id": "a_9_n2",
+            "type": "message",
+            "x": 300,
+            "y": 300,
+            "text": "Hi! Your event is coming up. Can you confirm the address and time for us?"
+          }
+        ],
+        "edges": [
+          {
+            "id": "a_9_e1",
+            "from": "a_9_t",
+            "port": "next",
+            "to": "a_9_n1"
+          },
+          {
+            "id": "a_9_e2",
+            "from": "a_9_n1",
+            "port": "next",
+            "to": "a_9_n2"
+          }
+        ]
+      }
+    }
+  ],
+  "automation_runs": [
+    {
+      "id": "r_1",
+      "automation_id": "a_1",
+      "event_type": "comment.received",
+      "event_ref": "cm_1",
+      "status": "succeeded",
+      "created_at": "2026-12-13T19:00:00Z"
+    },
+    {
+      "id": "r_2",
+      "automation_id": "a_2",
+      "event_type": "message.received",
+      "event_ref": "th_5",
+      "status": "succeeded",
+      "created_at": "2026-12-14T15:18:00Z"
+    }
+  ],
+  "webhook_events": [],
+  "flow_runs": [
+    {
+      "id": "fr_1",
+      "automation_id": "a_4",
+      "thread_id": "th_13",
+      "contact_id": "c_13",
+      "node_id": "a_4_n1",
+      "waiting_for": "answer",
+      "wake_at": null,
+      "path": [
+        "a_4_t",
+        "a_4_n1"
+      ],
+      "status": "waiting",
+      "last_answer": null,
+      "created_at": "2026-12-14T15:30:00Z",
+      "updated_at": "2026-12-14T15:36:00Z"
+    }
+  ],
+  "saved_replies": [
+    {
+      "id": "sr_1",
+      "org_id": "org_1",
+      "shortcut": "menu",
+      "title": "Price list",
+      "body": "Here's our price list: yourbrand.example/menu"
+    },
+    {
+      "id": "sr_2",
+      "org_id": "org_1",
+      "shortcut": "tasting",
+      "title": "Book a tasting",
+      "body": "Want to book a tasting? We do Saturdays 10am to 2pm."
+    },
+    {
+      "id": "sr_3",
+      "org_id": "org_1",
+      "shortcut": "deposit",
+      "title": "Deposit terms",
+      "body": "We take a 30% deposit to hold your date. The rest is due a week before."
+    },
+    {
+      "id": "sr_4",
+      "org_id": "org_1",
+      "shortcut": "delivery",
+      "title": "Delivery area",
+      "body": "We deliver across Manhattan and Brooklyn for $25. Other areas on request."
+    },
+    {
+      "id": "sr_5",
+      "org_id": "org_1",
+      "shortcut": "thanks",
+      "title": "Thank you",
+      "body": "Thanks so much! Let me know if there's anything else."
+    }
+  ],
+  "custom_field_defs": [
+    {
+      "id": "cf_1",
+      "org_id": "org_1",
+      "key": "email",
+      "label": "Email",
+      "type": "email",
+      "options": [],
+      "position": 1
+    },
+    {
+      "id": "cf_2",
+      "org_id": "org_1",
+      "key": "phone",
+      "label": "Phone",
+      "type": "phone",
+      "options": [],
+      "position": 2
+    },
+    {
+      "id": "cf_3",
+      "org_id": "org_1",
+      "key": "event_type",
+      "label": "Event type",
+      "type": "select",
+      "options": [
+        "Wedding",
+        "Birthday",
+        "Corporate",
+        "Other"
+      ],
+      "position": 3
+    },
+    {
+      "id": "cf_4",
+      "org_id": "org_1",
+      "key": "event_date",
+      "label": "Event date",
+      "type": "date",
+      "options": [],
+      "position": 4
+    },
+    {
+      "id": "cf_5",
+      "org_id": "org_1",
+      "key": "budget",
+      "label": "Budget ($)",
+      "type": "number",
+      "options": [],
+      "position": 5
+    }
+  ],
+  "ai_settings": [
+    {
+      "org_id": "org_1",
+      "agent_enabled": true,
+      "suggestions_enabled": true,
+      "tone": "warm and short",
+      "handoff_keywords": [
+        "complaint",
+        "refund",
+        "allergy",
+        "manager"
+      ],
+      "knowledge": [
+        {
+          "q": "opening hours open sunday",
+          "a": "We're open Tuesday to Sunday, 8am to 4pm. Closed Mondays."
+        },
+        {
+          "q": "deliver delivery brooklyn ship",
+          "a": "We deliver across Manhattan and Brooklyn for $25. We don't ship cakes by mail."
+        },
+        {
+          "q": "gluten free vegan dairy",
+          "a": "We have gluten-free and vegan options for most cakes and cookies. Just tell us when you order."
+        },
+        {
+          "q": "price cost how much dozen",
+          "a": "Cupcakes are $36 a dozen and custom cakes start at $120. Full menu: yourbrand.example/menu"
+        },
+        {
+          "q": "deposit pay payment",
+          "a": "We take a 30% deposit to hold your date, and the rest a week before."
+        }
+      ],
+      "rules": [
+        {
+          "id": "air_1",
+          "when": "gives_email",
+          "do": "set_field",
+          "value": "email",
+          "enabled": true
+        },
+        {
+          "id": "air_2",
+          "when": "mentions_wedding",
+          "do": "tag",
+          "value": "wedding",
+          "enabled": true
+        },
+        {
+          "id": "air_3",
+          "when": "asks_price",
+          "do": "move_stage",
+          "value": "st_qual",
+          "enabled": true
+        },
+        {
+          "id": "air_4",
+          "when": "wants_booking",
+          "do": "book",
+          "value": "",
+          "enabled": true
+        },
+        {
+          "id": "air_5",
+          "when": "is_upset",
+          "do": "handoff",
+          "value": "",
+          "enabled": true
+        }
+      ]
+    }
+  ],
+  "pipeline_snapshots": [
+    {
+      "date": "2026-11-14",
+      "open_value_cents": 522445,
+      "won_value_cents": 120000
+    },
+    {
+      "date": "2026-11-15",
+      "open_value_cents": 541750,
+      "won_value_cents": 240000
+    },
+    {
+      "date": "2026-11-16",
+      "open_value_cents": 506328,
+      "won_value_cents": 240000
+    },
+    {
+      "date": "2026-11-17",
+      "open_value_cents": 580239,
+      "won_value_cents": 240000
+    },
+    {
+      "date": "2026-11-18",
+      "open_value_cents": 567931,
+      "won_value_cents": 320000
+    },
+    {
+      "date": "2026-11-19",
+      "open_value_cents": 537602,
+      "won_value_cents": 400000
+    },
+    {
+      "date": "2026-11-20",
+      "open_value_cents": 568140,
+      "won_value_cents": 400000
+    },
+    {
+      "date": "2026-11-21",
+      "open_value_cents": 561265,
+      "won_value_cents": 440000
+    },
+    {
+      "date": "2026-11-22",
+      "open_value_cents": 614810,
+      "won_value_cents": 440000
+    },
+    {
+      "date": "2026-11-23",
+      "open_value_cents": 601544,
+      "won_value_cents": 440000
+    },
+    {
+      "date": "2026-11-24",
+      "open_value_cents": 652226,
+      "won_value_cents": 480000
+    },
+    {
+      "date": "2026-11-25",
+      "open_value_cents": 597747,
+      "won_value_cents": 560000
+    },
+    {
+      "date": "2026-11-26",
+      "open_value_cents": 616226,
+      "won_value_cents": 560000
+    },
+    {
+      "date": "2026-11-27",
+      "open_value_cents": 686414,
+      "won_value_cents": 560000
+    },
+    {
+      "date": "2026-11-28",
+      "open_value_cents": 695642,
+      "won_value_cents": 640000
+    },
+    {
+      "date": "2026-11-29",
+      "open_value_cents": 681993,
+      "won_value_cents": 640000
+    },
+    {
+      "date": "2026-11-30",
+      "open_value_cents": 668977,
+      "won_value_cents": 640000
+    },
+    {
+      "date": "2026-12-01",
+      "open_value_cents": 722963,
+      "won_value_cents": 640000
+    },
+    {
+      "date": "2026-12-02",
+      "open_value_cents": 697959,
+      "won_value_cents": 680000
+    },
+    {
+      "date": "2026-12-03",
+      "open_value_cents": 688907,
+      "won_value_cents": 760000
+    },
+    {
+      "date": "2026-12-04",
+      "open_value_cents": 695439,
+      "won_value_cents": 840000
+    },
+    {
+      "date": "2026-12-05",
+      "open_value_cents": 730433,
+      "won_value_cents": 920000
+    },
+    {
+      "date": "2026-12-06",
+      "open_value_cents": 723688,
+      "won_value_cents": 920000
+    },
+    {
+      "date": "2026-12-07",
+      "open_value_cents": 786231,
+      "won_value_cents": 1000000
+    },
+    {
+      "date": "2026-12-08",
+      "open_value_cents": 744624,
+      "won_value_cents": 1000000
+    },
+    {
+      "date": "2026-12-09",
+      "open_value_cents": 742770,
+      "won_value_cents": 1080000
+    },
+    {
+      "date": "2026-12-10",
+      "open_value_cents": 748229,
+      "won_value_cents": 1160000
+    },
+    {
+      "date": "2026-12-11",
+      "open_value_cents": 757812,
+      "won_value_cents": 1240000
+    },
+    {
+      "date": "2026-12-12",
+      "open_value_cents": 786995,
+      "won_value_cents": 1280000
+    },
+    {
+      "date": "2026-12-13",
+      "open_value_cents": 839693,
+      "won_value_cents": 1320000
+    },
+    {
+      "date": "2026-12-14",
+      "open_value_cents": 821175,
+      "won_value_cents": 1360000
+    }
+  ],
+  "broadcasts": [
+    {
+      "id": "b_1",
+      "org_id": "org_1",
+      "name": "Holiday menu drop",
+      "body": "Our holiday menu is live! Gingerbread is back till Jan 5. Reply MENU for prices.",
+      "audience": {
+        "tags": [],
+        "stage_ids": [],
+        "sources": [],
+        "account_id": "acc_1"
+      },
+      "status": "sent",
+      "scheduled_at": null,
+      "sent_at": "2026-12-12T16:00:00Z",
+      "created_by": "u_1",
+      "created_at": "2026-12-12T16:00:00Z",
+      "stats": {
+        "eligible": 212,
+        "sent": 204,
+        "skipped_window": 386,
+        "skipped_unsubscribed": 3,
+        "failed": 8,
+        "replied": 41
+      }
+    },
+    {
+      "id": "b_2",
+      "org_id": "org_1",
+      "name": "Saturday tasting reminder",
+      "body": "Tastings this Saturday 10am to 2pm. Want a slot? Reply with a time.",
+      "audience": {
+        "tags": [
+          "wedding"
+        ],
+        "stage_ids": [
+          "st_qual",
+          "st_prop"
+        ],
+        "sources": [],
+        "account_id": null
+      },
+      "status": "scheduled",
+      "scheduled_at": "2026-12-15T12:00:00Z",
+      "sent_at": null,
+      "created_by": "u_1",
+      "created_at": "2026-12-14T13:00:00Z",
+      "stats": {
+        "eligible": 0,
+        "sent": 0,
+        "skipped_window": 0,
+        "skipped_unsubscribed": 0,
+        "failed": 0,
+        "replied": 0
+      }
+    }
+  ],
+  "integrations": [
+    {
+      "id": "int_shopify",
+      "org_id": "org_1",
+      "provider": "shopify",
+      "status": "connected",
+      "account_label": "yourbrand.myshopify.com",
+      "connected_at": "2026-11-24T16:00:00Z",
+      "settings": {
+        "match_by": "email"
+      }
+    },
+    {
+      "id": "int_calendly",
+      "org_id": "org_1",
+      "provider": "calendly",
+      "status": "connected",
+      "account_label": "calendly.com/yourbrand/tasting",
+      "connected_at": "2026-11-29T16:00:00Z",
+      "settings": {
+        "event": "Cake tasting (30 min)"
+      }
+    },
+    {
+      "id": "int_slack",
+      "org_id": "org_1",
+      "provider": "slack",
+      "status": "disconnected",
+      "account_label": "",
+      "connected_at": null,
+      "settings": {
+        "channel": "#sales"
+      }
+    },
+    {
+      "id": "int_zapier",
+      "org_id": "org_1",
+      "provider": "zapier",
+      "status": "disconnected",
+      "account_label": "",
+      "connected_at": null,
+      "settings": {}
+    },
+    {
+      "id": "int_make",
+      "org_id": "org_1",
+      "provider": "make",
+      "status": "disconnected",
+      "account_label": "",
+      "connected_at": null,
+      "settings": {}
+    },
+    {
+      "id": "int_meta",
+      "org_id": "org_1",
+      "provider": "meta_capi",
+      "status": "disconnected",
+      "account_label": "",
+      "connected_at": null,
+      "settings": {
+        "events": "Qualified = Lead, Won = Purchase"
+      }
+    },
+    {
+      "id": "int_sheets",
+      "org_id": "org_1",
+      "provider": "sheets",
+      "status": "disconnected",
+      "account_label": "",
+      "connected_at": null,
+      "settings": {
+        "sheet": "IG leads"
+      }
+    }
+  ],
+  "webhook_endpoints": [
+    {
+      "id": "wh_1",
+      "org_id": "org_1",
+      "url": "https://hooks.yourbrand.example/igcrm",
+      "events": [
+        "deal.stage_changed",
+        "contact.created"
+      ],
+      "secret": "whsec_3f9a7c2e81d04b6f",
+      "enabled": true,
+      "created_at": "2026-12-08T16:00:00Z"
+    }
+  ],
+  "webhook_deliveries": [
+    {
+      "id": "wd_1",
+      "target": "https://hooks.yourbrand.example/igcrm",
+      "event": "contact.created",
+      "status_code": 200,
+      "attempt": 1,
+      "created_at": "2026-12-14T15:30:00Z",
+      "summary": "priya.weds"
+    },
+    {
+      "id": "wd_2",
+      "target": "https://hooks.yourbrand.example/igcrm",
+      "event": "deal.stage_changed",
+      "status_code": 200,
+      "attempt": 1,
+      "created_at": "2026-12-13T14:00:00Z",
+      "summary": "Hana Sato to Proposal"
+    }
+  ],
+  "api_keys": [
+    {
+      "id": "key_1",
+      "org_id": "org_1",
+      "name": "Website lead form",
+      "prefix": "igc_live_7Hk2",
+      "scopes": [
+        "read",
+        "write"
+      ],
+      "created_at": "2026-12-04T16:00:00Z",
+      "last_used_at": "2026-12-14T11:00:00Z",
+      "revoked_at": null
+    }
+  ],
+  "shopify_orders": [
+    {
+      "id": "so_1",
+      "contact_id": "c_4",
+      "number": "#1042",
+      "total_cents": 8000,
+      "status": "fulfilled",
+      "items": "Birthday cake deposit",
+      "created_at": "2026-12-02T16:00:00Z"
+    },
+    {
+      "id": "so_2",
+      "contact_id": "c_4",
+      "number": "#1057",
+      "total_cents": 3600,
+      "status": "paid",
+      "items": "12 cupcakes",
+      "created_at": "2026-12-11T16:00:00Z"
+    },
+    {
+      "id": "so_3",
+      "contact_id": "c_1",
+      "number": "#1061",
+      "total_cents": 4500,
+      "status": "paid",
+      "items": "Tasting box for 2",
+      "created_at": "2026-12-13T16:00:00Z"
+    }
+  ],
+  "meetings": [
+    {
+      "id": "mt_1",
+      "contact_id": "c_1",
+      "title": "Cake tasting (30 min)",
+      "starts_at": "2026-12-19T16:00:00Z",
+      "status": "booked",
+      "created_at": "2026-12-13T20:00:00Z"
+    }
+  ],
+  "bio_pages": [
+    {
+      "id": "bp_1",
+      "org_id": "org_1",
+      "ig_account_id": "acc_1",
+      "slug": "yourbrand",
+      "title": "Your Brand Bakery",
+      "bio": "Custom cakes in Brooklyn. Weddings, birthdays, holiday boxes.",
+      "avatar_color": "#F5317F",
+      "theme": "cream",
+      "published": true,
+      "blocks": [
+        {
+          "id": "bb_1",
+          "type": "dm",
+          "label": "DM us to order",
+          "ref": "bio_tasting",
+          "enabled": true
+        },
+        {
+          "id": "bb_2",
+          "type": "form",
+          "label": "Get a cake quote",
+          "fields": [
+            "email",
+            "phone",
+            "event_type",
+            "event_date"
+          ],
+          "button": "Send my request",
+          "tag": "link-in-bio",
+          "stage_id": "st_new",
+          "notify": true,
+          "enabled": true
+        },
+        {
+          "id": "bb_3",
+          "type": "booking",
+          "label": "Book a tasting",
+          "enabled": true
+        },
+        {
+          "id": "bb_4",
+          "type": "shop",
+          "label": "Holiday boxes (shop)",
+          "url": "https://yourbrand.myshopify.com/holiday",
+          "enabled": true
+        },
+        {
+          "id": "bb_5",
+          "type": "link",
+          "label": "Wedding gallery",
+          "url": "https://yourbrand.example/weddings",
+          "enabled": true
+        }
+      ],
+      "created_at": "2026-12-02T16:00:00Z"
+    }
+  ],
+  "bio_daily": [
+    {
+      "page_id": "bp_1",
+      "day": "2026-12-01",
+      "views": 80,
+      "clicks": {
+        "bb_1": 10,
+        "bb_2": 4,
+        "bb_3": 4,
+        "bb_4": 8,
+        "bb_5": 2
+      },
+      "submits": 0,
+      "dms": 3
+    },
+    {
+      "page_id": "bp_1",
+      "day": "2026-12-02",
+      "views": 121,
+      "clicks": {
+        "bb_1": 12,
+        "bb_2": 4,
+        "bb_3": 7,
+        "bb_4": 8,
+        "bb_5": 3
+      },
+      "submits": 2,
+      "dms": 4
+    },
+    {
+      "page_id": "bp_1",
+      "day": "2026-12-03",
+      "views": 69,
+      "clicks": {
+        "bb_1": 8,
+        "bb_2": 3,
+        "bb_3": 4,
+        "bb_4": 6,
+        "bb_5": 4
+      },
+      "submits": 2,
+      "dms": 2
+    },
+    {
+      "page_id": "bp_1",
+      "day": "2026-12-04",
+      "views": 72,
+      "clicks": {
+        "bb_1": 9,
+        "bb_2": 3,
+        "bb_3": 6,
+        "bb_4": 5,
+        "bb_5": 2
+      },
+      "submits": 0,
+      "dms": 3
+    },
+    {
+      "page_id": "bp_1",
+      "day": "2026-12-05",
+      "views": 108,
+      "clicks": {
+        "bb_1": 10,
+        "bb_2": 6,
+        "bb_3": 5,
+        "bb_4": 9,
+        "bb_5": 5
+      },
+      "submits": 1,
+      "dms": 3
+    },
+    {
+      "page_id": "bp_1",
+      "day": "2026-12-06",
+      "views": 81,
+      "clicks": {
+        "bb_1": 8,
+        "bb_2": 3,
+        "bb_3": 4,
+        "bb_4": 6,
+        "bb_5": 4
+      },
+      "submits": 2,
+      "dms": 2
+    },
+    {
+      "page_id": "bp_1",
+      "day": "2026-12-07",
+      "views": 127,
+      "clicks": {
+        "bb_1": 12,
+        "bb_2": 6,
+        "bb_3": 7,
+        "bb_4": 9,
+        "bb_5": 6
+      },
+      "submits": 1,
+      "dms": 4
+    },
+    {
+      "page_id": "bp_1",
+      "day": "2026-12-08",
+      "views": 86,
+      "clicks": {
+        "bb_1": 9,
+        "bb_2": 5,
+        "bb_3": 6,
+        "bb_4": 8,
+        "bb_5": 3
+      },
+      "submits": 0,
+      "dms": 3
+    },
+    {
+      "page_id": "bp_1",
+      "day": "2026-12-09",
+      "views": 91,
+      "clicks": {
+        "bb_1": 9,
+        "bb_2": 4,
+        "bb_3": 5,
+        "bb_4": 9,
+        "bb_5": 3
+      },
+      "submits": 0,
+      "dms": 3
+    },
+    {
+      "page_id": "bp_1",
+      "day": "2026-12-10",
+      "views": 135,
+      "clicks": {
+        "bb_1": 13,
+        "bb_2": 7,
+        "bb_3": 9,
+        "bb_4": 10,
+        "bb_5": 5
+      },
+      "submits": 2,
+      "dms": 4
+    },
+    {
+      "page_id": "bp_1",
+      "day": "2026-12-11",
+      "views": 127,
+      "clicks": {
+        "bb_1": 13,
+        "bb_2": 5,
+        "bb_3": 6,
+        "bb_4": 9,
+        "bb_5": 5
+      },
+      "submits": 0,
+      "dms": 4
+    },
+    {
+      "page_id": "bp_1",
+      "day": "2026-12-12",
+      "views": 96,
+      "clicks": {
+        "bb_1": 10,
+        "bb_2": 4,
+        "bb_3": 6,
+        "bb_4": 8,
+        "bb_5": 4
+      },
+      "submits": 2,
+      "dms": 3
+    },
+    {
+      "page_id": "bp_1",
+      "day": "2026-12-13",
+      "views": 152,
+      "clicks": {
+        "bb_1": 15,
+        "bb_2": 6,
+        "bb_3": 8,
+        "bb_4": 11,
+        "bb_5": 4
+      },
+      "submits": 0,
+      "dms": 5
+    },
+    {
+      "page_id": "bp_1",
+      "day": "2026-12-14",
+      "views": 112,
+      "clicks": {
+        "bb_1": 12,
+        "bb_2": 4,
+        "bb_3": 6,
+        "bb_4": 9,
+        "bb_5": 5
+      },
+      "submits": 1,
+      "dms": 4
+    }
+  ],
+  "stage_events": [
+    {
+      "id": "se_1",
+      "deal_id": "d_14",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-12-14T16:00:00Z"
+    },
+    {
+      "id": "se_2",
+      "deal_id": "d_12",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-12-14T16:00:00Z"
+    },
+    {
+      "id": "se_3",
+      "deal_id": "d_13",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-12-14T16:00:00Z"
+    },
+    {
+      "id": "se_4",
+      "deal_id": "d_1",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-12-11T16:00:00Z"
+    },
+    {
+      "id": "se_5",
+      "deal_id": "d_1",
+      "from_stage": "st_new",
+      "to_stage": "st_qual",
+      "at": "2026-12-13T00:24:00Z"
+    },
+    {
+      "id": "se_6",
+      "deal_id": "d_2",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-12-13T16:00:00Z"
+    },
+    {
+      "id": "se_7",
+      "deal_id": "d_3",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-12-10T16:00:00Z"
+    },
+    {
+      "id": "se_8",
+      "deal_id": "d_3",
+      "from_stage": "st_new",
+      "to_stage": "st_qual",
+      "at": "2026-12-11T20:48:00Z"
+    },
+    {
+      "id": "se_9",
+      "deal_id": "d_3",
+      "from_stage": "st_qual",
+      "to_stage": "st_prop",
+      "at": "2026-12-13T01:36:00Z"
+    },
+    {
+      "id": "se_10",
+      "deal_id": "d_4",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-12-04T16:00:00Z"
+    },
+    {
+      "id": "se_11",
+      "deal_id": "d_4",
+      "from_stage": "st_new",
+      "to_stage": "st_qual",
+      "at": "2026-12-06T22:00:00Z"
+    },
+    {
+      "id": "se_12",
+      "deal_id": "d_4",
+      "from_stage": "st_qual",
+      "to_stage": "st_prop",
+      "at": "2026-12-09T04:00:00Z"
+    },
+    {
+      "id": "se_13",
+      "deal_id": "d_4",
+      "from_stage": "st_prop",
+      "to_stage": "st_won",
+      "at": "2026-12-11T10:00:00Z"
+    },
+    {
+      "id": "se_14",
+      "deal_id": "d_19",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-12-05T16:00:00Z"
+    },
+    {
+      "id": "se_15",
+      "deal_id": "d_19",
+      "from_stage": "st_new",
+      "to_stage": "st_qual",
+      "at": "2026-12-07T16:36:00Z"
+    },
+    {
+      "id": "se_16",
+      "deal_id": "d_19",
+      "from_stage": "st_qual",
+      "to_stage": "st_prop",
+      "at": "2026-12-09T17:12:00Z"
+    },
+    {
+      "id": "se_17",
+      "deal_id": "d_19",
+      "from_stage": "st_prop",
+      "to_stage": "st_won",
+      "at": "2026-12-11T17:48:00Z"
+    },
+    {
+      "id": "se_18",
+      "deal_id": "d_5",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-12-14T16:00:00Z"
+    },
+    {
+      "id": "se_19",
+      "deal_id": "d_6",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-12-13T16:00:00Z"
+    },
+    {
+      "id": "se_20",
+      "deal_id": "d_6",
+      "from_stage": "st_new",
+      "to_stage": "st_qual",
+      "at": "2026-12-14T02:48:00Z"
+    },
+    {
+      "id": "se_21",
+      "deal_id": "d_7",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-11-28T16:00:00Z"
+    },
+    {
+      "id": "se_22",
+      "deal_id": "d_7",
+      "from_stage": "st_new",
+      "to_stage": "st_qual",
+      "at": "2026-12-03T11:12:00Z"
+    },
+    {
+      "id": "se_23",
+      "deal_id": "d_7",
+      "from_stage": "st_qual",
+      "to_stage": "st_lost",
+      "at": "2026-12-08T06:24:00Z"
+    },
+    {
+      "id": "se_24",
+      "deal_id": "d_8",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-12-13T16:00:00Z"
+    },
+    {
+      "id": "se_25",
+      "deal_id": "d_8",
+      "from_stage": "st_new",
+      "to_stage": "st_qual",
+      "at": "2026-12-13T23:12:00Z"
+    },
+    {
+      "id": "se_26",
+      "deal_id": "d_8",
+      "from_stage": "st_qual",
+      "to_stage": "st_prop",
+      "at": "2026-12-14T06:24:00Z"
+    },
+    {
+      "id": "se_27",
+      "deal_id": "hist_0",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-11-10T21:06:01.621345Z"
+    },
+    {
+      "id": "se_28",
+      "deal_id": "hist_0",
+      "from_stage": "st_new",
+      "to_stage": "st_qual",
+      "at": "2026-11-11T11:45:06.319261Z"
+    },
+    {
+      "id": "se_29",
+      "deal_id": "hist_1",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-10-28T10:51:05.713950Z"
+    },
+    {
+      "id": "se_30",
+      "deal_id": "hist_1",
+      "from_stage": "st_new",
+      "to_stage": "st_lost",
+      "at": "2026-10-28T18:03:52.021458Z"
+    },
+    {
+      "id": "se_31",
+      "deal_id": "hist_2",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-11-12T00:55:28.447239Z"
+    },
+    {
+      "id": "se_32",
+      "deal_id": "hist_2",
+      "from_stage": "st_new",
+      "to_stage": "st_qual",
+      "at": "2026-11-12T04:05:49.985145Z"
+    },
+    {
+      "id": "se_33",
+      "deal_id": "hist_2",
+      "from_stage": "st_qual",
+      "to_stage": "st_prop",
+      "at": "2026-11-15T15:11:28.455847Z"
+    },
+    {
+      "id": "se_34",
+      "deal_id": "hist_3",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-12-10T20:11:56.498015Z"
+    },
+    {
+      "id": "se_35",
+      "deal_id": "hist_3",
+      "from_stage": "st_new",
+      "to_stage": "st_qual",
+      "at": "2026-12-11T03:31:29.490905Z"
+    },
+    {
+      "id": "se_36",
+      "deal_id": "hist_3",
+      "from_stage": "st_qual",
+      "to_stage": "st_lost",
+      "at": "2026-12-13T21:48:57.044822Z"
+    },
+    {
+      "id": "se_37",
+      "deal_id": "hist_4",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-11-13T02:45:22.206641Z"
+    },
+    {
+      "id": "se_38",
+      "deal_id": "hist_4",
+      "from_stage": "st_new",
+      "to_stage": "st_qual",
+      "at": "2026-11-13T04:53:05.258875Z"
+    },
+    {
+      "id": "se_39",
+      "deal_id": "hist_5",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-11-19T07:03:07.437570Z"
+    },
+    {
+      "id": "se_40",
+      "deal_id": "hist_5",
+      "from_stage": "st_new",
+      "to_stage": "st_lost",
+      "at": "2026-11-19T11:22:54.348099Z"
+    },
+    {
+      "id": "se_41",
+      "deal_id": "hist_6",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-11-13T10:59:32.184271Z"
+    },
+    {
+      "id": "se_42",
+      "deal_id": "hist_6",
+      "from_stage": "st_new",
+      "to_stage": "st_qual",
+      "at": "2026-11-14T04:45:36.924145Z"
+    },
+    {
+      "id": "se_43",
+      "deal_id": "hist_6",
+      "from_stage": "st_qual",
+      "to_stage": "st_prop",
+      "at": "2026-11-15T11:10:32.165011Z"
+    },
+    {
+      "id": "se_44",
+      "deal_id": "hist_6",
+      "from_stage": "st_prop",
+      "to_stage": "st_won",
+      "at": "2026-11-23T06:20:06.070198Z"
+    },
+    {
+      "id": "se_45",
+      "deal_id": "hist_7",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-12-08T18:56:03.041093Z"
+    },
+    {
+      "id": "se_46",
+      "deal_id": "hist_7",
+      "from_stage": "st_new",
+      "to_stage": "st_lost",
+      "at": "2026-12-09T08:41:18.014311Z"
+    },
+    {
+      "id": "se_47",
+      "deal_id": "hist_8",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-11-04T13:07:11.628904Z"
+    },
+    {
+      "id": "se_48",
+      "deal_id": "hist_8",
+      "from_stage": "st_new",
+      "to_stage": "st_qual",
+      "at": "2026-11-04T15:32:38.699626Z"
+    },
+    {
+      "id": "se_49",
+      "deal_id": "hist_8",
+      "from_stage": "st_qual",
+      "to_stage": "st_lost",
+      "at": "2026-11-08T11:25:03.439323Z"
+    },
+    {
+      "id": "se_50",
+      "deal_id": "hist_9",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-11-16T02:16:45.851446Z"
+    },
+    {
+      "id": "se_51",
+      "deal_id": "hist_9",
+      "from_stage": "st_new",
+      "to_stage": "st_lost",
+      "at": "2026-11-16T09:33:15.106579Z"
+    },
+    {
+      "id": "se_52",
+      "deal_id": "hist_10",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-10-30T08:13:51.468571Z"
+    },
+    {
+      "id": "se_53",
+      "deal_id": "hist_10",
+      "from_stage": "st_new",
+      "to_stage": "st_qual",
+      "at": "2026-10-30T21:17:12.688422Z"
+    },
+    {
+      "id": "se_54",
+      "deal_id": "hist_10",
+      "from_stage": "st_qual",
+      "to_stage": "st_lost",
+      "at": "2026-11-04T18:52:23.288578Z"
+    },
+    {
+      "id": "se_55",
+      "deal_id": "hist_11",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-10-17T18:46:01.528801Z"
+    },
+    {
+      "id": "se_56",
+      "deal_id": "hist_11",
+      "from_stage": "st_new",
+      "to_stage": "st_qual",
+      "at": "2026-10-18T02:00:42.110762Z"
+    },
+    {
+      "id": "se_57",
+      "deal_id": "hist_11",
+      "from_stage": "st_qual",
+      "to_stage": "st_prop",
+      "at": "2026-10-19T06:03:14.573503Z"
+    },
+    {
+      "id": "se_58",
+      "deal_id": "hist_11",
+      "from_stage": "st_prop",
+      "to_stage": "st_won",
+      "at": "2026-10-24T17:28:21.664957Z"
+    },
+    {
+      "id": "se_59",
+      "deal_id": "hist_12",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-10-27T00:01:04.401363Z"
+    },
+    {
+      "id": "se_60",
+      "deal_id": "hist_12",
+      "from_stage": "st_new",
+      "to_stage": "st_qual",
+      "at": "2026-10-27T07:51:44.718978Z"
+    },
+    {
+      "id": "se_61",
+      "deal_id": "hist_12",
+      "from_stage": "st_qual",
+      "to_stage": "st_lost",
+      "at": "2026-10-30T19:35:19.493705Z"
+    },
+    {
+      "id": "se_62",
+      "deal_id": "hist_13",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-11-09T08:48:06.928336Z"
+    },
+    {
+      "id": "se_63",
+      "deal_id": "hist_14",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-10-25T00:11:10.026604Z"
+    },
+    {
+      "id": "se_64",
+      "deal_id": "hist_14",
+      "from_stage": "st_new",
+      "to_stage": "st_qual",
+      "at": "2026-10-25T06:30:06.866752Z"
+    },
+    {
+      "id": "se_65",
+      "deal_id": "hist_14",
+      "from_stage": "st_qual",
+      "to_stage": "st_prop",
+      "at": "2026-10-27T00:43:21.976909Z"
+    },
+    {
+      "id": "se_66",
+      "deal_id": "hist_14",
+      "from_stage": "st_prop",
+      "to_stage": "st_won",
+      "at": "2026-11-03T23:56:48.052932Z"
+    },
+    {
+      "id": "se_67",
+      "deal_id": "hist_15",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-10-24T03:30:34.287726Z"
+    },
+    {
+      "id": "se_68",
+      "deal_id": "hist_15",
+      "from_stage": "st_new",
+      "to_stage": "st_qual",
+      "at": "2026-10-24T08:25:01.327608Z"
+    },
+    {
+      "id": "se_69",
+      "deal_id": "hist_15",
+      "from_stage": "st_qual",
+      "to_stage": "st_lost",
+      "at": "2026-10-28T04:03:23.989177Z"
+    },
+    {
+      "id": "se_70",
+      "deal_id": "hist_16",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-10-27T08:41:32.792209Z"
+    },
+    {
+      "id": "se_71",
+      "deal_id": "hist_16",
+      "from_stage": "st_new",
+      "to_stage": "st_qual",
+      "at": "2026-10-27T15:36:16.478603Z"
+    },
+    {
+      "id": "se_72",
+      "deal_id": "hist_16",
+      "from_stage": "st_qual",
+      "to_stage": "st_lost",
+      "at": "2026-10-30T21:18:13.486683Z"
+    },
+    {
+      "id": "se_73",
+      "deal_id": "hist_17",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-11-07T21:07:12.069275Z"
+    },
+    {
+      "id": "se_74",
+      "deal_id": "hist_17",
+      "from_stage": "st_new",
+      "to_stage": "st_qual",
+      "at": "2026-11-09T00:48:21.975267Z"
+    },
+    {
+      "id": "se_75",
+      "deal_id": "hist_17",
+      "from_stage": "st_qual",
+      "to_stage": "st_prop",
+      "at": "2026-11-11T19:35:37.802973Z"
+    },
+    {
+      "id": "se_76",
+      "deal_id": "hist_17",
+      "from_stage": "st_prop",
+      "to_stage": "st_won",
+      "at": "2026-11-17T00:17:44.349324Z"
+    },
+    {
+      "id": "se_77",
+      "deal_id": "hist_18",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-12-04T10:18:58.869979Z"
+    },
+    {
+      "id": "se_78",
+      "deal_id": "hist_18",
+      "from_stage": "st_new",
+      "to_stage": "st_lost",
+      "at": "2026-12-05T15:46:12.606850Z"
+    },
+    {
+      "id": "se_79",
+      "deal_id": "hist_19",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-11-09T12:32:19.845608Z"
+    },
+    {
+      "id": "se_80",
+      "deal_id": "hist_19",
+      "from_stage": "st_new",
+      "to_stage": "st_qual",
+      "at": "2026-11-09T15:31:15.963700Z"
+    },
+    {
+      "id": "se_81",
+      "deal_id": "hist_19",
+      "from_stage": "st_qual",
+      "to_stage": "st_prop",
+      "at": "2026-11-14T11:56:49.626010Z"
+    },
+    {
+      "id": "se_82",
+      "deal_id": "hist_19",
+      "from_stage": "st_prop",
+      "to_stage": "st_won",
+      "at": "2026-11-20T20:30:53.146737Z"
+    },
+    {
+      "id": "se_83",
+      "deal_id": "hist_20",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-11-24T03:02:45.862111Z"
+    },
+    {
+      "id": "se_84",
+      "deal_id": "hist_21",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-11-16T17:55:12.702776Z"
+    },
+    {
+      "id": "se_85",
+      "deal_id": "hist_21",
+      "from_stage": "st_new",
+      "to_stage": "st_qual",
+      "at": "2026-11-17T22:08:06.647874Z"
+    },
+    {
+      "id": "se_86",
+      "deal_id": "hist_21",
+      "from_stage": "st_qual",
+      "to_stage": "st_lost",
+      "at": "2026-11-20T06:55:48.470527Z"
+    },
+    {
+      "id": "se_87",
+      "deal_id": "hist_22",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-11-15T15:16:20.818683Z"
+    },
+    {
+      "id": "se_88",
+      "deal_id": "hist_22",
+      "from_stage": "st_new",
+      "to_stage": "st_qual",
+      "at": "2026-11-16T17:16:36.213481Z"
+    },
+    {
+      "id": "se_89",
+      "deal_id": "hist_22",
+      "from_stage": "st_qual",
+      "to_stage": "st_prop",
+      "at": "2026-11-17T18:40:18.657050Z"
+    },
+    {
+      "id": "se_90",
+      "deal_id": "hist_22",
+      "from_stage": "st_prop",
+      "to_stage": "st_won",
+      "at": "2026-11-19T07:23:15.682222Z"
+    },
+    {
+      "id": "se_91",
+      "deal_id": "hist_23",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-12-06T16:20:38.649380Z"
+    },
+    {
+      "id": "se_92",
+      "deal_id": "hist_23",
+      "from_stage": "st_new",
+      "to_stage": "st_qual",
+      "at": "2026-12-07T01:32:44.739256Z"
+    },
+    {
+      "id": "se_93",
+      "deal_id": "hist_23",
+      "from_stage": "st_qual",
+      "to_stage": "st_prop",
+      "at": "2026-12-10T20:11:05.216063Z"
+    },
+    {
+      "id": "se_94",
+      "deal_id": "hist_24",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-11-13T08:49:07.263855Z"
+    },
+    {
+      "id": "se_95",
+      "deal_id": "hist_24",
+      "from_stage": "st_new",
+      "to_stage": "st_qual",
+      "at": "2026-11-13T11:26:34.162751Z"
+    },
+    {
+      "id": "se_96",
+      "deal_id": "hist_24",
+      "from_stage": "st_qual",
+      "to_stage": "st_lost",
+      "at": "2026-11-17T02:48:55.639559Z"
+    },
+    {
+      "id": "se_97",
+      "deal_id": "hist_25",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-10-23T08:43:39.514446Z"
+    },
+    {
+      "id": "se_98",
+      "deal_id": "hist_25",
+      "from_stage": "st_new",
+      "to_stage": "st_qual",
+      "at": "2026-10-24T03:51:24.729375Z"
+    },
+    {
+      "id": "se_99",
+      "deal_id": "hist_25",
+      "from_stage": "st_qual",
+      "to_stage": "st_lost",
+      "at": "2026-10-28T21:09:56.903975Z"
+    },
+    {
+      "id": "se_100",
+      "deal_id": "hist_26",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-11-28T09:14:29.430553Z"
+    },
+    {
+      "id": "se_101",
+      "deal_id": "hist_26",
+      "from_stage": "st_new",
+      "to_stage": "st_qual",
+      "at": "2026-11-29T04:59:54.081879Z"
+    },
+    {
+      "id": "se_102",
+      "deal_id": "hist_26",
+      "from_stage": "st_qual",
+      "to_stage": "st_lost",
+      "at": "2026-12-01T01:33:37.899264Z"
+    },
+    {
+      "id": "se_103",
+      "deal_id": "hist_27",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-10-22T00:32:22.242003Z"
+    },
+    {
+      "id": "se_104",
+      "deal_id": "hist_27",
+      "from_stage": "st_new",
+      "to_stage": "st_qual",
+      "at": "2026-10-22T06:18:25.157773Z"
+    },
+    {
+      "id": "se_105",
+      "deal_id": "hist_27",
+      "from_stage": "st_qual",
+      "to_stage": "st_prop",
+      "at": "2026-10-23T12:27:51.601564Z"
+    },
+    {
+      "id": "se_106",
+      "deal_id": "hist_27",
+      "from_stage": "st_prop",
+      "to_stage": "st_won",
+      "at": "2026-10-27T23:25:20.029300Z"
+    },
+    {
+      "id": "se_107",
+      "deal_id": "hist_28",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-10-21T18:02:02.157814Z"
+    },
+    {
+      "id": "se_108",
+      "deal_id": "hist_28",
+      "from_stage": "st_new",
+      "to_stage": "st_qual",
+      "at": "2026-10-22T13:33:16.100484Z"
+    },
+    {
+      "id": "se_109",
+      "deal_id": "hist_29",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-10-26T12:21:49.304041Z"
+    },
+    {
+      "id": "se_110",
+      "deal_id": "hist_29",
+      "from_stage": "st_new",
+      "to_stage": "st_qual",
+      "at": "2026-10-26T23:20:00.202456Z"
+    },
+    {
+      "id": "se_111",
+      "deal_id": "hist_30",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-11-08T06:01:40.788865Z"
+    },
+    {
+      "id": "se_112",
+      "deal_id": "hist_30",
+      "from_stage": "st_new",
+      "to_stage": "st_qual",
+      "at": "2026-11-09T00:00:15.450467Z"
+    },
+    {
+      "id": "se_113",
+      "deal_id": "hist_31",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-12-10T14:46:10.201615Z"
+    },
+    {
+      "id": "se_114",
+      "deal_id": "hist_31",
+      "from_stage": "st_new",
+      "to_stage": "st_qual",
+      "at": "2026-12-11T05:30:17.308918Z"
+    },
+    {
+      "id": "se_115",
+      "deal_id": "hist_31",
+      "from_stage": "st_qual",
+      "to_stage": "st_prop",
+      "at": "2026-12-12T19:01:43.545063Z"
+    },
+    {
+      "id": "se_116",
+      "deal_id": "hist_32",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-11-05T15:20:35.471480Z"
+    },
+    {
+      "id": "se_117",
+      "deal_id": "hist_33",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-11-04T00:28:10.471098Z"
+    },
+    {
+      "id": "se_118",
+      "deal_id": "hist_33",
+      "from_stage": "st_new",
+      "to_stage": "st_qual",
+      "at": "2026-11-04T15:46:24.815143Z"
+    },
+    {
+      "id": "se_119",
+      "deal_id": "hist_33",
+      "from_stage": "st_qual",
+      "to_stage": "st_prop",
+      "at": "2026-11-08T12:20:02.297326Z"
+    },
+    {
+      "id": "se_120",
+      "deal_id": "hist_33",
+      "from_stage": "st_prop",
+      "to_stage": "st_won",
+      "at": "2026-11-14T15:03:38.909557Z"
+    },
+    {
+      "id": "se_121",
+      "deal_id": "hist_34",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-11-13T01:02:30.157449Z"
+    },
+    {
+      "id": "se_122",
+      "deal_id": "hist_34",
+      "from_stage": "st_new",
+      "to_stage": "st_lost",
+      "at": "2026-11-13T14:03:36.591576Z"
+    },
+    {
+      "id": "se_123",
+      "deal_id": "hist_35",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-12-06T20:52:59.696189Z"
+    },
+    {
+      "id": "se_124",
+      "deal_id": "hist_35",
+      "from_stage": "st_new",
+      "to_stage": "st_qual",
+      "at": "2026-12-07T09:44:47.293137Z"
+    },
+    {
+      "id": "se_125",
+      "deal_id": "hist_35",
+      "from_stage": "st_qual",
+      "to_stage": "st_prop",
+      "at": "2026-12-08T10:23:31.996847Z"
+    },
+    {
+      "id": "se_126",
+      "deal_id": "hist_36",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-11-05T18:28:14.197350Z"
+    },
+    {
+      "id": "se_127",
+      "deal_id": "hist_36",
+      "from_stage": "st_new",
+      "to_stage": "st_lost",
+      "at": "2026-11-06T06:04:38.434010Z"
+    },
+    {
+      "id": "se_128",
+      "deal_id": "hist_37",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-12-06T05:22:00.009874Z"
+    },
+    {
+      "id": "se_129",
+      "deal_id": "hist_37",
+      "from_stage": "st_new",
+      "to_stage": "st_qual",
+      "at": "2026-12-07T09:14:42.438911Z"
+    },
+    {
+      "id": "se_130",
+      "deal_id": "hist_37",
+      "from_stage": "st_qual",
+      "to_stage": "st_prop",
+      "at": "2026-12-08T17:40:40.758517Z"
+    },
+    {
+      "id": "se_131",
+      "deal_id": "hist_38",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-10-18T22:41:30.728156Z"
+    },
+    {
+      "id": "se_132",
+      "deal_id": "hist_38",
+      "from_stage": "st_new",
+      "to_stage": "st_qual",
+      "at": "2026-10-20T02:10:17.691929Z"
+    },
+    {
+      "id": "se_133",
+      "deal_id": "hist_39",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-12-07T02:44:24.685365Z"
+    },
+    {
+      "id": "se_134",
+      "deal_id": "hist_39",
+      "from_stage": "st_new",
+      "to_stage": "st_qual",
+      "at": "2026-12-08T02:15:02.621663Z"
+    },
+    {
+      "id": "se_135",
+      "deal_id": "hist_39",
+      "from_stage": "st_qual",
+      "to_stage": "st_lost",
+      "at": "2026-12-09T08:24:00.673038Z"
+    },
+    {
+      "id": "se_136",
+      "deal_id": "hist_40",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-12-02T03:46:36.748145Z"
+    },
+    {
+      "id": "se_137",
+      "deal_id": "hist_40",
+      "from_stage": "st_new",
+      "to_stage": "st_lost",
+      "at": "2026-12-02T09:42:39.168187Z"
+    },
+    {
+      "id": "se_138",
+      "deal_id": "hist_41",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-11-01T20:53:32.529050Z"
+    },
+    {
+      "id": "se_139",
+      "deal_id": "hist_41",
+      "from_stage": "st_new",
+      "to_stage": "st_qual",
+      "at": "2026-11-02T11:13:00.982834Z"
+    },
+    {
+      "id": "se_140",
+      "deal_id": "hist_41",
+      "from_stage": "st_qual",
+      "to_stage": "st_prop",
+      "at": "2026-11-06T11:58:10.201620Z"
+    },
+    {
+      "id": "se_141",
+      "deal_id": "hist_42",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-11-10T22:25:01.330044Z"
+    },
+    {
+      "id": "se_142",
+      "deal_id": "hist_42",
+      "from_stage": "st_new",
+      "to_stage": "st_qual",
+      "at": "2026-11-11T18:18:19.541158Z"
+    },
+    {
+      "id": "se_143",
+      "deal_id": "hist_42",
+      "from_stage": "st_qual",
+      "to_stage": "st_prop",
+      "at": "2026-11-14T00:13:42.218782Z"
+    },
+    {
+      "id": "se_144",
+      "deal_id": "hist_43",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-10-26T04:15:21.785639Z"
+    },
+    {
+      "id": "se_145",
+      "deal_id": "hist_44",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-11-24T22:07:04.972763Z"
+    },
+    {
+      "id": "se_146",
+      "deal_id": "hist_44",
+      "from_stage": "st_new",
+      "to_stage": "st_qual",
+      "at": "2026-11-25T15:22:11.944218Z"
+    },
+    {
+      "id": "se_147",
+      "deal_id": "hist_44",
+      "from_stage": "st_qual",
+      "to_stage": "st_prop",
+      "at": "2026-11-27T02:20:27.327346Z"
+    },
+    {
+      "id": "se_148",
+      "deal_id": "hist_44",
+      "from_stage": "st_prop",
+      "to_stage": "st_won",
+      "at": "2026-11-28T10:04:35.899604Z"
+    },
+    {
+      "id": "se_149",
+      "deal_id": "hist_45",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-10-22T05:05:35.677365Z"
+    },
+    {
+      "id": "se_150",
+      "deal_id": "hist_45",
+      "from_stage": "st_new",
+      "to_stage": "st_lost",
+      "at": "2026-10-22T10:30:26.317432Z"
+    },
+    {
+      "id": "se_151",
+      "deal_id": "hist_46",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-10-21T11:18:35.603709Z"
+    },
+    {
+      "id": "se_152",
+      "deal_id": "hist_46",
+      "from_stage": "st_new",
+      "to_stage": "st_lost",
+      "at": "2026-10-22T11:43:15.331480Z"
+    },
+    {
+      "id": "se_153",
+      "deal_id": "hist_47",
+      "from_stage": null,
+      "to_stage": "st_new",
+      "at": "2026-11-14T13:11:30.223585Z"
+    },
+    {
+      "id": "se_154",
+      "deal_id": "hist_47",
+      "from_stage": "st_new",
+      "to_stage": "st_lost",
+      "at": "2026-11-15T17:23:27.729013Z"
+    }
+  ],
+  "segments": [
+    {
+      "id": "seg_1",
+      "org_id": "org_1",
+      "name": "Wedding leads in play",
+      "audience": {
+        "tags": [
+          "wedding"
+        ],
+        "stage_ids": [
+          "st_new",
+          "st_qual",
+          "st_prop"
+        ],
+        "sources": [],
+        "account_id": null
+      },
+      "created_at": "2026-12-09T16:00:00Z"
+    },
+    {
+      "id": "seg_2",
+      "org_id": "org_1",
+      "name": "Past customers",
+      "audience": {
+        "tags": [],
+        "stage_ids": [
+          "st_won"
+        ],
+        "sources": [],
+        "account_id": null
+      },
+      "created_at": "2026-12-05T16:00:00Z"
+    },
+    {
+      "id": "seg_3",
+      "org_id": "org_1",
+      "name": "Everyone from ads",
+      "audience": {
+        "tags": [],
+        "stage_ids": [],
+        "sources": [
+          "ad"
+        ],
+        "account_id": null
+      },
+      "created_at": "2026-12-12T16:00:00Z"
+    }
+  ],
+  "assign_settings": [
+    {
+      "org_id": "org_1",
+      "enabled": true,
+      "user_ids": [
+        "u_2",
+        "u_3"
+      ],
+      "skip_away": true,
+      "next_index": 0,
+      "on": "accept",
+      "weights": {
+        "u_2": 1,
+        "u_3": 1
+      }
+    }
+  ],
+  "crm_settings": [
+    {
+      "org_id": "org_1",
+      "auto_link_duplicates": false
+    }
+  ],
+  "goals": [
+    {
+      "id": "g_1",
+      "user_id": null,
+      "metric": "won_value",
+      "target": 500000,
+      "period": "month"
+    },
+    {
+      "id": "g_2",
+      "user_id": "u_1",
+      "metric": "deals_won",
+      "target": 4,
+      "period": "month"
+    },
+    {
+      "id": "g_3",
+      "user_id": "u_2",
+      "metric": "replies",
+      "target": 40,
+      "period": "month"
+    },
+    {
+      "id": "g_4",
+      "user_id": "u_3",
+      "metric": "leads_accepted",
+      "target": 10,
+      "period": "month"
+    }
+  ],
+  "ad_spend": [
+    {
+      "ad_id": "ad_wedding_2026",
+      "name": "Wedding cakes, June dates",
+      "spend_cents": 24000
+    }
+  ],
+  "activity": [
+    {
+      "id": "ac_1",
+      "at": "2026-12-14T13:00:00Z",
+      "actor_id": "u_1",
+      "actor_kind": "user",
+      "text": "Moved Hana Sato to Proposal",
+      "contact_id": "c_10"
+    },
+    {
+      "id": "ac_2",
+      "at": "2026-12-14T11:00:00Z",
+      "actor_id": "u_2",
+      "actor_kind": "user",
+      "text": "Replied to Jordan Lee",
+      "contact_id": "c_2"
+    },
+    {
+      "id": "ac_3",
+      "at": "2026-12-13T20:00:00Z",
+      "actor_id": "u_3",
+      "actor_kind": "user",
+      "text": "Turned on round robin",
+      "contact_id": null
+    },
+    {
+      "id": "ac_4",
+      "at": "2026-12-13T14:00:00Z",
+      "actor_id": null,
+      "actor_kind": "ai",
+      "text": "AI agent tagged Mia Torres \"wedding\"",
+      "contact_id": "c_1"
+    }
+  ]
+}

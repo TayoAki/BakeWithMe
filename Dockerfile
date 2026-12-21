@@ -7,9 +7,10 @@ COPY package.json package-lock.json ./
 COPY apps/api/package.json apps/api/
 COPY apps/web/package.json apps/web/
 COPY apps/forme/package.json apps/forme/
+COPY apps/crm/package.json apps/crm/
 RUN npm ci
 COPY . .
-RUN npm run -w apps/forme build && npm run -w apps/web build
+RUN npm run -w apps/forme build && npm run -w apps/web build && npm run -w apps/crm build
 ENV NODE_ENV=production
 ENV CHROMIUM_PATH=/usr/bin/chromium
 EXPOSE 4000

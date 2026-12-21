@@ -40,6 +40,7 @@ import { decryptToken } from './lib/crypto.js';
 import { accountOfEvent, commentFromEvent, outstandEnabled, removeOutstandAccount, startOutstandLink, verifyOutstandSignature, workspaceAccounts } from './providers/outstand.js';
 import { registerGrowthRoutes } from './growthRoutes.js';
 import { registerClientRoutes } from './clientRoutes.js';
+import { registerShellRoutes } from './shellRoutes.js';
 import { requirePerm } from './modules/team.js';
 import { ingestInbound, syncWorkspaceInbox } from './modules/inbox.js';
 import { alert } from './lib/alerts.js';
@@ -791,6 +792,7 @@ export async function buildServer() {
     return reply.type('text/html').send(`<!doctype html><meta charset="utf-8"><title>Sandbox post</title><body style="font:16px system-ui;max-width:480px;margin:40px auto;padding:0 16px"><p><b>Simulated Instagram post</b> on ${esc(m.account_id)}<br><small>${new Date(m.published_at).toISOString()}</small></p><p style="white-space:pre-wrap">${esc(m.caption ?? '')}</p></body>`);
   });
   registerGrowthRoutes(app, { W, tx, id });
+  registerShellRoutes(app, { W, tx });
   registerClientRoutes(app, { W, A: { preHandler: authed }, tx, id });
   app.get('/health', async () => ({ ok: true }));
   // The embedded design editor (Forme) is served from this origin, with its fonts and art at /art.
@@ -799,6 +801,9 @@ export async function buildServer() {
     await app.register(fastifyStatic, { root: forme, prefix: '/forme/', decorateReply: false });
     await app.register(fastifyStatic, { root: resolve(forme, 'art'), prefix: '/art/', decorateReply: false });
   }
+  // The new app shell is served beside the current one, under /crm/, until every screen has moved over.
+  const shell = resolve(ROOT, 'apps/crm/dist');
+  if (existsSync(shell)) { await app.register(fastifyStatic, { root: shell, prefix: '/crm/', decorateReply: false }); app.get('/crm', (_req, reply) => reply.redirect('/crm/')); }
   const dist = resolve(ROOT, 'apps/web/dist');
   if (existsSync(dist)) {
     await app.register(fastifyStatic, { root: dist });
