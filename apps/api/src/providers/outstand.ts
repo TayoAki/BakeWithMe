@@ -284,10 +284,12 @@ export function normalizeAttachment(a: any): MirrorAttachment | null {
   return { type: 'file', url, label: t ? t.replace(/[_-]+/g, ' ') : 'Attachment' };
 }
 export function normalizeMessage(m: any): MirrorMessage | null {
-  const at = m?.sentAt ?? m?.sent_at ?? m?.createdAt ?? m?.created_at ?? m?.timestamp;
+  const at = m?.platformSentAt ?? m?.sentAt ?? m?.sent_at ?? m?.createdAt ?? m?.created_at ?? m?.timestamp;
   if (!m?.id || !at || Number.isNaN(new Date(at).getTime())) return null;
   const direction = /^(out|sent)/i.test(String(m.direction ?? (m.isFromMe || m.fromMe ? 'outbound' : 'inbound'))) ? 'out' : 'in';
-  const attachments = (Array.isArray(m.attachments) ? m.attachments : []).map(normalizeAttachment).filter(Boolean) as MirrorAttachment[];
+  const attachments = (Array.isArray(m.attachments) ? m.attachments : []).map((x: any) => normalizeAttachment(x?.platformType && !x?.type ? { ...x, type: x.platformType } : x)).filter(Boolean) as MirrorAttachment[];
+  // Some messages list their media as plain addresses instead.
+  if (!attachments.length && Array.isArray(m.mediaUrls)) for (const u of m.mediaUrls) { const n = normalizeAttachment({ url: u }); if (n && n.url) attachments.push(n); }
   const story = m.story ?? m.storyReply ?? m.story_reply ?? m.replyToStory;
   if (story && !attachments.some((a) => a.type === 'story')) attachments.unshift({ type: 'story', url: firstUrl(story), mention: Boolean(story?.mention ?? /mention/i.test(String(story?.type ?? ''))) });
   const mention = attachments.some((a) => a.type === 'story' && a.mention);
@@ -301,6 +303,11 @@ export async function listConversations(accountId: string, limit = 50): Promise<
   const picture = (c: any) => { for (const [k, v] of Object.entries(c ?? {})) if (/pic|avatar|photo|image/i.test(k) && httpsUrl(v)) return v as string; return null; };
   return convs.map((c: any) => ({ id: String(c.id), handle: String(c.participantUsername ?? c.participantDisplayName ?? c.participantId ?? '').replace(/^@/, '').toLowerCase(), lastAt: (c.lastMessageAt ?? c.lastInboundAt ?? null) as string | null,
     name: typeof c.participantDisplayName === 'string' && c.participantDisplayName.trim() ? String(c.participantDisplayName).trim().slice(0, 80) : null, avatar: picture(c) ?? picture(c?.participant) })).filter((c: MirrorConversation) => c.id && c.handle);
+}
+/** The field names of a conversation record, never its values. */
+export async function conversationShape(accountId: string): Promise<string[]> {
+  const convs = (await http('GET', `/v1/conversations?social_account_id=${encodeURIComponent(accountId)}&limit=1`))?.data ?? [];
+  return shapeOf(convs[0]);
 }
 export async function conversationMessages(conversationId: string, limit = 30): Promise<{ messages: MirrorMessage[]; shape: string[] }> {
   const raw = (await http('GET', `/v1/conversations/${encodeURIComponent(conversationId)}/messages?limit=${Math.min(limit, 100)}`))?.data ?? [];

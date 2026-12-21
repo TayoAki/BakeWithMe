@@ -2,7 +2,7 @@
 // thread show a reply sent from the Instagram app, and a photo or story reply as what it is. A conversation the
 // owner has already answered on Instagram stops waiting here.
 import { emit, many, one, ownerPool, withWorkspace } from '../db.js';
-import { conversationMessages, listConversations, type MirrorMessage } from '../providers/outstand.js';
+import { conversationMessages, conversationShape, listConversations, type MirrorMessage } from '../providers/outstand.js';
 
 const HANDLE = /^[a-z0-9._]{1,40}$/;
 export async function syncConversations(ws: string, opts: { handle?: string; max?: number } = {}) {
@@ -34,7 +34,7 @@ export async function syncConversations(ws: string, opts: { handle?: string; max
     });
   }
   await withWorkspace(ws, async (db) => { await db.query('update connections set conversations_synced_at = now() where id = $1', [conn.id]); if (added || answered) await emit(db, ws, 'inbox.updated', {}); });
-  return { available: true, conversations: todo.length, messages: added, answered, shape };
+  return { available: true, conversations: todo.length, messages: added, answered, shape, conversationShape: await conversationShape(String(conn.account_id)).catch(() => []) };
 }
 export async function syncAllConversations() {
   const rows = (await ownerPool.query(`select distinct workspace_id from connections where state = 'active' and provider = 'outstand' and (conversations_synced_at is null or conversations_synced_at < now() - interval '4 minutes') limit 100`)).rows;
