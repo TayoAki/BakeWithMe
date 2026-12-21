@@ -58,10 +58,13 @@ function PostHeader({ id }: { id: string }) {
   const [more, setMore] = useState(false);
   if (!p) return <section className="post-full"><div className="post-full-media empty"><span className="small muted">Loading the post…</span></div></section>;
   const long = p.caption.length > 260;
+  // Instagram's own embed of the post: it plays there and never expires, unlike the media link the API gives.
+  const embed = p.permalink && /^https:\/\/(www\.)?instagram\.com\/(p|reel|tv)\/[A-Za-z0-9_-]+\/?$/.test(p.permalink) ? `${p.permalink.replace(/\/?$/, '/')}embed/` : null;
   return (
     <section className="post-full" aria-label="The post these comments are on">
       <div className="post-full-media">
-        {p.media_url && !broken ? (p.video
+        {embed ? <iframe className="post-embed" src={embed} title="The post on Instagram" loading="lazy" allow="autoplay; encrypted-media; picture-in-picture" allowFullScreen />
+          : p.media_url && !broken ? (p.video
           ? <video src={p.media_url} poster={p.thumb_url ?? undefined} controls playsInline preload="metadata" onError={() => setBroken(true)} />
           : <img src={p.media_url} alt="The post" referrerPolicy="no-referrer" onError={() => setBroken(true)} />)
           : p.thumb_url ? <img src={p.thumb_url} alt="The post" />

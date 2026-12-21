@@ -3,7 +3,7 @@
 import sharp from 'sharp';
 import { many, one, withWorkspace } from '../db.js';
 import { storage } from '../lib/storage.js';
-import { videoFrame } from '../lib/videoFrame.js';
+import { embedStill, videoFrame } from '../lib/videoFrame.js';
 import { postPreview } from '../providers/outstand.js';
 import { assertPublicUrl } from './listings.js';
 
@@ -27,12 +27,14 @@ export async function ensurePostMedia(ws: string, ref: string, force = false) {
   const p = await postPreview(String(conn.account_id), ref).catch(() => null);
   if (!p) return cur ?? null;
   let thumb = (cur?.thumb_key as string | null) ?? null, note = '';
-  if (!thumb && p.mediaUrl) {
+  if (!thumb && (p.mediaUrl || p.permalink)) {
     try {
-      const frame = p.video ? await videoFrame(p.mediaUrl) : null;
-      const bytes = p.video ? (frame ? Buffer.from(frame.split(',')[1], 'base64') : null) : await plainImage(p.mediaUrl);
+      // The media link the API gives works for a few days. After that, Instagram's own embed of the post is the picture.
+      let bytes: Buffer | null = null;
+      if (p.mediaUrl) { try { const frame = p.video ? await videoFrame(p.mediaUrl, 20000) : null; bytes = p.video ? (frame ? Buffer.from(frame.split(',')[1], 'base64') : null) : await plainImage(p.mediaUrl); } catch { bytes = null; } }
+      if (!bytes && p.permalink) { const shot = await embedStill(p.permalink); bytes = shot ? Buffer.from(shot.split(',')[1], 'base64') : null; }
       if (bytes) { const small = await sharp(bytes).rotate().resize({ width: 480, height: 600, fit: 'cover' }).jpeg({ quality: 78 }).toBuffer(); thumb = key(ws, ref); await storage.put(thumb, small, 'image/jpeg'); }
-      else note = p.video ? 'no frame could be taken from the video' : 'the picture could not be read';
+      else note = 'neither the media link nor the embed gave a picture';
     } catch (e) { note = String((e as Error)?.message ?? e).slice(0, 200); }
     if (note) console.warn(JSON.stringify({ level: 'warn', kind: 'post_still_failed', ref, note }));
   }

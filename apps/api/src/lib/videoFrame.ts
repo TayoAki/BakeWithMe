@@ -26,3 +26,24 @@ export async function videoFrame(url: string, timeoutMs = 30000): Promise<string
     return `data:image/jpeg;base64,${shot.toString('base64')}`;
   } catch { return null; } finally { await browser?.close().catch(() => {}); }
 }
+
+/**
+ * A still of a post from Instagram's own embed page, for when the media link the API gave has expired. Null when
+ * the embed shows no media (a private or removed post, or the page did not load).
+ */
+export async function embedStill(permalink: string, timeoutMs = 30000): Promise<string | null> {
+  if (!config.chromiumPath || !/^https:\/\/(www\.)?instagram\.com\/(p|reel|tv)\/[A-Za-z0-9_-]+\/?$/.test(permalink)) return null;
+  let browser;
+  try {
+    browser = await chromium.launch({ executablePath: config.chromiumPath, args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu'] });
+    const page = await browser.newPage({ viewport: { width: 420, height: 900 } });
+    await page.goto(`${permalink.replace(/\/?$/, '/')}embed/`, { waitUntil: 'domcontentloaded', timeout: timeoutMs - 8000 });
+    const media = page.locator('img[src*="cdninstagram"], img[src*="fbcdn"], video').first();
+    await media.waitFor({ state: 'visible', timeout: 8000 });
+    await page.waitForTimeout(1200);
+    const box = await media.boundingBox();
+    if (!box || box.width < 150 || box.height < 150) return null;
+    const shot = await page.screenshot({ type: 'jpeg', quality: 76, clip: { x: Math.max(0, box.x), y: Math.max(0, box.y), width: Math.min(420, box.width), height: Math.min(700, box.height) } });
+    return `data:image/jpeg;base64,${shot.toString('base64')}`;
+  } catch { return null; } finally { await browser?.close().catch(() => {}); }
+}
