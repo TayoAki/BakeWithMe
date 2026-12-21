@@ -884,3 +884,12 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 .soon-links a strong, .soon-links a .muted { grid-column: 1; }
 .soon-links a > span[aria-hidden] { grid-column: 2; grid-row: 1 / span 2; }
 a.btn { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+
+/* Long Instagram handles and long deal titles stay inside their card. */
+.deal { min-width: 0; overflow: hidden; }
+.deal-open { width: 100%; }
+.deal-open > :last-child, .deal-open > div, .deal-open > span:not(.avatar) { min-width: 0; }
+.deal-open strong, .deal-open b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.col { min-width: 0; }
+.deal-open .grow { min-width: 0; flex: 1 1 0; }
+.deal-open .block { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }

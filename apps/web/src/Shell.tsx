@@ -7,7 +7,7 @@ import { Palette, type Command } from './Palette';
 import { Icon, Kbd, fmtInstant } from './ui';
 import { BugReport } from './BugReport';
 import { Breadcrumbs } from './Breadcrumbs';
-import { hidden, product, w } from './product';
+import { isStore, hidden, product, w } from './product';
 
 const isToday = (p: string) => p.startsWith('/today') || p.startsWith('/runs');
 const NAV: { to: string; label: string; mobileLabel?: string; icon: string; mobileIcon?: string; match: (p: string) => boolean }[] = [
@@ -104,6 +104,9 @@ export function Shell() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
   // The app pane is closed on the landing page: a new session starts with just the chat.
+  // A store's home is the new app shell, served under /crm/. The chat stays reachable at /chat.
+  const toNew = isStore() && pathname === '/';
+  useEffect(() => { if (toNew) window.location.replace('/crm/'); }, [toNew]);
   const onChat = pathname === '/chat' || pathname === '/';
   const showChat = !mobile || onChat;
   const showMain = !onChat;
