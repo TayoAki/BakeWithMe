@@ -12,22 +12,26 @@ const key = (ws: string, ref: string) => `ws/${ws}/posts/${ref.replace(/[^A-Za-z
 export async function ensurePostMedia(ws: string, ref: string, force = false) {
   const cur = await withWorkspace(ws, (db) => one(db, 'select * from post_media where external_ref = $1', [ref]));
   // The playable link is refreshed after a few hours; the saved still never needs to be.
-  if (cur && !force && Date.now() - new Date(cur.fetched_at).getTime() < 6 * 3600_000) return cur;
+  if (cur && !force && cur.thumb_key && Date.now() - new Date(cur.fetched_at).getTime() < 6 * 3600_000) return cur;
+  if (cur && !force && !cur.thumb_key && Date.now() - new Date(cur.fetched_at).getTime() < 20 * 60_000) return cur;
   const conn = await withWorkspace(ws, (db) => one(db, `select c.account_id, c.provider from inbox_items i join connections c on c.id = i.connection_id where i.external_ref = $1 and i.kind = 'comment' limit 1`, [ref]));
   if (!conn || conn.provider !== 'outstand') return cur ?? null;
   const p = await postPreview(String(conn.account_id), ref).catch(() => null);
   if (!p) return cur ?? null;
-  let thumb = (cur?.thumb_key as string | null) ?? null;
+  let thumb = (cur?.thumb_key as string | null) ?? null, note = '';
   if (!thumb && p.mediaUrl) {
     try {
       const frame = p.video ? await videoFrame(p.mediaUrl) : null;
       const bytes = p.video ? (frame ? Buffer.from(frame.split(',')[1], 'base64') : null) : (await fetchCapped(await assertPublicUrl(p.mediaUrl), 15 * 1024 * 1024, 'image/*', 'StoreSync/1.0')).body;
       if (bytes) { const small = await sharp(bytes).rotate().resize({ width: 480, height: 600, fit: 'cover' }).jpeg({ quality: 78 }).toBuffer(); thumb = key(ws, ref); await storage.put(thumb, small, 'image/jpeg'); }
-    } catch { /* no still this time; the post is still shown by its caption */ }
+      else note = p.video ? 'no frame could be taken from the video' : 'the picture could not be read';
+    } catch (e) { note = String((e as Error)?.message ?? e).slice(0, 200); }
+    if (note) console.warn(JSON.stringify({ level: 'warn', kind: 'post_still_failed', ref, note }));
   }
-  return withWorkspace(ws, (db) => one(db, `insert into post_media(workspace_id, external_ref, media_url, video, permalink, published_at, thumb_key) values ($1,$2,$3,$4,$5,$6,$7)
+  const saved = await withWorkspace(ws, (db) => one(db, `insert into post_media(workspace_id, external_ref, media_url, video, permalink, published_at, thumb_key) values ($1,$2,$3,$4,$5,$6,$7)
     on conflict (workspace_id, external_ref) do update set media_url = excluded.media_url, video = excluded.video, permalink = coalesce(excluded.permalink, post_media.permalink), published_at = coalesce(excluded.published_at, post_media.published_at), thumb_key = coalesce(excluded.thumb_key, post_media.thumb_key), fetched_at = now() returning *`,
     [ws, ref, p.mediaUrl, p.video, p.permalink, p.publishedAt, thumb]));
+  return saved ? { ...saved, still_note: note } : saved;
 }
 /** Posts with comments that have no still yet: a few per run, newest comments first. */
 export async function fillPostMedia(ws: string, limit = 3) {

@@ -344,6 +344,6 @@ export async function getPost(ws: string, ref: string) {
         (select l.title from post_links pl join listings l on l.id = pl.listing_id where pl.external_ref = $1) as product from inbox_items i where i.kind = 'comment' and i.external_ref = $1 and i.intent is distinct from 'spam'`, [ref]);
     if (!p || !p.comments) throw new HttpError(404, 'That post has no comments here.');
     return { id: ref, caption: (p.caption as string) ?? '', media_url: (media?.media_url as string | null) ?? null, video: Boolean(media?.video), thumb_url: await thumbUrl(media?.thumb_key as string | null), permalink: (media?.permalink as string | null) ?? null,
-      posted_at: iso(media?.published_at ?? p.first_at), comments: p.comments as number, waiting: p.waiting as number, buyers: p.buyers as number, product: (p.product as string | null) ?? null };
+      posted_at: iso(media?.published_at ?? p.first_at), still_note: ((media as Record<string, unknown> | null)?.still_note as string | undefined) || undefined, comments: p.comments as number, waiting: p.waiting as number, buyers: p.buyers as number, product: (p.product as string | null) ?? null };
   });
 }
